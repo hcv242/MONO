@@ -67,10 +67,15 @@ int main(int argc, char** argv)
         {
             if (t.cycleWaves) e.params[pWave] = float(i);
             e.noteOn(notes[i], 110);
-            e.noteOff(notes[i]);   // one-shot hits: release right away so the next hit retriggers
+            // hold each key until the next hit (the last one for 1 s), then let go: no release, so the note ends there
             const size_t end = (i + 1 < notes.size()) ? pos + hitStep : out.size();
+            const size_t up = (i + 1 < notes.size()) ? end : std::min(out.size(), pos + size_t(sr));
             for (size_t p = pos; p < end; p += 64)
+            {
+                if (p >= up - std::min<size_t>(up, 64) && p < up) e.noteOff(notes[i]);
                 e.render(&out[p], uint32_t(std::min<size_t>(64, end - p)));
+            }
+            if (up >= end) e.noteOff(notes[i]);
             pos = end;
         }
         float peak = 0; bool bad = false; double maxJump = 0;
@@ -103,6 +108,24 @@ int main(int argc, char** argv)
         printf("%-30s max diff between hits %.5f  %s\n", reset ? "phase_reset_repeatable" : "free_run_varies", diff, ok ? "ok" : "FAIL");
     }
 
+    // no release: letting go of the only key ends the note within a few ms, without a click
+    {
+        Engine e;
+        e.setSampleRate(sr);
+        e.params[pWave] = kWaveFatSaw; e.params[pAmpDecay] = 5000;
+        std::vector<float> x(size_t(sr / 2));
+        e.noteOn(31, 127);
+        e.render(x.data(), uint32_t(sr / 4));
+        e.noteOff(31);
+        e.render(x.data() + sr / 4, uint32_t(sr / 4));
+        double tail = 0, jump = 0;
+        for (size_t i = size_t(sr / 4 + sr / 100); i < x.size(); ++i) tail = std::max(tail, double(std::fabs(x[i])));
+        for (size_t i = size_t(sr / 4); i < size_t(sr / 4 + sr / 100); ++i) jump = std::max(jump, double(std::fabs(x[i] - x[i - 1])));
+        const bool ok = tail < 1e-4 && jump < 0.2;
+        if (!ok) ++failures;
+        printf("%-30s level 10 ms after key up %.6f, max step %.3f  %s\n", "key_up_ends_note", tail, jump, ok ? "ok" : "FAIL");
+    }
+
     // legato: a note played while another key is held keeps the envelope going and glides the pitch;
     // the same notes played detached retrigger the envelope
     for (int legato = 0; legato < 2; ++legato)
@@ -114,8 +137,8 @@ int main(int argc, char** argv)
         const int hop = sr / 10;
         std::vector<float> x(size_t(hop) * 5);
         e.noteOn(31, 127);
-        if (!legato) e.noteOff(31);
         e.render(x.data(), hop);
+        if (!legato) e.noteOff(31);              // detached: key up just before the next note
         e.noteOn(43, 127);                       // one octave up, at 100 ms
         e.render(x.data() + hop, uint32_t(x.size() - hop));
         auto rms = [&](size_t a, size_t n) { double r = 0; for (size_t i = a; i < a + n; ++i) r += x[i] * x[i]; return std::sqrt(r / n); };

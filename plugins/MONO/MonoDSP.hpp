@@ -1000,6 +1000,9 @@ public:
         // releasing the newest key while older ones are still down glides back to the last of them
         if (wasTop && fHeldCount > 0)
             if (Voice* cur = currentVoice()) glideTo(*cur, fHeld[fHeldCount - 1]);
+        // no release: letting go of the last key ends the note (a 3 ms fade, so it doesn't click)
+        if (fHeldCount == 0)
+            for (auto& v : fVoices) if (v.active) v.choking = true;
     }
 
     void allNotesOff() { fHeldCount = 0; for (auto& v : fVoices) if (v.active) v.choking = true; }

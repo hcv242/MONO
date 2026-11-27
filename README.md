@@ -34,6 +34,7 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
   Notas separadas (sem sobreposição) disparam sempre um kick novo, sem glide.
   Ao largar a última tecla com outras ainda em baixo, volta (com glide) à anterior.
+* **Monofónico, sem release**: só soa uma nota de cada vez (a última tocada). Ao largar a última tecla a nota acaba logo (fade de 3 ms para não dar clique); enquanto a tecla está em baixo, o som segue o envelope de amplitude (attack + decay).
 
 `Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
 
