@@ -18,7 +18,7 @@ static constexpr int kTriggerNote = 60;   // default trigger note: MIDI 60 (C3 i
 enum Param {   // same order as the Max for Live panel: left to right, top to bottom
     // OSC
     pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens, pPitchKeyTrack, pTriggerNote,
-    pPhaseReset, pSubLevel, pSubWave,
+    pPhaseReset, pSubLevel, pSubWave, pGlide,
     // FILTER
     pFilterMode, pFilterSlope, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
     // DRIVE
@@ -64,6 +64,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
     { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
+    { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
     { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, 0, 0, true },
     { "filter_slope", "Filter Slope",      "",   0, 1, 1,        0, true  },
@@ -651,6 +652,8 @@ struct Decimator {
 struct Voice {
     bool active = false;
     int note = 0;
+    double glideFrom = 0;      // legato glide: pitch moves from glideFrom to note (in semitones)
+    double glidePos = 1.0;     // 0..1, 1 = arrived
     float vel = 1.0f;
     float velNorm = 1.0f;      // raw MIDI velocity 0..1
     OscState osc;
@@ -690,6 +693,15 @@ public:
         // key track off: fixed pitch, and only the trigger note plays (Drum Rack: 60)
         if (params[pPitchKeyTrack] <= 0.5f && note != int(params[pTriggerNote] + 0.5f)) return;
 
+        // legato (always on): a note played while another key is still held doesn't restart
+        // the envelopes or the oscillator; the pitch glides to the new note over the Glide time
+        const bool keyHeld = fHeldCount > 0;
+        pushHeld(note);
+        if (keyHeld)
+        {
+            if (Voice* cur = currentVoice()) { glideTo(*cur, note); return; }
+        }
+
         // choke voices that are still sounding (kick = mono, but with a click-free fade)
         Voice* slot = nullptr;
         for (auto& v : fVoices)
@@ -705,6 +717,7 @@ public:
         Voice& v = *slot;
         v.active = true;
         v.note = note;
+        v.glidePos = 1.0; v.glideFrom = note;
         const float sens = params[pVelSens] * 0.01f;
         v.vel = 1.0f - sens + sens * (velocity / 127.0f);
         v.velNorm = velocity / 127.0f;
@@ -730,6 +743,33 @@ public:
         v.age = ++fAgeCounter;
     }
 
+    // the voice that is sounding now (not fading out after a retrigger), if any
+    Voice* currentVoice()
+    {
+        Voice* best = nullptr;
+        for (auto& v : fVoices)
+            if (v.active && !v.choking && !v.amp.done() && (!best || v.age > best->age)) best = &v;
+        return best;
+    }
+
+    static double gliding(const Voice& v) { return v.glideFrom + (v.note - v.glideFrom) * v.glidePos; }
+
+    void glideTo(Voice& v, int note)
+    {
+        v.glideFrom = gliding(v);
+        v.note = note;
+        v.glidePos = 0.0;
+        fFreeHz = baseHz(note);
+    }
+
+    void pushHeld(int note)
+    {
+        int n = 0;
+        for (int i = 0; i < fHeldCount; ++i) if (fHeld[i] != note) fHeld[n++] = fHeld[i];
+        fHeldCount = n;
+        if (fHeldCount < 128) fHeld[fHeldCount++] = note;
+    }
+
     // pitch of a note before the pitch envelope
     double baseHz(int note) const
     {
@@ -737,7 +777,18 @@ public:
         return noteHz((track ? note : kRootNote) + double(params[pTune]));
     }
 
-    void allNotesOff() { for (auto& v : fVoices) if (v.active) v.choking = true; }
+    void noteOff(int note)
+    {
+        const bool wasTop = fHeldCount > 0 && fHeld[fHeldCount - 1] == note;
+        int n = 0;
+        for (int i = 0; i < fHeldCount; ++i) if (fHeld[i] != note) fHeld[n++] = fHeld[i];
+        fHeldCount = n;
+        // releasing the newest key while older ones are still down glides back to the last of them
+        if (wasTop && fHeldCount > 0)
+            if (Voice* cur = currentVoice()) glideTo(*cur, fHeld[fHeldCount - 1]);
+    }
+
+    void allNotesOff() { fHeldCount = 0; for (auto& v : fVoices) if (v.active) v.choking = true; }
 
     // renders mono into out (adds nothing; overwrites)
     void render(float* out, uint32_t frames)
@@ -762,6 +813,7 @@ public:
         const bool s24 = params[pFilterSlope] > 0.5f;
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const bool pitchTrack = params[pPitchKeyTrack] > 0.5f;
+        const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
         const int trigNote = int(params[pTriggerNote] + 0.5f);
         const float oscSign = params[pOscPolarity] > 0.5f ? -1.0f : 1.0f;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
@@ -810,7 +862,9 @@ public:
 
                 float osc = 0.0f;
                 {
-                    const double note = (pitchTrack ? double(v.note) : double(kRootNote))
+                    if (v.glidePos < 1.0)
+                        v.glidePos = std::min(1.0, v.glidePos + glideStep);
+                    const double note = (pitchTrack ? gliding(v) : double(kRootNote))
                                       + params[pTune] + double(pitE) * params[pPitchDepth];
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
@@ -829,7 +883,7 @@ public:
 
                 // pitch key track off (Drum Rack mode, only C3 plays): count from C3 so filter key track has no effect
                 const double keyOct = params[pFilterKeyTrack] * 0.01
-                                    * double(v.note - (pitchTrack ? kRootNote : trigNote)) / 12.0;
+                                    * (gliding(v) - (pitchTrack ? kRootNote : trigNote)) / 12.0;
                 const double envOct = double(filE) * std::max(0.0f, params[pFilterEnvAmt]) / 12.0;
                 // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
                 const double velOct = (double(v.velNorm) - 1.0) * params[pFilterVel] * 0.01 * 4.0;
@@ -868,6 +922,8 @@ private:
     Oscillator fOsc;
     OscState fFree;                 // free-running oscillator phase (used when Phase Reset is off)
     double fFreeHz = noteHz(kRootNote);
+    int fHeld[128];                 // keys held down, oldest first (for legato)
+    int fHeldCount = 0;
     Decimator fDec;
     Bell fBell;
     float sBellF = 300, sBellG = 0, sBellQ = 1;

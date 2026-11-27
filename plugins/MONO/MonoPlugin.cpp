@@ -104,6 +104,8 @@ protected:
             const uint8_t status = ev.data[0] & 0xF0;
             if (status == 0x90 && ev.size >= 3 && ev.data[2] > 0)
                 fEngine.noteOn(ev.data[1], ev.data[2]);
+            else if ((status == 0x80 && ev.size >= 3) || (status == 0x90 && ev.size >= 3 && ev.data[2] == 0))
+                fEngine.noteOff(ev.data[1]);
             else if (status == 0xB0 && ev.size >= 3 && (ev.data[1] == 120 || ev.data[1] == 123))
                 fEngine.allNotesOff();
         }

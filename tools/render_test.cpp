@@ -61,6 +61,7 @@ int main(int argc, char** argv)
         {
             if (t.cycleWaves) e.params[pWave] = float(i);
             e.noteOn(notes[i], 110);
+            e.noteOff(notes[i]);   // one-shot hits: release right away so the next hit retriggers
             const size_t end = (i + 1 < notes.size()) ? pos + hitStep : out.size();
             for (size_t p = pos; p < end; p += 64)
                 e.render(&out[p], uint32_t(std::min<size_t>(64, end - p)));
@@ -94,6 +95,36 @@ int main(int argc, char** argv)
         const bool ok = reset ? diff < 1e-4 : diff > 1e-2;
         if (!ok) ++failures;
         printf("%-30s max diff between hits %.5f  %s\n", reset ? "phase_reset_repeatable" : "free_run_varies", diff, ok ? "ok" : "FAIL");
+    }
+
+    // legato: a note played while another key is held keeps the envelope going and glides the pitch;
+    // the same notes played detached retrigger the envelope
+    for (int legato = 0; legato < 2; ++legato)
+    {
+        Engine e;
+        e.setSampleRate(sr);
+        e.params[pWave] = kWavePolySquare; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 400; e.params[pAmpDecayCurve] = 0;
+        e.params[pGlide] = 50;
+        const int hop = sr / 10;
+        std::vector<float> x(size_t(hop) * 5);
+        e.noteOn(31, 127);
+        if (!legato) e.noteOff(31);
+        e.render(x.data(), hop);
+        e.noteOn(43, 127);                       // one octave up, at 100 ms
+        e.render(x.data() + hop, uint32_t(x.size() - hop));
+        auto rms = [&](size_t a, size_t n) { double r = 0; for (size_t i = a; i < a + n; ++i) r += x[i] * x[i]; return std::sqrt(r / n); };
+        const double before = rms(hop - 2400, 2400), after = rms(hop + 240, 2400);
+        // pitch after the glide: rising zero crossings from 200 to 300 ms (43 = 98 Hz -> ~10)
+        int zc = 0;
+        for (size_t i = size_t(2 * hop) + 1; i < size_t(3 * hop); ++i) if (x[i - 1] <= 0 && x[i] > 0) ++zc;
+        // during the glide (first 25 ms) the period must lie between the two notes'
+        int zcGlide = 0;
+        for (size_t i = hop + 1; i < size_t(hop + 2400); ++i) if (x[i - 1] <= 0 && x[i] > 0) ++zcGlide;
+        const bool envOk = legato ? after < before * 1.05 : after > before * 1.1;
+        const bool pitchOk = zc >= 9 && zc <= 11;
+        if (!envOk || !pitchOk) ++failures;
+        printf("%-30s level before %.3f after %.3f, end pitch %d cycles/100ms, glide %d  %s\n",
+               legato ? "legato_no_retrigger" : "detached_retriggers", before, after, zc, zcGlide, envOk && pitchOk ? "ok" : "FAIL");
     }
 
     // aliasing: a held high note (MIDI 96, ~2.1 kHz) per waveform; energy that falls between harmonics

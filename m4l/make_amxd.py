@@ -463,6 +463,7 @@ knob_at(O1, ROW1_Y, "Tune",          "Tune", -24, 24, 0, 0, "TUNE", 7)
 knob_at(O2, ROW1_Y, "Velocity Sens", "Vel", 0, 100, 50, 0,  "VEL", 5)
 knob_at(O0, ROW2_Y, "Sub Level",     "Sub", 0, 2, 0, "gain", "SUB", 99, vrange=(-60, 6.0206))      # one octave down, off by default
 knob_at(O1, ROW2_Y, "Osc Phase",     "Phase", 0, 360, 0, 0, "PHASE", 9, "%.0f deg")                # start phase when RESET is on
+knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # legato is always on; legato notes slide
 # bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running), KEY
 KEY_Y = CAP2 + 12
 def _restyle(bid, **kw):
@@ -476,17 +477,17 @@ for bx_ in boxes:
         bx_["box"]["saved_attribute_attributes"]["valueof"]["parameter_enum"] = ["Square", "Sine"]
 toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 kt = toggle("Pitch Key Track", "KeyTrk", "KEY", 1, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
-# trigger note: only shown when KEY is off (third knob slot of row 2); Live shows MIDI note names (60 = C3)
+# trigger note: only shown when KEY is off, in the header next to the title; Live shows MIDI note names (60 = C3)
 tnx, tny = pslot()
 tn = add({"maxclass": "live.numbox", "varname": "trignote", "hidden": 1,
-          "patching_rect": [tnx, tny, 44, 15], "presentation": 1, "presentation_rect": [O2 + 2, ROW2_Y + 8, 35, 14],
+          "patching_rect": [tnx, tny, 44, 15], "presentation": 1, "presentation_rect": [x + 66, 9.5, 36, 14],
           "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
           "fontname": FONT, "fontsize": 9.0, "textjustification": 1,
           "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
           "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
           "saved_attribute_attributes": saved("Trigger Note", "TrigNote", 1, 0, 127, 60, 8)})
 wire_param(tn, "Trigger Note", 0, 127, 0, tnx, tny + 52)
-tcap = label("NOTE", [O2 - 10, ROW2_Y + K - 5, K + 20, 13], size=8.5)
+tcap = label("NOTE", [x + 44, 10.5, 24, 13], size=7.0, color=TITLE)
 _restyle(tcap, varname="trigcap", hidden=1)
 # show / hide the note box whenever KEY changes, and once when the device loads
 TP = newobj("thispatcher", 3300, 900, 80, ins=1, outs=2)

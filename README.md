@@ -30,6 +30,10 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada kick varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todos os kicks ficam iguais.
   0° = passagem por zero a subir.
+* **Legato e glide**: o legato está sempre ligado. Uma nota tocada enquanto outra tecla ainda está em baixo
+  não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
+  Notas separadas (sem sobreposição) disparam sempre um kick novo, sem glide.
+  Ao largar a última tecla com outras ainda em baixo, volta (com glide) à anterior.
 
 `Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
 
@@ -55,6 +59,7 @@ Com ele desligado, o MONO toca sempre em G e **só responde à nota escolhida na
 | | Sub Wave | Square / Sine | uma oitava abaixo |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
+| | Glide | 0 … 2000 **ms** | só nas notas legato |
 | | Tune | ±24 st | |
 | | Pitch Key Track | on/off | |
 | | Velocity Sens | 0 … 100 % | |

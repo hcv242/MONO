@@ -15,7 +15,7 @@ def ptext(t, x, y, w, size, color, just=1):
     dr.text((x + (w - tw) / 2 if just == 1 else x, y), t, fill=color, font=f)
 nums = {b['varname']: b for b in bx if b.get('maxclass') == 'live.numbox'}
 for b in bx:
-    if not b.get('presentation'): continue
+    if not b.get('presentation') or b.get('hidden'): continue
     x, y, w, h = [v * S for v in b['presentation_rect']]; mc = b['maxclass']
     v = b.get('saved_attribute_attributes', {}).get('valueof', {})
     if mc == 'panel':
