@@ -45,8 +45,7 @@ Um filtro de pico (RBJ) no fim da cadeia, depois do filtro e do drive: `Bell Fre
 ## Afinação
 
 A referência é **G1 = nota MIDI 31** (49 Hz; com C4 = 60, no Ableton aparece como G0, no FL Studio como G2).
-Com `Pitch Key Track` ligado, o oscilador toca a nota recebida (a nota 31 dá 49 Hz).
-Com ele desligado, o MONO toca sempre em G e **só responde à nota escolhida na caixa ao lado do KEY** (por defeito MIDI 60 = C3 no Live, a nota que um pad do Drum Rack envia).
+O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 
 ## Parâmetros
 
@@ -61,7 +60,6 @@ Com ele desligado, o MONO toca sempre em G e **só responde à nota escolhida na
 | | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
 | | Glide | 0 … 2000 **ms** | só nas notas legato |
 | | Tune | ±24 st | |
-| | Pitch Key Track | on/off | |
 | | Velocity Sens | 0 … 100 % | |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | |

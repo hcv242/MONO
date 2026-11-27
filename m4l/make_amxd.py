@@ -451,7 +451,7 @@ ROW1_Y, ROW2_Y = 50, 105
 CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
 panel([0, 0, WIDTH, H], BG)
 
-# 1 ── OSC: wave menu, LEVEL / TUNE / VEL over SUB / PHASE / NOTE, toggles along the bottom
+# 1 ── OSC: wave menu, LEVEL / TUNE / VEL over SUB / PHASE / GLIDE, toggles along the bottom
 x = 4; w = 132
 O0, O1, O2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP
 section("OSC", x, w)
@@ -463,7 +463,7 @@ knob_at(O2, ROW1_Y, "Velocity Sens", "Vel", 0, 100, 50, 0,  "VEL", 5)
 knob_at(O0, ROW2_Y, "Sub Level",     "Sub", 0, 2, 0, "gain", "SUB", 99, vrange=(-60, 6.0206))      # one octave down, off by default
 knob_at(O1, ROW2_Y, "Osc Phase",     "Phase", 0, 360, 0, 0, "PHASE", 9, "%.0f deg")                # start phase when RESET is on
 knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # legato is always on; legato notes slide
-# bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running), KEY
+# bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
 KEY_Y = CAP2 + 12
 def _restyle(bid, **kw):
     for bx_ in boxes:
@@ -475,31 +475,6 @@ for bx_ in boxes:
     if bx_["box"]["id"] == sw:
         bx_["box"]["saved_attribute_attributes"]["valueof"]["parameter_enum"] = ["Square", "Sine"]
 toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
-kt = toggle("Pitch Key Track", "KeyTrk", "KEY", 1, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
-# trigger note: only shown when KEY is off, in the header next to the title; Live shows MIDI note names (60 = C3)
-tnx, tny = pslot()
-tn = add({"maxclass": "live.numbox", "varname": "trignote", "hidden": 1,
-          "patching_rect": [tnx, tny, 44, 15], "presentation": 1, "presentation_rect": [x + 66, 9.5, 36, 14],
-          "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
-          "fontname": FONT, "fontsize": 9.0, "textjustification": 1,
-          "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
-          "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
-          "saved_attribute_attributes": saved("Trigger Note", "TrigNote", 1, 0, 127, 60, 8)})
-wire_param(tn, "Trigger Note", 0, 127, 0, tnx, tny + 52)
-tcap = label("NOTE", [x + 44, 10.5, 24, 13], size=7.0, color=TITLE)
-_restyle(tcap, varname="trigcap", hidden=1)
-# show / hide the note box whenever KEY changes, and once when the device loads
-TP = newobj("thispatcher", 3300, 900, 80, ins=1, outs=2)
-kst = newobj("i", 3300, 760, 40, ins=2, outs=1, outtype=["int"])
-ksel = newobj("sel 0 1", 3300, 790, 60, ins=1, outs=3, outtype=["bang", "bang", ""])
-connect(kt, 0, kst, 1); connect(kt, 0, ksel, 0)
-connect(THIS, 0, kst, 0); connect(kst, 0, ksel, 0)
-for i_, (msgs) in enumerate([
-        ["script show trignote", "script show trigcap"],
-        ["script hide trignote", "script hide trigcap"]]):
-    for j_, mtxt in enumerate(msgs):
-        mm = message(mtxt, 3300 + i_ * 320, 830 + j_ * 25, 300)
-        connect(ksel, i_, mm, 0); connect(mm, 0, TP, 0)
 phase_button("Osc Polarity", "OPol", x + w - 24, 9.5)
 
 # 2 ── FILTER: type+slope in one menu

@@ -14,13 +14,12 @@ namespace mono {
 static constexpr double kPi = 3.14159265358979323846;
 static constexpr int kRootNote = 31;   // G1 (49 Hz) with C4 = 60: the note the oscillator plays with key track off
 static constexpr int kMaxVoices = 4;
-static constexpr int kTriggerNote = 60;   // default trigger note: MIDI 60 (C3 in Live), what a Drum Rack pad sends
 
 // ---------------------------------------------------------------- parameters
 
 enum Param {   // same order as the Max for Live panel: left to right, top to bottom
     // OSC
-    pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens, pPitchKeyTrack, pTriggerNote,
+    pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens,
     pPhaseReset, pSubLevel, pSubWave, pGlide,
     // FILTER
     pFilterMode, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
@@ -62,8 +61,6 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
     { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
     { "vel_sens",     "Velocity Sens",     "%",  0, 100, 50,     0, false },
-    { "pitch_track",  "Pitch Key Track",   "",   0, 1, 1,        0, true  },
-    { "trigger_note", "Trigger Note",      "",   0, 127, 60,     0, true  },   // key track off: only this note plays (60 = C3 in Live)
     { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
     { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
@@ -911,9 +908,6 @@ public:
 
     void noteOn(int note, int velocity)
     {
-        // key track off: fixed pitch, and only the trigger note plays (Drum Rack: 60)
-        if (params[pPitchKeyTrack] <= 0.5f && note != int(params[pTriggerNote] + 0.5f)) return;
-
         // legato (always on): a note played while another key is still held doesn't restart
         // the envelopes or the oscillator; the pitch glides to the new note over the Glide time
         const bool keyHeld = fHeldCount > 0;
@@ -994,8 +988,7 @@ public:
     // pitch of a note before the pitch envelope
     double baseHz(int note) const
     {
-        const bool track = params[pPitchKeyTrack] > 0.5f;
-        return noteHz((track ? note : kRootNote) + double(params[pTune]));
+        return noteHz(note + double(params[pTune]));
     }
 
     void noteOff(int note)
@@ -1032,9 +1025,7 @@ public:
 
         const int mode = int(params[pFilterMode] + 0.5f);
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
-        const bool pitchTrack = params[pPitchKeyTrack] > 0.5f;
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
-        const int trigNote = int(params[pTriggerNote] + 0.5f);
         const float oscSign = params[pOscPolarity] > 0.5f ? -1.0f : 1.0f;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
@@ -1084,7 +1075,7 @@ public:
                 {
                     if (v.glidePos < 1.0)
                         v.glidePos = std::min(1.0, v.glidePos + glideStep);
-                    const double note = (pitchTrack ? gliding(v) : double(kRootNote))
+                    const double note = gliding(v)
                                       + params[pTune] + double(pitE) * params[pPitchDepth];
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
@@ -1101,9 +1092,8 @@ public:
 
                 if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
-                // pitch key track off (Drum Rack mode, only C3 plays): count from C3 so filter key track has no effect
                 const double keyOct = params[pFilterKeyTrack] * 0.01
-                                    * (gliding(v) - (pitchTrack ? kRootNote : trigNote)) / 12.0;
+                                    * (gliding(v) - kRootNote) / 12.0;
                 const double envOct = double(filE) * std::max(0.0f, params[pFilterEnvAmt]) / 12.0;
                 // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
                 const double velOct = (double(v.velNorm) - 1.0) * params[pFilterVel] * 0.01 * 4.0;

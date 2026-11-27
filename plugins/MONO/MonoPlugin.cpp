@@ -62,15 +62,6 @@ protected:
         case pDriveRoute:  setEnum(3, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
-        case pTriggerNote: // note names as Live shows them (60 = C3)
-            setEnum(128, [](int i) {
-                static const char* const n[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-                char buf[8]; std::snprintf(buf, sizeof(buf), "%s%d", n[i % 12], i / 12 - 2);
-                return String(buf);
-            });
-            p.enumValues.restrictedMode = false;
-            break;
-        case pPitchKeyTrack:
         case pOscPolarity:
         case pPhaseReset:
         case pOutPhase:
