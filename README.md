@@ -65,13 +65,13 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Fat 12, Fat 24, Acid, SH-101, Juno-106, Spicy 303 | ver "Filtros" |
-| | Cutoff | 20 … 20000 Hz (logarítmico) | |
-| | Resonance | 0 … 100 % | |
+| Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Fat 12, Fat 24, Acid, SH-101, Juno-106, Spicy 303 | ver "Filtros"; por defeito Spicy 303 |
+| | Cutoff | 20 … 20000 Hz (logarítmico) | por defeito 300 Hz |
+| | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
 | | Drive Position | Pre Amp Env / Pre Filter / Post Filter | |
 | | Filter Key Track | 0 … 100 % | 100 % = o cutoff segue a nota (referência G1) |
-| | Filter Env Amount | ±96 st | quanto o envelope move o cutoff |
+| | Filter Env Amount | 0 … 96 st | quanto o envelope abre o cutoff acima do valor do knob (por defeito 48 st = 4 oitavas); com o cutoff no máximo não há nada para abrir |
 | Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |
 | | Filter Attack Curve / Decay Curve | ±100 % | |
 | Pitch Env | Pitch Attack / Decay | 0 … 2000 / 1 … 5000 **ms** | |

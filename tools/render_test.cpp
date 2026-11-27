@@ -108,6 +108,34 @@ int main(int argc, char** argv)
         printf("%-30s max diff between hits %.5f  %s\n", reset ? "phase_reset_repeatable" : "free_run_varies", diff, ok ? "ok" : "FAIL");
     }
 
+    // filter envelope: at high Env Amount every filter must open well past its set cutoff on the attack
+    {
+        const char* const fn[kFiltModeCount] = { "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106", "Spicy 303" };
+        auto bright = [](const std::vector<float>& x, size_t a, size_t n) {
+            double d = 0, r = 0;
+            for (size_t i = a + 1; i < a + n; ++i) { d += double(x[i] - x[i - 1]) * (x[i] - x[i - 1]); r += double(x[i]) * x[i]; }
+            return std::sqrt(d / std::max(r, 1e-12));
+        };
+        for (int mode = 1; mode < kFiltModeCount; ++mode)
+        {
+            double b[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                Engine e;
+                e.setSampleRate(sr);
+                e.params[pFilterMode] = float(mode); e.params[pCutoff] = 200; e.params[pResonance] = 50;
+                e.params[pFilterEnvAmt] = k ? 84.f : 0.f; e.params[pAmpDecay] = 2000;
+                std::vector<float> x(size_t(sr / 10));
+                e.noteOn(31, 110);
+                e.render(x.data(), uint32_t(x.size()));
+                b[k] = bright(x, size_t(sr / 100), size_t(sr / 50));
+            }
+            const bool ok = b[1] > 3.0 * b[0];
+            if (!ok) ++failures;
+            printf("%-30s brightness on the attack x%.1f with Env 84 st  %s\n", (std::string("filter_env_") + fn[mode]).c_str(), b[1] / b[0], ok ? "ok" : "FAIL");
+        }
+    }
+
     // no release: letting go of the only key ends the note within a few ms, without a click
     {
         Engine e;
@@ -132,7 +160,7 @@ int main(int argc, char** argv)
     {
         Engine e;
         e.setSampleRate(sr);
-        e.params[pWave] = kWavePolySquare; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 400; e.params[pAmpDecayCurve] = 0;
+        e.params[pWave] = kWavePolySquare; e.params[pFilterMode] = kFiltOff; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 400; e.params[pAmpDecayCurve] = 0;
         e.params[pGlide] = 50;
         const int hop = sr / 10;
         std::vector<float> x(size_t(hop) * 5);
@@ -162,7 +190,7 @@ int main(int argc, char** argv)
         Engine e;
         e.setSampleRate(sr);
         e.params[pWave] = float(w); e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
-        e.params[pPitchDepth] = 0; e.params[pOscLevel] = -6;
+        e.params[pFilterMode] = kFiltOff; e.params[pPitchDepth] = 0; e.params[pOscLevel] = -6;
         std::vector<float> x(8192);
         e.noteOn(96, 127);
         e.render(x.data(), uint32_t(x.size()));   // settle

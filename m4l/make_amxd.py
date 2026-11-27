@@ -484,12 +484,12 @@ section("FILTER", x, w)
 
 # filter models: Juno-60 = IR3109 OTA, Fat = Moog-style ladder, Acid = 303-style diode ladder
 FTYPES = ["Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106", "Spicy 303"]
-ft = menu("Filter Mode", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17])
+ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("Spicy 303"), [x + 6, 29, w - 42, 17])
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
-knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 20, 20000, 20000, 1, "CUTOFF", 3, None, 4.0)
-knob_at(C1, ROW1_Y, "Resonance",         "Res", 0, 100, 0, 0,          "RES", 5)
-knob_at(C0, ROW2_Y, "Filter Env Amount", "Env", 0, 96, 0, 0,           "ENV", 7)
+knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 20, 20000, 300, 1, "CUTOFF", 3, None, 4.0)
+knob_at(C1, ROW1_Y, "Resonance",         "Res", 0, 100, 50, 0,         "RES", 5)
+knob_at(C0, ROW2_Y, "Filter Env Amount", "Env", 0, 96, 48, 0,          "ENV", 7)
 knob_at(C2, ROW1_Y, "Filter Drive",      "FDrive", 0, 24, 0, 0,        "DRIVE", 4)
 knob_at(C1, ROW2_Y, "Filter Velocity",   "Vel", 0, 100, 0, 0,          "VEL", 5)
 knob_at(C2, ROW2_Y, "Filter Key Track",  "KeyTrk", 0, 100, 0, 0,      "KEYTRK", 5)

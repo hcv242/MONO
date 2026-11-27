@@ -66,11 +66,11 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
-    { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, 0, 0, true },
-    { "cutoff",       "Cutoff",            "Hz", 20, 20000, 20000, 1, false },
-    { "resonance",    "Resonance",         "%",  0, 100, 0,      0, false },
+    { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, kFiltSpicy, 0, true },
+    { "cutoff",       "Cutoff",            "Hz", 20, 20000, 300,   1, false },
+    { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
-    { "filter_env",   "Filter Env Amount", "st", 0, 96, 0,       0, false },
+    { "filter_env",   "Filter Env Amount", "st", 0, 96, 48,      0, false },
     { "filter_vel",   "Filter Velocity",   "%",  0, 100, 0,      0, false },
     { "filter_track", "Filter Key Track",  "%",  0, 100, 0,      0, false },
     // DRIVE
