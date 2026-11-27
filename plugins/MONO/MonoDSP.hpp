@@ -97,7 +97,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "penv_decay",   "Pitch Decay",       "ms", 1, 5000, 60,    3, false },
     { "penv_a_curve", "Pitch Attack Curve","%",  -100, 100, 0,   0, false },
     { "penv_d_curve", "Pitch Decay Curve", "%",  -100, 100, 60,  0, false },
-    { "penv_depth",   "Pitch Env Depth",   "st", -48, 48, 24,    0, false },
+    { "penv_depth",   "Pitch Env Depth",   "st", -48, 48, 0,     0, false },
     // hidden (fixed in the device)
     { "bell_freq",    "Bell Freq",         "Hz", 20, 20000, 300, 1, false },
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
@@ -917,7 +917,7 @@ public:
             if (Voice* cur = currentVoice()) { glideTo(*cur, note); return; }
         }
 
-        // choke voices that are still sounding (kick = mono, but with a click-free fade)
+        // choke voices that are still sounding (mono, but with a click-free fade)
         Voice* slot = nullptr;
         for (auto& v : fVoices)
         {

@@ -1,6 +1,6 @@
 # MONO
 
-Sintetizador de kicks: um oscilador com seis formas de onda e um sub-oscilador. Não usa samples nem ficheiros externos.
+Sintetizador de baixo monofónico (basslines): um oscilador com seis formas de onda e um sub-oscilador. Não usa samples nem ficheiros externos.
 Feito com o [DPF](https://github.com/DISTRHO/DPF), por isso é leve: um único `.cpp` de invólucro + um header de DSP.
 Formatos gerados: **VST3**, VST2, CLAP e LV2.
 
@@ -27,12 +27,12 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 
 * **Sub**: uma oitava abaixo, quadrado ou seno (`Sub Wave`), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
-* **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada kick varia um pouco).
-  Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todos os kicks ficam iguais.
+* **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
+  Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
   0° = passagem por zero a subir.
 * **Legato e glide**: o legato está sempre ligado. Uma nota tocada enquanto outra tecla ainda está em baixo
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
-  Notas separadas (sem sobreposição) disparam sempre um kick novo, sem glide.
+  Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide.
   Ao largar a última tecla com outras ainda em baixo, volta (com glide) à anterior.
 * **Monofónico, sem release**: só soa uma nota de cada vez (a última tocada). Ao largar a última tecla a nota acaba logo (fade de 3 ms para não dar clique); enquanto a tecla está em baixo, o som segue o envelope de amplitude (attack + decay).
 
@@ -76,7 +76,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Filter Attack Curve / Decay Curve | ±100 % | |
 | Pitch Env | Pitch Attack / Decay | 0 … 2000 / 1 … 5000 **ms** | |
 | | Pitch Attack Curve / Decay Curve | ±100 % | |
-| | Pitch Env Depth | ±48 **semitons** | por defeito +24 st com decay de 60 ms |
+| | Pitch Env Depth | ±48 **semitons** | por defeito 0 (desligado) |
 | Saída | Output | −24 … +12 dB | |
 
 ### Curvas

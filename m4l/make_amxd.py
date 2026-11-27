@@ -564,7 +564,7 @@ section("ENVELOPES", x, w)
 env_column(x + 6,                "AMP",    "Amp",    0.5, 200, 0, -50, 10000)
 env_column(x + 6 + 2 * STEP,     "FILTER", "Filter", 0.5, 200, 0, 50, 10000)
 env_column(x + 6 + 4 * STEP,     "PITCH",  "Pitch",  0,   60,   0, 60, 5000, depth=True)
-knob_at(x + 8 + 6 * STEP, 50, "Pitch Env Depth", "Depth", -48, 48, 24, 0, "DEPTH", 7)
+knob_at(x + 8 + 6 * STEP, 50, "Pitch Env Depth", "Depth", -48, 48, 0, 0, "DEPTH", 7)
 for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
     panel([sx, 28, 1, 132], hexc("8A8A85"))
 
