@@ -20,7 +20,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens, pPitchKeyTrack, pTriggerNote,
     pPhaseReset, pSubLevel, pSubWave, pGlide,
     // FILTER
-    pFilterMode, pFilterSlope, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
+    pFilterMode, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
     // DRIVE
     pDriveType, pDrive, pDriveTone, pDriveRoute,
     // OUT
@@ -38,9 +38,9 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
 
 enum Route { kRoutePreAmp = 0, kRoutePreFilter, kRoutePostFilter };
 
+// Poly = Juno-style OTA cascade (IR3109), Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
-    kFiltOff = 0, kFiltLP, kFiltBP, kFiltHP, kFiltNotch,
-    kFiltLadder, kFiltCombPos, kFiltCombNeg, kFiltFormant,
+    kFiltOff = 0, kFiltPoly12, kFiltPoly24, kFiltFat12, kFiltFat24, kFiltAcid,
     kFiltModeCount
 };
 
@@ -67,7 +67,6 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
     { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, 0, 0, true },
-    { "filter_slope", "Filter Slope",      "",   0, 1, 1,        0, true  },
     { "cutoff",       "Cutoff",            "Hz", 20, 20000, 20000, 1, false },
     { "resonance",    "Resonance",         "%",  0, 100, 0,      0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
@@ -106,10 +105,8 @@ static const ParamInfo kParamInfo[kParamCount] = {
 
 static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Low Pass", "Band Pass", "High Pass", "Notch",
-    "Ladder LP", "Comb +", "Comb -", "Formant"
+    "Off", "Poly 12", "Poly 24", "Fat 12", "Fat 24", "Acid"
 };
-static const char* const kSlopeNames[2] = { "12 dB", "24 dB" };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
@@ -177,47 +174,31 @@ struct Envelope {
     }
 };
 
-// ---------------------------------------------------------------- filters
+// ---------------------------------------------------------------- filters (run at the oversampled rate)
 
-// Zero-delay-feedback state variable filter (Simper / Cytomic)
-struct SVF {
-    double ic1 = 0, ic2 = 0;
-    double lp = 0, bp = 0, hp = 0, k = 1.414;
-    double sat = 0;          // 0 = clean, 1 = fully saturated state (filter drive)
-    void reset() { ic1 = ic2 = 0; }
-    void process(double v0, double g, double kk)
-    {
-        k = kk;
-        const double a1 = 1.0 / (1.0 + g * (g + k));
-        const double a2 = g * a1;
-        const double a3 = g * a2;
-        const double v3 = v0 - ic2;
-        const double v1 = a1 * ic1 + a2 * v3;
-        const double v2 = ic2 + a2 * ic1 + a3 * v3;
-        ic1 = 2.0 * v1 - ic1;
-        ic2 = 2.0 * v2 - ic2;
-        if (sat > 0.0) ic1 += sat * (1.5 * std::tanh(ic1 / 1.5) - ic1);   // filter drive: saturate the resonant state
-        lp = v2; bp = v1; hp = v0 - k * v1 - v2;
-    }
-};
-
-// 4-pole transistor-ladder style low pass, ZDF solved with tanh saturation in the loop
-struct Ladder {
+// Poly: Juno-style low pass. The IR3109 is four OTA integrators in a row with feedback from the last
+// one: each stage follows dy/dt = wc * tanh(x - y). Written here from that circuit model (no
+// permissively licensed IR3109 code was found), solved per sample with the zero-delay feedback
+// estimate from Zavalishin's "The Art of VA Filter Design". 12 dB taps stage 2, feedback stays on stage 4.
+struct PolyFilter {
     double s[4] = {0, 0, 0, 0};
     void reset() { s[0] = s[1] = s[2] = s[3] = 0; }
-    double process(double x, double g, double res, bool twelve)
+    double process(double x, double fc, double res, double sr, bool twelve)
     {
+        const double g = std::tan(kPi * std::min(fc, sr * 0.45) / sr);
         const double G = g / (1.0 + g);
-        const double k = res * 3.9;
-        const double inv = 1.0 / (1.0 + g);
+        const double k = 4.3 * res;                         // self-oscillates near the top, like the hardware
+        const double inv = 1.0 - G;
+        // linear estimate of the last stage's output, used to close the feedback loop without a delay
         const double S = G * G * G * s[0] * inv + G * G * s[1] * inv + G * s[2] * inv + s[3] * inv;
         const double G4 = G * G * G * G;
-        const double y4est = (G4 * x + S) / (1.0 + k * G4);
-        double u = std::tanh((x * (1.0 + 0.5 * k)) - k * y4est);
+        const double y4 = (G4 * x + S) / (1.0 + k * G4);
+        double u = x - k * y4;
         double y[4];
         for (int i = 0; i < 4; ++i)
         {
-            const double v = (u - s[i]) * G;
+            static constexpr double kVs = 1.2;              // OTA input range: soft saturation of each stage
+            const double v = G * kVs * std::tanh((u - s[i]) / kVs);
             y[i] = v + s[i];
             s[i] = y[i] + v;
             u = y[i];
@@ -226,125 +207,109 @@ struct Ladder {
     }
 };
 
-struct Comb {
-    static constexpr int kSize = 1 << 16;   // room for 20 Hz at 192 kHz x 4 oversampling
-    float buf[kSize];
-    int w = 0;
-    double damp = 0;
-    Comb() { reset(); }
-    void reset() { std::memset(buf, 0, sizeof(buf)); w = 0; damp = 0; }
-    double process(double x, double delaySamples, double fb, bool doublePass)
+// Fat: Moog-style transistor ladder. Adapted from the "Improved" model in
+// github.com/ddiakopoulos/MoogLadders (src/ImprovedModel.h), which implements
+// S. D'Angelo and V. Valimaki, "An Improved Virtual Analog Model of the Moog Ladder Filter" (ICASSP 2013).
+//   Copyright 2012 Stefano D'Angelo <zanga.mail@gmail.com>
+//   Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+//   fee is hereby granted, provided that the above copyright notice and this permission notice appear
+//   in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+// Changes: double precision state, per-sample cutoff, 12 dB output tap at stage 2 (feedback from stage 4).
+struct FatFilter {
+    static constexpr double kVT = 0.312;                  // thermal voltage scaling of the model
+    double V[4] = {0, 0, 0, 0}, dV[4] = {0, 0, 0, 0}, tV[4] = {0, 0, 0, 0};
+    void reset() { for (int i = 0; i < 4; ++i) V[i] = dV[i] = tV[i] = 0; }
+    double process(double in, double fc, double res, double sr, bool twelve)
     {
-        delaySamples = std::clamp(delaySamples, 2.0, double(kSize - 4));
-        double rp = double(w) - delaySamples;
-        if (rp < 0) rp += kSize;
-        const int i0 = int(rp);
-        const double fr = rp - i0;
-        const double d = buf[i0 & (kSize - 1)] * (1.0 - fr) + buf[(i0 + 1) & (kSize - 1)] * fr;
-        damp += (d - damp) * (doublePass ? 0.55 : 0.8);   // loop damping, 24 dB mode is darker
-        const double y = x + fb * damp;
-        buf[w] = float(std::tanh(y));
-        w = (w + 1) & (kSize - 1);
-        return y * (1.0 - std::fabs(fb) * 0.6);
+        fc = std::min(fc, sr * 0.3);
+        const double xx = kPi * fc / sr;
+        const double g = 4.0 * kPi * kVT * fc * (1.0 - xx) / (1.0 + xx);
+        const double r = 4.25 * res;                      // a little past 4 so it sings at the top
+        const double h = 1.0 / (2.0 * sr);
+        double d;
+        d = -g * (std::tanh((in + r * V[3]) / (2.0 * kVT)) + tV[0]);
+        V[0] += (d + dV[0]) * h; dV[0] = d; tV[0] = std::tanh(V[0] / (2.0 * kVT));
+        for (int i = 1; i < 4; ++i)
+        {
+            d = g * (tV[i - 1] - tV[i]);
+            V[i] += (d + dV[i]) * h; dV[i] = d; tV[i] = std::tanh(V[i] / (2.0 * kVT));
+        }
+        return -(twelve ? V[1] : V[3]);                   // the ladder inverts: flip back
     }
 };
 
-struct Formant {
-    SVF f[3][2];
-    void reset() { for (auto& a : f) for (auto& b : a) b.reset(); }
-    double process(double x, double sr, double pos, double res, bool twentyFour)
+// Acid: TB-303-style diode ladder. Adapted from the TB_303 mode of rosic::TeeBeeFilter in Open303
+// (github.com/RobinSchmidt/Open303, Source/DSPCode/rosic_TeeBeeFilter.h/.cpp), MIT License,
+// Copyright (c) 2009 Robin Schmidt; the TB_303 mode itself follows mystran & kunn (KVR forum).
+//   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+//   associated documentation files, to deal in the Software without restriction, subject to the
+//   condition that the above copyright notice and this permission notice shall be included in all
+//   copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY.
+// Changes: coefficients per sample, lower cutoff floor (20 Hz instead of 200 Hz), soft clip on the input.
+struct AcidFilter {
+    double y1 = 0, y2 = 0, y3 = 0, y4 = 0;
+    double hpX = 0, hpY = 0;                              // one-pole high pass in the feedback path (150 Hz)
+    void reset() { y1 = y2 = y3 = y4 = hpX = hpY = 0; }
+    double process(double in, double fc, double res, double sr)
     {
-        // A E I O U (Hz, gain)
-        static const double F[5][3] = { {800,1150,2900}, {350,2000,2800}, {270,2140,2950}, {450,800,2830}, {325,700,2700} };
-        static const double A[3] = { 1.0, 0.5, 0.25 };
-        pos = std::clamp(pos, 0.0, 1.0) * 4.0;
-        const int i0 = std::min(int(pos), 3);
-        const double fr = pos - i0;
-        const double k = 1.0 / (4.0 + 26.0 * res);
-        double out = 0;
-        for (int b = 0; b < 3; ++b)
-        {
-            const double hz = F[i0][b] * (1 - fr) + F[i0 + 1][b] * fr;
-            const double g = std::tan(kPi * std::min(hz, sr * 0.45) / sr);
-            f[b][0].process(x, g, k);
-            double y = f[b][0].bp * k;
-            if (twentyFour) { f[b][1].process(y, g, k); y = f[b][1].bp * k; }
-            out += y * A[b];
-        }
-        return out * 8.0;   // makeup: kicks have little energy in the formant range
+        fc = std::clamp(fc, 20.0, std::min(20000.0, sr * 0.3));
+        const double wc = 2.0 * kPi * fc / sr;
+        const double r = (1.0 - std::exp(-3.0 * res)) / (1.0 - std::exp(-3.0));   // resonance skew from Open303
+        const double fx = wc * 0.70710678118654752 / (2.0 * kPi);
+        const double b0 = (0.00045522346 + 6.1922189 * fx) / (1.0 + 12.358354 * fx + 4.4156345 * (fx * fx));
+        double k = fx * (fx * (fx * (fx * (fx * (fx + 7198.6997) - 5837.7917) - 476.47308) + 614.95611) + 213.87126) + 16.998792;
+        double g = k * (1.0 / 17.0);
+        g = (g - 1.0) * r + 1.0;
+        g = g * (1.0 + r);
+        k = k * r;
+        // feedback high pass (Open303's OnePoleFilter HIGHPASS mode at 150 Hz)
+        const double xh = std::exp(-2.0 * kPi * 150.0 / sr);
+        const double fbIn = k * y4;
+        hpY = 0.5 * (1.0 + xh) * (fbIn - hpX) + xh * hpY;
+        hpX = fbIn;
+        const double y0 = std::tanh(in) - hpY;
+        y1 += 2.0 * b0 * (y0 - y1 + y2);
+        y2 += b0 * (y1 - 2.0 * y2 + y3);
+        y3 += b0 * (y2 - 2.0 * y3 + y4);
+        y4 += b0 * (y3 - 2.0 * y4);
+        return 1.38 * g * y4;                             // Open303 uses 2 * g; scaled so the pass band sits at 0 dB
     }
 };
 
 struct MultiFilter {
-    SVF svf[2];
-    Ladder ladder;
-    Comb comb;
-    Formant formant;
+    PolyFilter poly;
+    FatFilter fat;
+    AcidFilter acid;
     int lastMode = -1;
 
-    void reset() { svf[0].reset(); svf[1].reset(); ladder.reset(); comb.reset(); formant.reset(); }
+    void reset() { poly.reset(); fat.reset(); acid.reset(); }
 
-    // driveDb: filter drive, 0..24 dB. Pushes the signal into the filter and saturates inside it.
-    double process(double x, int mode, bool slope24, double cutoffHz, double res, double sr, double driveDb = 0.0)
+    // driveDb: filter drive, 0..24 dB. Pushes the signal harder into the model's own non-linearities.
+    double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
     {
         if (mode != lastMode) { reset(); lastMode = mode; }
         if (mode == kFiltOff) return x;
-        if (driveDb > 0.001)
-            return drivenProcess(x, mode, slope24, cutoffHz, res, sr, driveDb);
-        return cleanProcess(x, mode, slope24, cutoffHz, res, sr);
-    }
-
-    double drivenProcess(double x, int mode, bool slope24, double cutoffHz, double res, double sr, double driveDb)
-    {
         const double dg = std::pow(10.0, driveDb / 20.0);
-        const double m = (driveDb / 24.0) * (driveDb / 24.0);      // in-loop saturation fades in gradually (full at 24 dB)
-        const double xin = x * dg;
-        const double pre = xin + m * (std::tanh(xin) - xin);      // soft input stage
-        svf[0].sat = svf[1].sat = m;
-        double y = cleanProcess(mode == kFiltLadder ? xin : pre, mode, slope24, cutoffHz, res, sr);
-        svf[0].sat = svf[1].sat = 0.0;
-        y += m * (1.5 * std::tanh(y / 1.5) - y);                  // keep resonant peaks bounded
-        return y * std::pow(dg, -(1.0 - 0.85 * std::sqrt(m)));   // level compensation: about the same loudness as the knob turns
-    }
-
-    double cleanProcess(double x, int mode, bool slope24, double cutoffHz, double res, double sr)
-    {
-        const double fc = std::clamp(cutoffHz, 10.0, sr * 0.49);
-        const double g = std::tan(kPi * fc / sr);
-
+        const double fc = std::max(cutoffHz, 10.0);
+        // level: each model saturates differently, so each takes back a different share of the drive
+        // (measured so the knob keeps about the same loudness; self-oscillation is not squashed)
+        double y = x, comp = 1.0;
         switch (mode)
         {
-        case kFiltLP: case kFiltBP: case kFiltHP: case kFiltNotch:
-        {
-            // with 24 dB the resonance lives in the first stage, second stage is Butterworth
-            const double k1 = 1.414 - res * 1.39;
-            double y = x;
-            for (int s = 0; s < (slope24 ? 2 : 1); ++s)
-            {
-                const double k = (s == 0) ? k1 : 1.414;
-                svf[s].process(y, g, k);
-                switch (mode)
-                {
-                case kFiltLP:    y = svf[s].lp; break;
-                case kFiltBP:    y = svf[s].bp * k; break;
-                case kFiltHP:    y = svf[s].hp; break;
-                default:         y = x - k * svf[s].bp; x = y; break; // notch
-                }
-            }
-            return y;
+        case kFiltPoly12: case kFiltPoly24:      // OTAs stay fairly clean: most of the drive comes back out
+            y = poly.process(x * dg, fc, res, sr, mode == kFiltPoly12);
+            comp = std::pow(dg, -0.9);
+            break;
+        case kFiltFat12: case kFiltFat24:
+            y = 2.0 * fat.process(0.5 * x * dg, fc, res, sr, mode == kFiltFat12);
+            comp = std::pow(dg, -0.42);
+            break;
+        case kFiltAcid:
+            y = acid.process(0.7 * x * dg, fc, res, sr) / 0.7;
+            comp = std::pow(dg, -0.35);
+            break;
         }
-        case kFiltLadder:
-            return ladder.process(x, g, res, !slope24);
-        case kFiltCombPos:
-        case kFiltCombNeg:
-            return comb.process(x, sr / fc, (mode == kFiltCombPos ? 1.0 : -1.0) * res * 0.97, slope24);
-        case kFiltFormant:
-        {
-            const double pos = std::log2(fc / 20.0) / std::log2(1000.0);  // 20 Hz..20 kHz -> A..U
-            return formant.process(x, sr, pos, res, slope24);
-        }
-        }
-        return x;
+        return y * comp;
     }
 };
 
@@ -810,7 +775,6 @@ public:
         const float a = 1.0f - std::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
 
         const int mode = int(params[pFilterMode] + 0.5f);
-        const bool s24 = params[pFilterSlope] > 0.5f;
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const bool pitchTrack = params[pPitchKeyTrack] > 0.5f;
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
@@ -888,7 +852,7 @@ public:
                 // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
                 const double velOct = (double(v.velNorm) - 1.0) * params[pFilterVel] * 0.01 * 4.0;
                 const double cutoff = std::exp2(double(sCut) + keyOct + envOct + velOct);
-                s = float(v.filter.process(s, mode, s24, cutoff, sRes, osSr, sFDrive));
+                s = float(v.filter.process(s, mode, cutoff, sRes, osSr, sFDrive));
 
                 if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 

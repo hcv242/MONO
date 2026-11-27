@@ -60,7 +60,6 @@ protected:
         case pSubWave:     setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); }); break;
         case pDriveRoute:  setEnum(3, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
-        case pFilterSlope: setEnum(2, [](int i) { return String(kSlopeNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
         case pTriggerNote: // note names as Live shows them (60 = C3)
             setEnum(128, [](int i) {

@@ -38,7 +38,6 @@ DX = -52           # offset of the modules after OSC against the original layout
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Fat Saw", "Fat Sqr", "Acid Saw", "Acid Sqr", "Poly Saw", "Poly Sqr"]   # plugin: Fat/Acid/Poly Saw/Square
 ROUTES = ["Pre Amp", "Pre Filter", "Post Filter"]
-MODES = ["Off", "Low Pass", "Band Pass", "High Pass", "Notch", "Ladder LP", "Comb +", "Comb -", "Formant"]
 
 # ------------------------------------------------------------------ patch building
 boxes, lines = [], []
@@ -508,27 +507,9 @@ x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w)
 
-# one menu = filter mode + slope  ->  two plugin parameters ("Filter Mode", "Filter Slope")
-FTYPES = ["Off", "LP 12", "LP 24", "BP 12", "BP 24", "HP 12", "HP 24", "Notch 12", "Notch 24",
-          "Ladder 12", "Ladder 24", "Comb+ 12", "Comb+ 24", "Comb- 12", "Comb- 24", "Formant 12", "Formant 24"]
-fx, fy = pslot()
-ft = add({"maxclass": "live.menu", "varname": "Filter Type",
-          "patching_rect": [fx, fy, 100, 15], "presentation": 1, "presentation_rect": [x + 6, 29, w - 42, 17],
-          "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
-          "fontname": FONT, "fontsize": 10.0,
-          "bgcolor": SLATE, "activebgcolor": SLATE, "bgfillcolor_type": "color", "bgfillcolor_color": SLATE,
-          "textcolor": INK, "activetextcolor": INK, "tricolor": INK, "arrowcolor": INK,
-          "bordercolor": BORDER, "focusbordercolor": NOFOCUS,
-          "saved_attribute_attributes": saved("Filter Type", "Filter", 2, 0, len(FTYPES) - 1, 0, 0, enum=FTYPES)})
-ftt = newobj("t i i", fx, fy + 56, 40, ins=1, outs=2, outtype=["int", "int"])
-fmode = newobj("expr (($i1 + 1) / 2) / 8.", fx, fy + 84, 160)          # 0 Off, 1 LP .. 8 Formant  (plugin range 0..8)
-fslope = newobj("expr ($i1 + 1) % 2", fx + 170, fy + 84, 110)         # 0 = 12 dB, 1 = 24 dB
-pmode = newobj('prepend "Filter Mode"', fx, fy + 112, 150)
-pslope = newobj('prepend "Filter Slope"', fx + 170, fy + 112, 150)
-connect(ft, 0, ftt, 0)
-connect(ftt, 1, fslope, 0); connect(fslope, 0, pslope, 0); connect(pslope, 0, VST, 0)
-connect(ftt, 0, fmode, 0);  connect(fmode, 0, pmode, 0);   connect(pmode, 0, VST, 0)
-connect(TRIG, 0, ft, 0)
+# filter models: Poly = Juno-style OTA, Fat = Moog-style ladder, Acid = 303-style diode ladder
+FTYPES = ["Off", "Poly 12", "Poly 24", "Fat 12", "Fat 24", "Acid"]
+ft = menu("Filter Mode", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17])
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
 knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 20, 20000, 20000, 1, "CUTOFF", 3, None, 4.0)
