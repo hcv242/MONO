@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Approximate PNG preview of the device's presentation view (for checking layout without Max)."""
+import json, struct, sys, math, re
+from PIL import Image, ImageDraw, ImageFont
+src, out = sys.argv[1], sys.argv[2]
+d = open(src, 'rb').read(); n = struct.unpack('<I', d[28:32])[0]
+P = json.loads(d[32:32 + n].rstrip(b'\x00'))['patcher']
+bx = [b['box'] for b in reversed(P['boxes'])]  # first listed = drawn on top
+W, H, S = int(P['devicewidth']), 169, 2
+im = Image.new('RGB', (W * S, H * S), 'white'); dr = ImageDraw.Draw(im)
+col = lambda c: tuple(int(v * 255) for v in c[:3])
+F = lambda sz: ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', int(sz * S))
+def ptext(t, x, y, w, size, color, just=1):
+    f = F(size); tw = dr.textlength(t, font=f)
+    dr.text((x + (w - tw) / 2 if just == 1 else x, y), t, fill=color, font=f)
+nums = {b['varname']: b for b in bx if b.get('maxclass') == 'live.numbox'}
+for b in bx:
+    if not b.get('presentation'): continue
+    x, y, w, h = [v * S for v in b['presentation_rect']]; mc = b['maxclass']
+    v = b.get('saved_attribute_attributes', {}).get('valueof', {})
+    if mc == 'panel':
+        dr.rounded_rectangle([x, y, x + w, y + h], radius=b.get('rounded', 0) * S, fill=col(b['bgcolor']),
+                             outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
+    elif mc == 'live.comment':
+        ptext(b['text'], x, y + 2 * S, w, b['fontsize'] * 0.92, col(b['textcolor']), b.get('textjustification', 1))
+    elif mc == 'live.dial':
+        r = min(w, h - 10 * S) / 2 * 0.86; cx = x + w / 2; cy = y + r + S
+        if b['activedialcolor'][3] > 0:
+            dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col(b['activedialcolor']), outline=col(b['dialcolor']), width=2 * S)
+        else:   # Live draws only the needle: arc centre ~12.7 px below the top, needle ~11.5 px long
+            cy = y + 12.5 * w / 39.0; r = 11.5 * w / 39.0
+        e = v.get('parameter_exponent', 1.0)
+        nrm = max(0.0, min(1.0, (v['parameter_initial'][0] - v['parameter_mmin']) / (v['parameter_mmax'] - v['parameter_mmin']))) ** (1.0 / e)
+        ang = math.radians(-135 + 270 * nrm)
+        dr.line([cx, cy, cx + math.sin(ang) * r * 0.85, cy - math.cos(ang) * r * 0.85], fill=col(b['needlecolor']), width=2 * S)
+        cy = y + 25.5 * w / 39.0 - r - S if b['activedialcolor'][3] == 0 else cy
+        val = v['parameter_initial'][0]; us = v.get('parameter_unitstyle', 1)
+        txt = (v['parameter_units'] % val) if us == 9 else {3: ('%.1f kHz' % (val / 1000) if val >= 1000 else '%.0f Hz' % val), 4: ('-inf dB' if val <= -60 else '%.1f dB' % val), 7: '%+d st' % val}.get(us, '%g' % val)
+        ptext(txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30))
+    elif mc == 'live.numbox':
+        dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
+        ptext('%g %%' % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
+    elif mc == 'lcd':
+        dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
+    elif mc == 'live.menu':
+        dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
+        ptext(v['parameter_enum'][int(v['parameter_initial'][0])], x, y + 2 * S, w, 9, (20, 20, 20))
+    elif mc == 'live.tab':
+        items = v['parameter_enum']; vert = b.get('num_lines_presentation', 1) > 1
+        iw = w if vert else w / len(items); ih = h / len(items) if vert else h
+        for i, t in enumerate(items):
+            on = i == v['parameter_initial'][0]
+            bx0, by0 = (x, y + i * ih) if vert else (x + i * iw, y)
+            dr.rectangle([bx0, by0, bx0 + iw - (0 if vert else 2 * S), by0 + ih - (2 * S if vert else 0)], fill=col(b['bgoncolor'] if on else b['bgcolor']), outline=(30, 30, 30), width=S)
+            ptext(t, bx0, by0 + 2 * S, iw, 8.5, (20, 20, 20) if on else (240, 235, 220))
+    elif mc == 'live.text':
+        on = b.get('mode') == 1 and v.get('parameter_initial', [0])[0]
+        dr.rectangle([x, y, x + w, y + h], fill=col(b['bgoncolor'] if on else b['bgcolor']), outline=(30, 30, 30), width=S)
+        ptext(b['text'].replace('▶', '>'), x, y + 2 * S, w, 9, col(b['textcolor']) if on else ((20, 20, 20) if b.get('mode') == 0 else col(b.get('textoffcolor', [0.94, 0.92, 0.86]))))
+# draw the curves in the lcd boxes by evaluating the same formula the patch uses
+lcds = [b for b in bx if b.get('maxclass') == 'lcd']
+for b in lcds:
+    x, y, w, h = b['presentation_rect']
+    # matching numbox sits right under the lcd
+    nb = [m for m in nums.values() if abs(m['presentation_rect'][0] - (x - 3)) < 1 and abs(m['presentation_rect'][1] - (y + h + 3)) < 1][0]
+    c = nb['saved_attribute_attributes']['valueof']['parameter_initial'][0]
+    decay = 'Decay' in nb['varname']
+    k = c * 0.09 + 0.002 * ((c >= 0) * 2 - 1)
+    pts = []
+    for i in range(0, 25):
+        g = (1 - math.exp(-k * i / 24)) / (1 - math.exp(-k)); yv = 1 - g if decay else g
+        pts.append(((x + 3 + i * (w - 6) / 24) * S, (y + 3 + (1 - yv) * (h - 6)) * S))
+    dr.line(pts, fill=(22, 22, 22), width=2 * S)
+im.save(out)

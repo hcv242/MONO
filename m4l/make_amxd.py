@@ -1,0 +1,683 @@
+#!/usr/bin/env python3
+"""Generates MONO.amxd: a Max for Live instrument that hosts the MONO VST3 (vst~)
+and provides its own panel UI. Every control is a Live parameter (automatable, saved with the set);
+values are converted to the plugin's normalized 0..1 range (matching the VST3 knob tapers).
+
+Usage: python3 m4l/make_amxd.py [output.amxd]
+"""
+import json, struct, sys
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else "MONO.amxd"
+PLUGIN = "MONO.vst3"
+
+# ------------------------------------------------------------------ palette (RGBA 0..1)
+def hexc(h, a=1.0):
+    h = h.lstrip("#")
+    return [round(int(h[i:i+2], 16) / 255.0, 4) for i in (0, 2, 4)] + [a]
+
+BG       = hexc("E9D8A3")   # warm beige
+BODY     = hexc("ABABA6")   # panel grey
+BORDER   = hexc("262626")
+HEADER   = hexc("383838")
+TITLE    = hexc("F3EEDF")
+INK      = hexc("1C1C1C")
+SLATE    = hexc("8FA3B6")
+SLATE_HI = hexc("A9BACA")
+ORANGE   = hexc("F4A24C")
+DARKBTN  = hexc("454545")
+KNOB     = hexc("151515")
+KNOBRING = hexc("5C5C58")   # grey outline of the knob disc
+NEEDLE   = hexc("F2F2F2")
+LOGO     = hexc("A6372F")
+NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
+
+FONT = "Ableton Sans Bold"
+
+# ------------------------------------------------------------------ MONO parameters
+DX = 38            # the OSC module is one knob column wider than the old MONO sampler module
+# name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
+WAVES = ["Fat Saw", "Fat Sqr", "Acid Saw", "Acid Sqr", "Poly Saw", "Poly Sqr"]   # plugin: Fat/Acid/Poly Saw/Square
+TRANS = ["TR 01", "TR 02", "TR 03", "TR 04", "TR 05", "TR 06", "TR 07", "TR 08"]
+ROUTES = ["Pre Amp", "Pre Filter", "Post Filter"]
+MODES = ["Off", "Low Pass", "Band Pass", "High Pass", "Notch", "Ladder LP", "Comb +", "Comb -", "Formant"]
+
+# ------------------------------------------------------------------ patch building
+boxes, lines = [], []
+_id = [0]
+def nid():
+    _id[0] += 1
+    return "obj-%d" % _id[0]
+
+def add(box):
+    box.setdefault("id", nid())
+    boxes.append({"box": box})
+    return box["id"]
+
+def connect(src, so, dst, di):
+    lines.append({"patchline": {"source": [src, so], "destination": [dst, di]}})
+
+def newobj(text, x, y, w=120, ins=1, outs=1, outtype=None):
+    return add({"maxclass": "newobj", "text": text, "patching_rect": [x, y, w, 22],
+                "numinlets": ins, "numoutlets": outs, "outlettype": outtype or [""] * outs})
+
+def message(text, x, y, w=120):
+    return add({"maxclass": "message", "text": text, "patching_rect": [x, y, w, 22],
+                "numinlets": 2, "numoutlets": 1, "outlettype": [""]})
+
+def panel(rect, color, border=0, bordercolor=None, rounded=0):
+    return add({"maxclass": "panel", "patching_rect": [10, 10, 20, 20], "presentation": 1,
+                "presentation_rect": rect, "background": 1, "ignoreclick": 1,
+                "numinlets": 1, "numoutlets": 0,
+                "bgcolor": color, "bgfillcolor_type": "color", "bgfillcolor_color": color,
+                "border": border, "bordercolor": bordercolor or BORDER, "rounded": rounded,
+                "mode": 0})
+
+def label(text, rect, size=9.5, color=INK, just=1, font=FONT):
+    return add({"maxclass": "live.comment", "text": text, "patching_rect": [10, 10, 60, 18],
+                "presentation": 1, "presentation_rect": rect, "ignoreclick": 1,
+                "numinlets": 1, "numoutlets": 0, "fontname": font, "fontsize": size,
+                "textcolor": color, "textjustification": just})
+
+# patcher-side plumbing positions
+PX = [20]
+def px():
+    PX[0] += 30
+    return PX[0]
+
+# central objects
+VST = newobj("vst~ 2 2 %s" % PLUGIN, 700, 900, 200, ins=2, outs=8,
+             outtype=["signal", "signal", "", "", "", "", "", ""])
+OUTL = newobj("plugout~", 700, 960, 80, ins=2, outs=2, outtype=["signal", "signal"])
+connect(VST, 0, OUTL, 0)
+connect(VST, 1, OUTL, 1)
+
+MIDIIN = newobj("midiin", 950, 760, 60, ins=1, outs=1, outtype=["int"])
+MPARSE = newobj("midiparse", 950, 790, 90, ins=1, outs=8,
+                outtype=["", "", "", "int", "int", "", "int", ""])
+MEVT = newobj("prepend midievent 144", 950, 830, 150)
+connect(MIDIIN, 0, MPARSE, 0)
+connect(MPARSE, 0, MEVT, 0)
+connect(MEVT, 0, VST, 0)
+
+# refresh: push every control value to the plugin when the device loads
+THIS = newobj("live.thisdevice", 20, 760, 100, ins=1, outs=3, outtype=["bang", "int", "int"])
+DEL = newobj("delay 300", 20, 790, 70, ins=2, outs=1, outtype=["bang"])
+TRIG = newobj("t b b", 20, 820, 50, ins=1, outs=2, outtype=["bang", "bang"])
+# Windows: vst~ may not find "MONO.vst3" by name, so if the plugin exists in the standard Windows
+# VST3 folder, load it from there by full path (on a Mac the file isn't found and nothing happens)
+WIN_VST3 = "C:/Program Files/Common Files/VST3/MONO.vst3"
+LOADSEQ = newobj("t b b", 200, 760, 50, ins=1, outs=2, outtype=["bang", "bang"])
+WINCHK = message('symbol "%s/Contents/x86_64-win/MONO.vst3"' % WIN_VST3, 200, 790, 420)
+FDATE = newobj("filedate", 200, 820, 60, ins=1, outs=1)
+WINPLUG = message('plug "%s"' % WIN_VST3, 200, 850, 360)
+connect(THIS, 0, LOADSEQ, 0)
+connect(LOADSEQ, 1, WINCHK, 0); connect(WINCHK, 0, FDATE, 0)
+connect(FDATE, 0, WINPLUG, 0); connect(WINPLUG, 0, VST, 0)
+connect(LOADSEQ, 0, TRIG, 0)                 # then push every control value to the plugin
+connect(THIS, 0, DEL, 0)
+connect(DEL, 0, TRIG, 0)
+
+# debug helpers (patcher view only)
+for i, t in enumerate(["plug %s" % PLUGIN, "params", "open"]):
+    m = message(t, 950 + i * 110, 900, 100)
+    connect(m, 0, VST, 0)
+
+def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
+    """ui value (plain) -> normalized -> 'Name value' -> vst~"""
+    rng = mx - mn
+    if taper == "gain":                       # plugin uses the amplitude taper: normalized = linear gain
+        g0 = 10 ** (mn / 20.0); g1 = 10 ** (mx / 20.0)
+        expr = "expr (max($f1\\, %g) - %g) / %g" % (g0, g0, g1 - g0)
+    elif taper == "amp":
+        expr = "expr (max(20. * log10(max($f1\\, 0.000001))\\, %g) - (%g)) / %g" % (mn, mn, rng)
+    elif taper == 1:
+        expr = "expr log(max($f1\\, %g) / %g) / log(%g / %g)" % (mn, mn, mx, mn)
+    elif taper > 1:
+        expr = "expr pow(max(0.\\, ($f1 - (%g)) / %g)\\, 1. / %g)" % (mn, rng, taper)
+    else:
+        expr = "expr ($f1 - (%g)) / %g" % (mn, rng)
+    e = newobj(expr, x, y + 56, 250)
+    p = newobj('prepend "%s"' % vst_name, x, y + 84, 200)
+    connect(ui_id, 0, e, 0)
+    connect(e, 0, p, 0)
+    connect(p, 0, VST, 0)
+    if refresh:
+        connect(TRIG, 0, ui_id, 0)   # re-send on load (not for live.text toggles: a bang would flip them)
+
+PIDX = [0]
+def pslot():
+    i = PIDX[0]; PIDX[0] += 1
+    return 20 + (i % 6) * 270, 40 + (i // 6) * 130
+
+def saved(longname, shortname, ptype, mn, mx, init, unitstyle=1, units=None, exponent=1.0, enum=None):
+    if unitstyle == 5 and ptype == 0:
+        ptype = 1          # percent values as integers
+    v = {"parameter_longname": longname, "parameter_shortname": shortname, "parameter_type": ptype,
+         "parameter_mmin": mn, "parameter_mmax": mx, "parameter_initial": [init],
+         "parameter_initial_enable": 1, "parameter_unitstyle": unitstyle}
+    if units: v["parameter_units"] = units
+    if exponent != 1.0: v["parameter_exponent"] = exponent
+    if enum: v["parameter_enum"] = enum
+    return {"valueof": v}
+
+DISC = 29          # black knob disc drawn behind the (transparent) live.dial arc
+
+def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None):
+    rx, ry, rw, rh = rect
+    cx, cy = rx + rw / 2.0, ry + 12.5 * rw / 39.0
+    dsz = DISC * rw / 39.0
+    add({"maxclass": "panel", "patching_rect": [10, 10, 20, 20], "presentation": 1,
+         "presentation_rect": [round(cx - dsz / 2, 1), round(cy - dsz / 2, 1), round(dsz, 1), round(dsz, 1)],
+         "background": 1, "ignoreclick": 1, "numinlets": 1, "numoutlets": 0, "shape": 1, "mode": 0,
+         "rounded": int(dsz), "border": 2, "bordercolor": KNOBRING,
+         "bgcolor": KNOB, "bgfillcolor_type": "color", "bgfillcolor_color": KNOB})
+    x, y = pslot()
+    d = add({"maxclass": "live.dial", "varname": vst_name,
+             "patching_rect": [x, y, 44, 48], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+             "showname": 0, "shownumber": 0, "appearance": 0,
+             "fontname": FONT, "fontsize": 9.0,
+             "activedialcolor": [0.0, 0.0, 0.0, 0.0], "dialcolor": [0.0, 0.0, 0.0, 0.0],   # arc hidden: only the needle is drawn
+             "activeneedlecolor": NEEDLE, "needlecolor": NEEDLE,
+             "textcolor": INK, "focusbordercolor": NOFOCUS,
+             "triangle": 0,
+             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, 1 if unitstyle == 99 else unitstyle, units, exponent)})
+    vmn, vmx = vrange if vrange else (mn, mx)
+    wire_param(d, vst_name, vmn, vmx, taper, x, y + 52)
+    value_label(d, rx, ry, rw, unitstyle, units, x + 130, y)
+    return d
+
+def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_):
+    """value text under a knob, placed by us (Live's own number sits ~2 px too close to the disc).
+    Max's sprintf ignores %.1f precision and has no %%, so numbers are built from integers."""
+    lab = label("", [rx - 10, ry + 25.2, rw + 20, 13], size=9.0)
+    P = [px_, py_]
+    def o(text, outs=1, ins=1, w=110):
+        P[1] += 24
+        return newobj(text, P[0], P[1], w, ins=ins, outs=outs)
+    def dec1_pos(src, suffix):                 # x.y for x >= 0
+        t10 = o("expr int($f1 * 10. + 0.5)")
+        ti = o("t i i", outs=2)
+        whole = o("expr $i1 / 10"); frac = o("expr $i1 % 10")
+        sp = o("sprintf set %d.%d " + suffix, ins=2)
+        connect(src, 0, t10, 0); connect(t10, 0, ti, 0)
+        connect(ti, 1, frac, 0); connect(frac, 0, sp, 1)
+        connect(ti, 0, whole, 0); connect(whole, 0, sp, 0)
+        connect(sp, 0, lab, 0)
+    def dec1_signed(src, suffix):              # -x.y / x.y
+        tf = o("t f f", outs=2)
+        A = o("expr int(abs($f1) * 10. + 0.5)")
+        S = o("expr ($f1 < 0.) && (int(abs($f1) * 10. + 0.5) > 0)")
+        pk = o("pack 0 0", ins=2)              # A S
+        tl = o("t l l l", outs=3)
+        ws = o("expr $i1 / 10 + 0 * $i2", ins=2); fr = o("expr $i1 % 10 + 0 * $i2", ins=2); sg = o("expr $i2 + 0 * $i1", ins=2)
+        p3 = o("pack 0 0 0", ins=3)            # S whole frac
+        rt = o("route 0 1", outs=3, ins=2)
+        spp = o("sprintf set %d.%d " + suffix, ins=2); spn = o("sprintf set -%d.%d " + suffix, ins=2)
+        connect(src, 0, tf, 0)
+        connect(tf, 1, S, 0); connect(S, 0, pk, 1)
+        connect(tf, 0, A, 0); connect(A, 0, pk, 0)
+        connect(pk, 0, tl, 0)
+        connect(tl, 2, fr, 0); connect(fr, 0, p3, 2)
+        connect(tl, 1, ws, 0); connect(ws, 0, p3, 1)
+        connect(tl, 0, sg, 0); connect(sg, 0, p3, 0)
+        connect(p3, 0, rt, 0)
+        connect(rt, 0, spp, 0); connect(rt, 1, spn, 0)
+        connect(spp, 0, lab, 0); connect(spn, 0, lab, 0)
+    def integer(src, suffix, appendsym=None):
+        r = o("expr int($f1 + 0.5 * (($f1 >= 0.) * 2 - 1))")
+        if appendsym == "%":                   # no literal % in the patch: feed ASCII 37 into %c
+            sp = o("sprintf set %d %c", ins=2)
+            tc = o("t i 37", outs=2)
+            connect(src, 0, r, 0); connect(r, 0, tc, 0)
+            connect(tc, 1, sp, 1); connect(tc, 0, sp, 0)
+            connect(sp, 0, lab, 0)
+            return
+        sp = o("sprintf set %d" + (" " + suffix if suffix else ""))
+        connect(src, 0, r, 0); connect(r, 0, sp, 0)
+        if appendsym:
+            ap = o("append " + appendsym)
+            connect(sp, 0, ap, 0); connect(ap, 0, lab, 0)
+        else:
+            connect(sp, 0, lab, 0)
+
+    if unitstyle == 99:                        # linear amplitude 0..2 -> dB, 0 = silence
+        sp = o("split 0. 0.00001", outs=2, ins=3)
+        inf = o("t b"); msg = message("set -inf dB", P[0] + 120, P[1], 90)
+        db = o("expr 20. * log10($f1)")
+        connect(dial, 0, sp, 0)
+        connect(sp, 0, inf, 0); connect(inf, 0, msg, 0); connect(msg, 0, lab, 0)
+        connect(sp, 1, db, 0)
+        dec1_signed(db, "dB")
+        return lab
+    if unitstyle == 3:                         # Hz below 1 kHz, kHz above
+        sp = o("split 0. 999.4999", outs=2, ins=3)
+        connect(dial, 0, sp, 0)
+        integer(sp, "Hz")                      # uses outlet 0 of split
+        k = o("/ 1000.", ins=2)
+        connect(sp, 1, k, 0)
+        dec1_pos(k, "kHz")
+    elif unitstyle == 4:
+        dec1_signed(dial, "dB")
+    elif unitstyle == 5:
+        integer(dial, "", appendsym="%")
+    elif unitstyle == 7:
+        integer(dial, "st")
+    elif units and "ms" in units:              # < 10 ms: 0.5 ms / < 1 s: 335 ms / from 1 s: 3.7 s
+        s1 = o("split 0. 9.94999", outs=2, ins=3)
+        s2 = o("split 9.95 999.4999", outs=2, ins=3)
+        sec = o("/ 1000.", ins=2)
+        connect(dial, 0, s1, 0)
+        dec1_pos(s1, "ms")
+        connect(s1, 1, s2, 0)
+        integer(s2, "ms")
+        connect(s2, 1, sec, 0)
+        dec1_pos(sec, "s")
+    else:                                      # samples etc.
+        integer(dial, (units or "").replace("%.0f", "").strip())
+    return lab
+
+def menu(vst_name, short, items, init, rect, fontsize=10.0):
+    x, y = pslot()
+    m = add({"maxclass": "live.menu", "varname": vst_name,
+             "patching_rect": [x, y, 100, 15], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
+             "fontname": FONT, "fontsize": fontsize,
+             "bgcolor": SLATE, "activebgcolor": SLATE, "bgfillcolor_type": "color",
+             "bgfillcolor_color": SLATE, "textcolor": INK, "activetextcolor": INK,
+             "tricolor": INK, "arrowcolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS,
+             "saved_attribute_attributes": saved(vst_name, short, 2, 0, len(items) - 1, init, 0, enum=items)})
+    wire_param(m, vst_name, 0, len(items) - 1, 0, x, y + 52)
+    return m
+
+def tab(vst_name, short, items, init, rect):
+    x, y = pslot()
+    t = add({"maxclass": "live.tab", "varname": vst_name, "num_lines_patching": 1, "num_lines_presentation": 1,
+             "patching_rect": [x, y, 80, 18], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
+             "fontname": FONT, "fontsize": 10.0,
+             "bgcolor": DARKBTN, "activebgcolor": DARKBTN, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,
+             "textcolor": TITLE, "textoncolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS,
+             "rounded": 0, "spacing_x": 2,
+             "saved_attribute_attributes": saved(vst_name, short, 2, 0, len(items) - 1, init, 0, enum=items)})
+    wire_param(t, vst_name, 0, len(items) - 1, 0, x, y + 52)
+    return t
+
+def toggle(vst_name, short, text, init, rect, size=10.0, oncolor=None, ontext=None, offcolor=None):
+    x, y = pslot()
+    t = add({"maxclass": "live.text", "varname": vst_name, "mode": 1, "text": text, "texton": text,
+             "patching_rect": [x, y, 60, 18], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
+             "fontname": FONT, "fontsize": size,
+             "bgcolor": offcolor or DARKBTN, "activebgcolor": offcolor or DARKBTN, "bgoncolor": oncolor or ORANGE, "activebgoncolor": oncolor or ORANGE,
+             "textcolor": ontext or INK, "textoffcolor": TITLE, "activetextcolor": ontext or INK, "activetextoncolor": ontext or INK,
+             "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
+             "saved_attribute_attributes": saved(vst_name, short, 2, 0, 1, init, 0, enum=["off", "on"])})
+    wire_param(t, vst_name, 0, 1, 0, x, y + 52, refresh=False)
+    return t
+
+# ------------------------------------------------------------------ curve boxes
+def numbox(vst_name, short, mn, mx, init, rect, units):
+    x, y = pslot()
+    n = add({"maxclass": "live.numbox", "varname": vst_name,
+             "patching_rect": [x, y, 44, 15], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+             "fontname": FONT, "fontsize": 9.0, "textjustification": 1,
+             "bgcolor": DARKBTN, "activebgcolor": DARKBTN, "textcolor": TITLE, "activetextcolor": ORANGE,
+             "tricolor": TITLE, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
+             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, 5)})
+    wire_param(n, vst_name, mn, mx, 0, x, y)
+    return n, x, y
+
+def curve_box(vst_name, short, init, rect, is_decay):
+    """Box with the drawn curve: click/drag pulls the curve towards the mouse.
+    The value (-100..100 %) lives in a live.numbox below the box (automatable)."""
+    bx, by, W, Hh = rect
+    P = 3                      # inner padding (px)
+    N = 24                     # line segments
+    R = Hh - 2 * P
+    XW = W - 2 * P
+    panel([bx - 1, by - 1, W + 2, Hh + 2], BORDER)
+    n, x, y = numbox(vst_name, short, -100, 100, init, [bx - 3, by + Hh + 3, W + 6, 14], None)
+    lx, ly = x + 120, y
+    lcd = add({"maxclass": "lcd", "patching_rect": [lx, ly + 110, W, Hh], "presentation": 1,
+               "presentation_rect": [bx, by, W, Hh], "numinlets": 1, "numoutlets": 4,
+               "outlettype": ["list", "list", "int", ""], "local": 0, "idle": 0, "border": 0,
+               "bgcolor": SLATE})
+    # mouse -> value
+    unp = newobj("unpack 0 0", lx, ly + 140, 70, ins=1, outs=2, outtype=["int", "int"])
+    sign = -1.0 if is_decay else 1.0
+    mexpr = newobj("expr max(-100.\\, min(100.\\, %g * (%g - $f1) / %g * 100.))" % (sign, Hh / 2.0, Hh / 2.0 - P),
+                   lx, ly + 165, 250)
+    connect(lcd, 0, unp, 0)
+    connect(unp, 1, mexpr, 0)
+    connect(mexpr, 0, n, 0)
+    # value -> drawing
+    K = "($f2 * 0.09 + 0.002 * (($f2 >= 0) * 2 - 1))"
+    g = "((1. - exp(-%s * $i1 / %d.)) / (1. - exp(-%s)))" % (K, N, K)
+    yv = ("(1. - %s)" % g) if is_decay else g
+    yexpr = newobj("expr %d + (1. - %s) * %d" % (P, yv, R), x, y + 200, 250)
+    xexpr = newobj("expr %d + $i1 * %g" % (P, XW / float(N)), x + 260, y + 200, 120)
+    tf = newobj("t b f", x, y + 120, 40, ins=1, outs=2, outtype=["bang", "float"])
+    tbb = newobj("t b b", x, y + 145, 40, ins=1, outs=2, outtype=["bang", "bang"])
+    start_y = P if is_decay else Hh - P
+    setup = message("brgb %d %d %d, clear, frgb 22 22 22, pensize 2 2, moveto %d %d"
+                    % (int(SLATE[0] * 255), int(SLATE[1] * 255), int(SLATE[2] * 255), P, start_y),
+                    x + 60, y + 145, 300)
+    uzi = newobj("uzi %d" % N, x, y + 172, 50, ins=2, outs=3, outtype=["bang", "bang", "int"])
+    ti = newobj("t i i", x, y + 230, 40, ins=1, outs=2, outtype=["int", "int"])
+    pk = newobj("pack 0 0", x, y + 260, 60, ins=2, outs=1)
+    pre = newobj("prepend lineto", x, y + 285, 90)
+    connect(n, 0, tf, 0)
+    connect(tf, 1, yexpr, 1)
+    connect(tf, 0, tbb, 0)
+    connect(tbb, 1, setup, 0)
+    connect(setup, 0, lcd, 0)
+    connect(tbb, 0, uzi, 0)
+    connect(uzi, 2, ti, 0)
+    connect(ti, 1, yexpr, 0)
+    connect(yexpr, 0, pk, 1)
+    connect(ti, 0, xexpr, 0)
+    connect(xexpr, 0, pk, 0)
+    connect(pk, 0, pre, 0)
+    connect(pre, 0, lcd, 0)
+
+
+# ── ◀ ▶ stepper buttons next to a menu (wrap around)
+SPX = [1300]
+def stepper(menu_id, count, rect_prev, rect_next):
+    px_, py_ = SPX[0], 700; SPX[0] += 240
+    for k, (txt, rect, expr) in enumerate((("◀", rect_prev, "expr ($i1 + %d) %% %d" % (count - 1, count)),
+                                          ("▶", rect_next, "expr ($i1 + 1) %% %d" % count))):
+        b = add({"maxclass": "live.text", "mode": 0, "text": txt, "texton": txt,
+                 "patching_rect": [px_ + k * 110, py_, 30, 18], "presentation": 1, "presentation_rect": rect,
+                 "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
+                 "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE,
+                 "bgoncolor": ORANGE, "activebgoncolor": ORANGE, "textcolor": INK, "textoffcolor": INK,
+                 "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})
+        r = newobj("route bang", px_ + k * 110, py_ + 25, 70, ins=2, outs=2, outtype=["", ""])
+        sl = newobj("sel 1", px_ + k * 110 + 75, py_ + 25, 40, ins=2, outs=2, outtype=["bang", ""])
+        st = newobj("i", px_ + k * 110, py_ + 90, 40, ins=2, outs=1, outtype=["int"])
+        e = newobj(expr, px_ + k * 110, py_ + 115, 100)
+        connect(menu_id, 0, st, 1)
+        connect(b, 0, r, 0); connect(r, 0, st, 0); connect(r, 1, sl, 0); connect(sl, 0, st, 0)
+        connect(st, 0, e, 0)
+        connect(e, 0, menu_id, 0)
+
+
+
+VPITCH, VGLYPH, VPAD = 9.0, 6.5, 3.7
+def vbar_height(n):
+    return round((n - 1) * VPITCH + VGLYPH + 10)
+def vletters(text, bx, by, bh, keep=False):
+    """stack the letters of text inside a bar (bx, by, 12, bh); returns the label ids"""
+    n = len(text)
+    top = by + (bh - ((n - 1) * VPITCH + VGLYPH)) / 2.0 - VPAD
+    return [label(ch, [bx - 2, round(top + i * VPITCH, 1), 12, 12], size=8.0) for i, ch in enumerate(text)]   # -2: measured in Live
+
+def phase_button(vst_name, short, bx, by):
+    # measured in Live: title caps span y 11.0..22.4; live.text draws its box ~1.5 px inside its rect
+    toggle(vst_name, short, "", 0, [bx, 7.5, 18, 15.5], size=9.0, oncolor=hexc("E5483A"), ontext=hexc("FFFFFF"), offcolor=LOGO)
+    label("Ø", [bx, 7.75, 18, 13], size=9.0, color=TITLE)
+
+# ------------------------------------------------------------------ layout
+H = 169
+TOP, PANEL_H, HEAD_H = 3, 163, 21
+K = 39            # knob box size
+STEP = 41
+
+def section(title, x, w):
+    panel([x, TOP, w, PANEL_H], BODY, border=2, bordercolor=BORDER, rounded=4)
+    panel([x + 2, TOP + 2, w - 4, HEAD_H], HEADER)
+    label(title, [x + 6, TOP + 1, w - 10, HEAD_H + 2], size=15.0, color=TITLE, just=0)
+
+def knob_at(x, y, name, short, mn, mx, init, taper, caption, unitstyle, units=None, exponent=1.0, size=K, vrange=None, capsize=8.5):
+    knob(name, short, mn, mx, init, taper, [x, y, size, size + 13], unitstyle, units, exponent, vrange=vrange)   # value text ~4 px under the disc   # taller box: value text sits below the disc
+    label(caption, [x - 10, y + size - 5, size + 20, 13], size=capsize)   # just under the value text
+
+MS = "%.1f ms"
+LEVEL_EXP = 0.26303          # -60..+12 dB level knob with 0 dB at the centre
+PCT = None
+
+def env_column(x, title, prefix, a_def, d_def, ac_def, dc_def, d_max, depth=False):
+    label(title, [x + 5, 34, 80, 13], size=10.0, just=0)
+    panel([x + 50, 40, (2 * STEP - 4) - 50 if not depth else (3 * STEP - 2) - 50, 1], BORDER)
+    knob_at(x + 2, 50, prefix + " Attack", "Attack", 0, 2000, a_def, 3, "ATTACK", 9, MS, 3.0)
+    knob_at(x + 2 + STEP, 50, prefix + " Decay",  "Decay", 1, d_max, d_def, 3, "DECAY", 9, MS, 3.0)
+    curve_box(prefix + " Attack Curve", "A Crv", ac_def, [x + 6, 113, 30, 22], False)
+    curve_box(prefix + " Decay Curve",  "D Crv", dc_def, [x + 6 + STEP, 113, 30, 22], True)
+
+# background
+WIDTH = 804 + DX
+ROW1_Y, ROW2_Y = 50, 105
+CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
+panel([0, 0, WIDTH, H], BG)
+
+# 1 ── OSC: wave menu, LEVEL / TUNE / VEL over SUB / PHASE / NOTE, toggles along the bottom
+x = 4; w = 132
+O0, O1, O2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP
+section("OSC", x, w)
+km = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(km, len(WAVES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
+knob_at(O0, ROW1_Y, "Osc Level",     "Level", 0, 2, 1, "gain", "LEVEL", 99, vrange=(-60, 6.0206))   # silence .. 0 dB (centre) .. +6 dB
+knob_at(O1, ROW1_Y, "Tune",          "Tune", -24, 24, 0, 0, "TUNE", 7)
+knob_at(O2, ROW1_Y, "Velocity Sens", "Vel", 0, 100, 50, 0,  "VEL", 5)
+knob_at(O0, ROW2_Y, "Sub Level",     "Sub", 0, 2, 0, "gain", "SUB", 99, vrange=(-60, 6.0206))      # one octave down, off by default
+knob_at(O1, ROW2_Y, "Osc Phase",     "Phase", 0, 360, 0, 0, "PHASE", 9, "%.0f deg")                # start phase when RESET is on
+# bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running), KEY
+KEY_Y = CAP2 + 12
+def _restyle(bid, **kw):
+    for bx_ in boxes:
+        if bx_["box"]["id"] == bid:
+            bx_["box"].update(kw)
+sw = toggle("Sub Wave", "SubWave", "SQR", 1, [O0, KEY_Y, 39, 12], size=8.0, oncolor=SLATE, offcolor=SLATE)
+_restyle(sw, texton="SINE", textoffcolor=INK)
+for bx_ in boxes:
+    if bx_["box"]["id"] == sw:
+        bx_["box"]["saved_attribute_attributes"]["valueof"]["parameter_enum"] = ["Square", "Sine"]
+toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
+kt = toggle("Pitch Key Track", "KeyTrk", "KEY", 1, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
+# trigger note: only shown when KEY is off (third knob slot of row 2); Live shows MIDI note names (60 = C3)
+tnx, tny = pslot()
+tn = add({"maxclass": "live.numbox", "varname": "trignote", "hidden": 1,
+          "patching_rect": [tnx, tny, 44, 15], "presentation": 1, "presentation_rect": [O2 + 2, ROW2_Y + 8, 35, 14],
+          "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+          "fontname": FONT, "fontsize": 9.0, "textjustification": 1,
+          "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
+          "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
+          "saved_attribute_attributes": saved("Trigger Note", "TrigNote", 1, 0, 127, 60, 8)})
+wire_param(tn, "Trigger Note", 0, 127, 0, tnx, tny + 52)
+tcap = label("NOTE", [O2 - 10, ROW2_Y + K - 5, K + 20, 13], size=8.5)
+_restyle(tcap, varname="trigcap", hidden=1)
+# show / hide the note box whenever KEY changes, and once when the device loads
+TP = newobj("thispatcher", 3300, 900, 80, ins=1, outs=2)
+kst = newobj("i", 3300, 760, 40, ins=2, outs=1, outtype=["int"])
+ksel = newobj("sel 0 1", 3300, 790, 60, ins=1, outs=3, outtype=["bang", "bang", ""])
+connect(kt, 0, kst, 1); connect(kt, 0, ksel, 0)
+connect(THIS, 0, kst, 0); connect(kst, 0, ksel, 0)
+for i_, (msgs) in enumerate([
+        ["script show trignote", "script show trigcap"],
+        ["script hide trignote", "script hide trigcap"]]):
+    for j_, mtxt in enumerate(msgs):
+        mm = message(mtxt, 3300 + i_ * 320, 830 + j_ * 25, 300)
+        connect(ksel, i_, mm, 0); connect(mm, 0, TP, 0)
+phase_button("Osc Polarity", "OPol", x + w - 24, 9.5)
+
+# 2 ── TRANSIENT: like OSC; insert point = small box under the knobs (click cycles)
+x = 102 + DX; w = 86
+section("TRANS", x, w)
+TK_X = round(x + (w - K) / 2.0, 1)                # knobs centred in the module
+tm = menu("Transient", "Trans", TRANS, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(tm, len(TRANS), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
+knob_at(TK_X, ROW1_Y, "Transient Level", "TrLevel", 0, 1, 0, "gain", "LEVEL", 99, vrange=(-60, 0))   # silence .. -6 dB (centre) .. 0 dB
+knob_at(TK_X, ROW2_Y, "Transient Tune",  "TrTune", -24, 24, 0, 0,   "TUNE", 7)
+phase_button("Transient Phase", "TPhase", x + w - 22, 9.5)
+
+# the parameter itself stays a live.menu (automatable), kept out of the panel
+INS = ["PRE AMP", "PRE FLT", "POST FLT"]
+im_ = menu("Transient Insert", "TrInsert", ["Pre Amp", "Pre Flt", "Post Flt"], 1, [0, 0, 60, 16], fontsize=9.0)
+for bx_ in boxes:
+    if bx_["box"]["id"] == im_:
+        bx_["box"]["presentation"] = 0
+        del bx_["box"]["presentation_rect"]
+IB_W, IB_H = 52, 12
+IB_X, IB_Y = x + (w - IB_W) / 2.0, CAP2 + 12                    # under the knobs, same row as OSC's toggles
+ibar = add({"maxclass": "live.text", "mode": 1, "text": "", "texton": "",
+            "patching_rect": [2300, 700, 20, 60], "presentation": 1, "presentation_rect": [IB_X, IB_Y, IB_W, IB_H],
+            "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
+            "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE,
+            "bgoncolor": SLATE, "activebgoncolor": SLATE, "bordercolor": BORDER, "rounded": 0})
+itb = newobj("t b", 2300, 770, 30, ins=1, outs=1, outtype=["bang"])   # every click toggles -> any output = next option
+ist = newobj("i", 2300, 800, 40, ins=2, outs=1, outtype=["int"])
+iex = newobj("expr ($i1 + 1) % 3", 2300, 830, 110)
+connect(im_, 0, ist, 1)
+connect(ibar, 0, itb, 0); connect(itb, 0, ist, 0)
+connect(ist, 0, iex, 0); connect(iex, 0, im_, 0)
+# horizontal text on the box (click-through), rewritten whenever the insert point changes
+ilab = label(INS[1], [IB_X, IB_Y - 2, IB_W, 14], size=8.0)
+isl = newobj("sel 0 1 2", 2450, 770, 70, ins=1, outs=4, outtype=["bang", "bang", "bang", ""])
+connect(im_, 0, isl, 0)
+for opt in range(3):
+    mm = message("set %s" % INS[opt], 2450, 800 + opt * 25, 80)
+    connect(isl, opt, mm, 0); connect(mm, 0, ilab, 0)
+
+# 3 ── FILTER: type+slope in one menu
+x = 192 + DX; w = 132
+C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
+section("FILTER", x, w)
+
+# one menu = filter mode + slope  ->  two plugin parameters ("Filter Mode", "Filter Slope")
+FTYPES = ["Off", "LP 12", "LP 24", "BP 12", "BP 24", "HP 12", "HP 24", "Notch 12", "Notch 24",
+          "Ladder 12", "Ladder 24", "Comb+ 12", "Comb+ 24", "Comb- 12", "Comb- 24", "Formant 12", "Formant 24"]
+fx, fy = pslot()
+ft = add({"maxclass": "live.menu", "varname": "Filter Type",
+          "patching_rect": [fx, fy, 100, 15], "presentation": 1, "presentation_rect": [x + 6, 29, w - 42, 17],
+          "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
+          "fontname": FONT, "fontsize": 10.0,
+          "bgcolor": SLATE, "activebgcolor": SLATE, "bgfillcolor_type": "color", "bgfillcolor_color": SLATE,
+          "textcolor": INK, "activetextcolor": INK, "tricolor": INK, "arrowcolor": INK,
+          "bordercolor": BORDER, "focusbordercolor": NOFOCUS,
+          "saved_attribute_attributes": saved("Filter Type", "Filter", 2, 0, len(FTYPES) - 1, 0, 0, enum=FTYPES)})
+ftt = newobj("t i i", fx, fy + 56, 40, ins=1, outs=2, outtype=["int", "int"])
+fmode = newobj("expr (($i1 + 1) / 2) / 8.", fx, fy + 84, 160)          # 0 Off, 1 LP .. 8 Formant  (plugin range 0..8)
+fslope = newobj("expr ($i1 + 1) % 2", fx + 170, fy + 84, 110)         # 0 = 12 dB, 1 = 24 dB
+pmode = newobj('prepend "Filter Mode"', fx, fy + 112, 150)
+pslope = newobj('prepend "Filter Slope"', fx + 170, fy + 112, 150)
+connect(ft, 0, ftt, 0)
+connect(ftt, 1, fslope, 0); connect(fslope, 0, pslope, 0); connect(pslope, 0, VST, 0)
+connect(ftt, 0, fmode, 0);  connect(fmode, 0, pmode, 0);   connect(pmode, 0, VST, 0)
+connect(TRIG, 0, ft, 0)
+stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
+
+knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 20, 20000, 20000, 1, "CUTOFF", 3, None, 4.0)
+knob_at(C1, ROW1_Y, "Resonance",         "Res", 0, 100, 0, 0,          "RES", 5)
+knob_at(C0, ROW2_Y, "Filter Env Amount", "Env", 0, 96, 0, 0,           "ENV", 7)
+knob_at(C2, ROW1_Y, "Filter Drive",      "FDrive", 0, 24, 0, 0,        "DRIVE", 4)
+knob_at(C1, ROW2_Y, "Filter Velocity",   "Vel", 0, 100, 0, 0,          "VEL", 5)
+knob_at(C2, ROW2_Y, "Filter Key Track",  "KeyTrk", 0, 100, 0, 0,      "KEYTRK", 5)
+
+# 3b ── DRIVE (own module): knob on top, type and position menus below
+x = 328 + DX; w = 86
+section("DRIVE", x, w)
+dt = menu("Drive Type", "DrvType", ["Tanh", "Diode", "Tube", "Tape", "Fuzz", "Scream", "Trafo", "Hard", "Fold", "Rect"], 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(dt, 10, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
+knob_at(x + (w - K) / 2.0, ROW1_Y, "Drive", "Drive", 0, 36, 0, 0, "DRIVE", 4)
+knob_at(x + (w - K) / 2.0, ROW2_Y, "Drive Tone", "Tone", -100, 100, 0, 0, "TONE", 5)   # darker .. flat (centre) .. brighter
+# drive position: click-to-cycle box like TRANS's insert point (parameter = hidden live.menu)
+dm_ = menu("Drive Position", "DrvPos", ["Pre Amp", "Pre Flt", "Post Flt"], 0, [0, 0, 60, 16], fontsize=9.0)
+for bx_ in boxes:
+    if bx_["box"]["id"] == dm_:
+        bx_["box"]["presentation"] = 0
+        del bx_["box"]["presentation_rect"]
+DB_W, DB_H = 52, 12
+DB_X, DB_Y = x + (w - DB_W) / 2.0, CAP2 + 12          # bottom of the module, like KEY / TRANS insert
+dbar = add({"maxclass": "live.text", "mode": 1, "text": "", "texton": "",
+            "patching_rect": [2900, 700, 20, 60], "presentation": 1, "presentation_rect": [DB_X, DB_Y, DB_W, DB_H],
+            "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
+            "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE,
+            "bgoncolor": SLATE, "activebgoncolor": SLATE, "bordercolor": BORDER, "rounded": 0})
+dtb = newobj("t b", 2900, 770, 30, ins=1, outs=1, outtype=["bang"])
+dst = newobj("i", 2900, 800, 40, ins=2, outs=1, outtype=["int"])
+dex = newobj("expr ($i1 + 1) % 3", 2900, 830, 110)
+connect(dm_, 0, dst, 1)
+connect(dbar, 0, dtb, 0); connect(dtb, 0, dst, 0)
+connect(dst, 0, dex, 0); connect(dex, 0, dm_, 0)
+DPOS = ["PRE AMP", "PRE FLT", "POST FLT"]
+dlab = label(DPOS[0], [DB_X, DB_Y - 2, DB_W, 14], size=8.0)
+dsl = newobj("sel 0 1 2", 3050, 770, 70, ins=1, outs=4, outtype=["bang", "bang", "bang", ""])
+connect(dm_, 0, dsl, 0)
+for opt in range(3):
+    mm = message("set %s" % DPOS[opt], 3050, 800 + opt * 25, 80)
+    connect(dsl, opt, mm, 0); connect(mm, 0, dlab, 0)
+
+# 5 ── OUT module: VOL over REMOVE MUD, phase next to VOL, ENV fold in the header
+x = 418 + DX; w = 68
+OK_ = x + 8                                   # knob column
+section("OUT", x, w)
+knob_at(OK_, ROW1_Y, "Output", "Vol", -24, 12, 0, 0, "VOL", 4)
+phase_button("Output Phase", "OPhase", x + 45, 9.5)
+# bell fixed at the plugin defaults (300 Hz, Q 1); only the cut depth is exposed
+knob_at(OK_, ROW2_Y, "Bell Gain", "Mud", -24, 0, 0, 0, "MUD", 4)
+
+# ── fold handle: hides / shows the ENVELOPES box by resizing the device (live.thisdevice setwidth)
+COLLAPSED_W = 490 + DX
+fold = add({"maxclass": "live.text", "varname": "Envelopes Open", "mode": 1, "text": "", "texton": "",
+            "patching_rect": [20, 700, 30, 40], "presentation": 1, "presentation_rect": [418 + DX + 51, 91 - vbar_height(3) / 2.0, 12, vbar_height(3)],
+            "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
+            "fontname": FONT, "fontsize": 13.0,
+            "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,   # orange = envelopes open
+            "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
+            "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
+            "saved_attribute_attributes": {"valueof": {"parameter_longname": "Envelopes Open", "parameter_shortname": "Env Open",
+                "parameter_type": 2, "parameter_mmin": 0, "parameter_mmax": 1, "parameter_enum": ["closed", "open"],
+                "parameter_initial": [0], "parameter_initial_enable": 1, "parameter_invisible": 1}}})   # envelopes closed by default
+fexpr = newobj("expr $i1 * %d + %d" % (WIDTH - COLLAPSED_W, COLLAPSED_W), 20, 750, 140)
+fpre = newobj("prepend setwidth", 20, 778, 110)
+connect(fold, 0, fexpr, 0)
+connect(fexpr, 0, fpre, 0)
+connect(fpre, 0, THIS, 0)
+# no bang into the fold toggle on load: a bang flips a live.text toggle (that caused the open-then-close flash).
+# Live outputs the stored value itself when the device loads, which sets the width.
+vletters("ENV", 418 + DX + 51, 91 - vbar_height(3) / 2.0, vbar_height(3))
+
+# 4 ── ENVELOPES (amp / filter / pitch)
+x = 490 + DX; w = 310
+section("ENVELOPES", x, w)
+env_column(x + 6,                "AMP",    "Amp",    0.5, 200, 0, -50, 10000)
+env_column(x + 6 + 2 * STEP,     "FILTER", "Filter", 0.5, 200, 0, 50, 10000)
+env_column(x + 6 + 4 * STEP,     "PITCH",  "Pitch",  0,   60,   0, 60, 5000, depth=True)
+knob_at(x + 8 + 6 * STEP, 50, "Pitch Env Depth", "Depth", -48, 48, 24, 0, "DEPTH", 7)
+for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
+    panel([sx, 28, 1, 132], hexc("8A8A85"))
+
+
+patcher = {
+    "patcher": {
+        "fileversion": 1,
+        "appversion": {"major": 8, "minor": 6, "revision": 0, "architecture": "x64", "modernui": 1},
+        "classnamespace": "box",
+        "rect": [80.0, 80.0, 1400.0, 1000.0],
+        "openrect": [0.0, 0.0, float(COLLAPSED_W), 169.0],
+        "bglocked": 0, "openinpresentation": 1,
+        "default_fontsize": 10.0, "default_fontface": 0, "default_fontname": "Arial Bold",
+        "gridonopen": 1, "gridsize": [8.0, 8.0], "gridsnaponopen": 1, "objectsnaponopen": 1,
+        "statusbarvisible": 2, "toolbarvisible": 1, "lefttoolbarpinned": 0, "toptoolbarpinned": 0,
+        "righttoolbarpinned": 0, "bottomtoolbarpinned": 0, "toolbars_unpinned_last_save": 0,
+        "tallnewobj": 0, "boxanimatetime": 200, "enablehscroll": 1, "enablevscroll": 1,
+        "devicewidth": float(COLLAPSED_W),   # opens collapsed; live.thisdevice setwidth widens it when ENV is open
+        "description": "MONO kick synth (hosts MONO.vst3)",
+        "digest": "", "tags": "", "style": "", "subpatcher_template": "",
+        "assistshowspatchername": 0,
+        "boxes": list(reversed(boxes)), "lines": lines,
+        "dependency_cache": [], "latency": 0, "is_mpe": 0,
+        "minimum_live_version": "", "minimum_max_version": "", "platform_compatibility": 0,
+        "autosave": 0,
+    }
+}
+
+body = json.dumps(patcher, indent=1, ensure_ascii=False).encode("utf-8") + b"\n\x00"
+data = (b"ampf" + struct.pack("<I", 4) + b"iiii" +
+        b"meta" + struct.pack("<I", 4) + b"\x00\x00\x00\x00" +
+        b"ptch" + struct.pack("<I", len(body)) + body)
+open(OUT, "wb").write(data)
+print("wrote", OUT, len(data), "bytes,", len(boxes), "boxes,", len(lines), "lines")

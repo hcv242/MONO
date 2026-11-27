@@ -1,0 +1,41 @@
+name: build
+on: [push, workflow_dispatch]
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y build-essential python3 git
+      - run: make -j4
+      - uses: actions/upload-artifact@v4
+        with: { name: MONO-linux-x64, path: bin/ }
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: build universal (Intel + Apple Silicon)
+        run: |
+          export CFLAGS="-arch x86_64 -arch arm64 -mmacosx-version-min=10.13"
+          export CXXFLAGS="$CFLAGS"
+          export LDFLAGS="-arch x86_64 -arch arm64 -mmacosx-version-min=10.13"
+          make -j4
+          codesign --force --deep -s - bin/MONO.vst3 bin/MONO.clap bin/MONO.vst
+      - uses: actions/upload-artifact@v4
+        with: { name: MONO-macos-universal, path: bin/ }
+
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: make git mingw-w64-x86_64-gcc mingw-w64-x86_64-python
+      - run: make -j4
+      - uses: actions/upload-artifact@v4
+        with: { name: MONO-windows-x64, path: bin/ }

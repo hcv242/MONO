@@ -1,0 +1,136 @@
+# MONO
+
+Sintetizador de kicks: um oscilador com seis formas de onda e um sub-oscilador, mais 8 transientes embebidos no próprio plugin (não há ficheiros externos para perder).
+Feito com o [DPF](https://github.com/DISTRHO/DPF), por isso é leve: um único `.cpp` de invólucro + um header de DSP.
+Formatos gerados: **VST3**, VST2, CLAP e LV2.
+
+## Fluxo do sinal
+
+```
+Osc ──┬─(T1)─(D1)─► [Amp Env] ─(T2)─(D2)─► [Filtro] ─(T3)─(D3)─► Velocity ─► Output
+      │
+Transiente entra em T1 / T2 / T3   ("Transient Insert")
+Drive tanh actua em D1 / D2 / D3   ("Drive Position")
+```
+
+No mesmo ponto, o transiente é somado **antes** do drive, por isso também é saturado.
+O envelope de pitch só afecta o oscilador. O transiente tem o seu próprio `Transient Tune`.
+
+## Oversampling e drive
+Todo o processamento (oscilador, transientes, envelopes, filtros e drive) corre a **4x** a taxa do projecto
+e é decimado com um FIR de 127 coeficientes (Kaiser). Latência: ~15 samples (0,3 ms a 44,1 kHz).
+
+## Oscilador
+Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
+
+| Onda | Carácter |
+|---|---|
+| Fat Saw / Fat Square | estilo Moog: arestas ligeiramente arredondadas e um pouco de saturação |
+| Acid Saw / Acid Square | estilo TB-303: rampa curva (carga de condensador); o quadrado tem arestas suaves e topos que descaem |
+| Poly Saw / Poly Square | estilo Juno (DCO): formas limpas e exactas |
+
+* **Sub**: uma oitava abaixo, quadrado ou seno (`Sub Wave`), com o seu próprio nível (`Sub Level`, desligado por defeito).
+  Está sempre em fase com o oscilador principal.
+* **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada kick varia um pouco).
+  Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todos os kicks ficam iguais.
+  0° = passagem por zero a subir.
+
+`Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
+
+## Bell (EQ)
+Um filtro de pico (RBJ) no fim da cadeia, depois do filtro e do drive: `Bell Freq` (20 Hz–20 kHz),
+`Bell Gain` (−24…+12 dB, 0 = desligado) e `Bell Q` (0,3–10). Serve para tirar a "lama" que a distorção cria
+(ex.: 250–400 Hz, −6 a −12 dB, Q ≈ 1–2).
+
+## Afinação
+
+A referência é **G1 = nota MIDI 31** (49 Hz; com C4 = 60, no Ableton aparece como G0, no FL Studio como G2).
+Com `Pitch Key Track` ligado, o oscilador toca a nota recebida (a nota 31 dá 49 Hz).
+Com ele desligado, o MONO toca sempre em G e **só responde à nota escolhida na caixa ao lado do KEY** (por defeito MIDI 60 = C3 no Live, a nota que um pad do Drum Rack envia).
+
+## Parâmetros
+
+| Grupo | Parâmetro | Intervalo | Notas |
+|---|---|---|---|
+| Osc | Wave | Fat / Acid / Poly, Saw / Square | |
+| | Osc Level | −60 … +6 dB | |
+| | Osc Polarity | on/off | inverte a fase (Ø) |
+| | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
+| | Sub Wave | Square / Sine | uma oitava abaixo |
+| | Phase Reset | on/off | off = corre livre (por defeito) |
+| | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
+| | Tune | ±24 st | |
+| | Pitch Key Track | on/off | |
+| | Velocity Sens | 0 … 100 % | |
+| Transiente | Transient | TRANSIENT_01 … 08 | |
+| | Transient Level | −60 … +6 dB | −60 = desligado (por defeito) |
+| | Transient Tune | ±24 st | |
+| | Transient Insert | Pre Amp Env / Pre Filter / Post Filter | |
+| Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
+| | Amp Decay | 1 … 10000 **ms** | |
+| | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
+| Filtro | Filter Mode | Off, Low Pass, Band Pass, High Pass, Notch, Ladder LP, Comb +, Comb −, Formant | |
+| | Filter Slope | 12 dB / 24 dB | |
+| | Cutoff | 20 … 20000 Hz (logarítmico) | |
+| | Resonance | 0 … 100 % | |
+| | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
+| | Drive Position | Pre Amp Env / Pre Filter / Post Filter | |
+| | Filter Key Track | 0 … 100 % | 100 % = o cutoff segue a nota (referência G1) |
+| | Filter Env Amount | ±96 st | quanto o envelope move o cutoff |
+| Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |
+| | Filter Attack Curve / Decay Curve | ±100 % | |
+| Pitch Env | Pitch Attack / Decay | 0 … 2000 / 1 … 5000 **ms** | |
+| | Pitch Attack Curve / Decay Curve | ±100 % | |
+| | Pitch Env Depth | ±48 **semitons** | por defeito +24 st com decay de 60 ms |
+| Saída | Output | −24 … +12 dB | |
+
+### Curvas
+Os envelopes são one-shot: sobem de 0 a 1 no attack e descem de 1 a 0 no decay.
+* **0 %**: linear.
+* **positivo**: arranque rápido e fim lento (exponencial). No decay, cai depressa e deixa uma cauda.
+* **negativo**: arranque lento e fim rápido. No decay, "segura" o corpo e corta no fim (punch).
+
+### Filtros "exóticos"
+* **Ladder LP**: estilo transistor ladder, ZDF, com tanh dentro do loop de ressonância. 24 dB = 4 pólos, 12 dB = 2 pólos.
+* **Comb + / Comb −**: comb com feedback. O cutoff define a frequência do pente e a ressonância o feedback.
+  Em 24 dB o loop fica mais escuro. Experimenta cutoff = 98 ou 196 Hz (múltiplos de G).
+* **Formant**: três formantes (vogais A-E-I-O-U). O cutoff (e o envelope) movem a vogal; a ressonância aperta os formantes.
+
+## Presets (.fxp / .vstpreset)
+Os transientes estão compilados dentro do binário, por isso um preset só guarda os valores dos parâmetros e funciona em qualquer máquina.
+No VST3 o formato de preset é `.vstpreset`. O `.fxp` pertence ao VST2, que também é gerado (`MONO.vst` / `.dll`).
+
+## Compilar
+
+Pré-requisitos: `make`, um compilador C++17, `git` e `python3`.
+
+```
+make          # descarrega o DPF, aplica o patch e compila tudo para bin/
+make test     # gera WAVs de teste em build/renders (sem precisar de DAW)
+```
+
+* **Linux**: `sudo apt install build-essential git python3`, depois `make`.
+  Copia `bin/MONO.vst3` para `~/.vst3/`.
+* **macOS**: instala as Xcode Command Line Tools (`xcode-select --install`), depois `make`.
+  Copia `bin/MONO.vst3` para `~/Library/Audio/Plug-Ins/VST3/`.
+* **Windows**: instala o [MSYS2](https://www.msys2.org/), abre o terminal **MINGW64** e corre
+  `pacman -S make git mingw-w64-x86_64-gcc mingw-w64-x86_64-python`, depois `make`.
+  Copia `bin/MONO.vst3` para `C:\Program Files\Common Files\VST3\`.
+
+**Sem instalar nada:** se puseres esta pasta num repositório do GitHub, o workflow em `.github/workflows/build.yml`
+compila automaticamente para Windows, macOS (Intel + Apple Silicon) e Linux.
+Os ficheiros aparecem no separador *Actions*, em *Artifacts*.
+No macOS, um plugin descarregado assim pode precisar de `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/MONO.vst3`.
+
+## Trocar ou adicionar transientes
+Põe os WAVs em `samples/` com os nomes `TRANSIENT_*.wav` e corre `make`.
+O header `plugins/MONO/EmbeddedSamples.hpp` é gerado de novo. Os samples são reamostrados para a taxa do projecto em tempo real, por isso podes usar qualquer sample rate.
+
+## Ficheiros
+* `plugins/MONO/MonoDSP.hpp`: todo o áudio (oscilador, envelopes, filtros, drive, voices). Não depende do DPF.
+* `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros e MIDI).
+* `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3).
+* `tools/wav2header.py`: converte os WAVs dos transientes num header C++.
+* `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e do Phase Reset).
+
+O VST3 passou os 47 testes do validador oficial da Steinberg (Linux).

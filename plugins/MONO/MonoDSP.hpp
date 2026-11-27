@@ -1,0 +1,921 @@
+// MONO - DSP engine (framework independent)
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <algorithm>
+#include "EmbeddedSamples.hpp"
+
+namespace mono {
+
+static constexpr double kPi = 3.14159265358979323846;
+static constexpr int kRootNote = 31;   // G1 (49 Hz) with C4 = 60: the note the oscillator plays with key track off
+static constexpr int kMaxVoices = 4;
+static constexpr int kTriggerNote = 60;   // default trigger note: MIDI 60 (C3 in Live), what a Drum Rack pad sends
+
+// ---------------------------------------------------------------- parameters
+
+enum Param {   // same order as the Max for Live panel: left to right, top to bottom
+    // OSC
+    pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens, pPitchKeyTrack, pTriggerNote,
+    // TRANS
+    pTrans, pTransPhase, pTransLevel, pTransTune, pTransRoute,
+    // FILTER
+    pFilterMode, pFilterSlope, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
+    // DRIVE
+    pDriveType, pDrive, pDriveTone, pDriveRoute,
+    // OUT
+    pOutPhase, pOutput, pBellGain,
+    // ENVELOPES: amp
+    pAmpAttack, pAmpDecay, pAmpAttackCurve, pAmpDecayCurve,
+    // ENVELOPES: filter
+    pFAttack, pFDecay, pFAttackCurve, pFDecayCurve,
+    // ENVELOPES: pitch
+    pPAttack, pPDecay, pPAttackCurve, pPDecayCurve, pPitchDepth,
+    // hidden (fixed in the device)
+    pBellFreq, pBellQ,
+    // OSC (more)
+    pPhaseReset, pSubLevel, pSubWave,
+    kParamCount
+};
+
+enum Route { kRoutePreAmp = 0, kRoutePreFilter, kRoutePostFilter };
+
+enum FilterMode {
+    kFiltOff = 0, kFiltLP, kFiltBP, kFiltHP, kFiltNotch,
+    kFiltLadder, kFiltCombPos, kFiltCombNeg, kFiltFormant,
+    kFiltModeCount
+};
+
+struct ParamInfo {
+    const char* symbol; const char* name; const char* unit;
+    float min, max, def;
+    float taper;        // 0 linear, 1 log, >1 power
+    bool integer;
+};
+
+static const ParamInfo kParamInfo[kParamCount] = {
+    // OSC
+    { "osc_wave",     "Wave",              "",   0, 5, 0,        0, true  },
+    { "osc_polarity",   "Osc Polarity",      "",   0, 1, 0,        0, true  },
+    { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
+    { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
+    { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
+    { "vel_sens",     "Velocity Sens",     "%",  0, 100, 50,     0, false },
+    { "pitch_track",  "Pitch Key Track",   "",   0, 1, 1,        0, true  },
+    { "trigger_note", "Trigger Note",      "",   0, 127, 60,     0, true  },   // key track off: only this note plays (60 = C3 in Live)
+    // TRANS
+    { "transient",    "Transient",         "",   0, 7, 0,        0, true  },
+    { "trans_phase",  "Transient Phase",   "",   0, 1, 0,        0, true  },
+    { "trans_level",  "Transient Level",   "dB", -60, 0, -60,    -1, false },   // amplitude taper: centre = -6 dB
+    { "trans_tune",   "Transient Tune",    "st", -24, 24, 0,     0, false },
+    { "trans_route",  "Transient Insert",  "",   0, 2, 1,        0, true  },
+    // FILTER
+    { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, 0, 0, true },
+    { "filter_slope", "Filter Slope",      "",   0, 1, 1,        0, true  },
+    { "cutoff",       "Cutoff",            "Hz", 20, 20000, 20000, 1, false },
+    { "resonance",    "Resonance",         "%",  0, 100, 0,      0, false },
+    { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
+    { "filter_env",   "Filter Env Amount", "st", 0, 96, 0,       0, false },
+    { "filter_vel",   "Filter Velocity",   "%",  0, 100, 0,      0, false },
+    { "filter_track", "Filter Key Track",  "%",  0, 100, 0,      0, false },
+    // DRIVE
+    { "drive_type",   "Drive Type",        "",   0, 9, 0,        0, true  },
+    { "drive",        "Drive",             "dB", 0, 36, 0,       0, false },
+    { "drive_tone",   "Drive Tone",        "%",  -100, 100, 0,   0, false },   // darker .. flat (0) .. brighter
+    { "drive_route",  "Drive Position",    "",   0, 2, 0,        0, true  },
+    // OUT
+    { "out_phase",    "Output Phase",      "",   0, 1, 0,        0, true  },
+    { "output",       "Output",            "dB", -24, 12, 0,     0, false },
+    { "bell_gain",    "Bell Gain",         "dB", -24, 0, 0,      0, false },
+    // ENVELOPES: amp
+    { "amp_attack",   "Amp Attack",        "ms", 0, 2000, 0.5f,  3, false },
+    { "amp_decay",    "Amp Decay",         "ms", 1, 10000, 200,  3, false },
+    { "amp_a_curve",  "Amp Attack Curve",  "%",  -100, 100, 0,   0, false },
+    { "amp_d_curve",  "Amp Decay Curve",   "%",  -100, 100, -50, 0, false },
+    // ENVELOPES: filter
+    { "fenv_attack",  "Filter Attack",     "ms", 0, 2000, 0.5f,  3, false },
+    { "fenv_decay",   "Filter Decay",      "ms", 1, 10000, 200,  3, false },
+    { "fenv_a_curve", "Filter Attack Curve","%", -100, 100, 0,   0, false },
+    { "fenv_d_curve", "Filter Decay Curve","%",  -100, 100, 50,  0, false },
+    // ENVELOPES: pitch
+    { "penv_attack",  "Pitch Attack",      "ms", 0, 2000, 0,     3, false },
+    { "penv_decay",   "Pitch Decay",       "ms", 1, 5000, 60,    3, false },
+    { "penv_a_curve", "Pitch Attack Curve","%",  -100, 100, 0,   0, false },
+    { "penv_d_curve", "Pitch Decay Curve", "%",  -100, 100, 60,  0, false },
+    { "penv_depth",   "Pitch Env Depth",   "st", -48, 48, 24,    0, false },
+    // hidden (fixed in the device)
+    { "bell_freq",    "Bell Freq",         "Hz", 20, 20000, 300, 1, false },
+    { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
+    // OSC (appended)
+    { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
+    { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
+    { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
+};
+
+static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
+static const char* const kFilterModeNames[kFiltModeCount] = {
+    "Off", "Low Pass", "Band Pass", "High Pass", "Notch",
+    "Ladder LP", "Comb +", "Comb -", "Formant"
+};
+static const char* const kSlopeNames[2] = { "12 dB", "24 dB" };
+
+// Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
+// drooping square), Poly = DCO style (clean and exact)
+enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveCount };
+static const char* const kWaveNames[kWaveCount] = {
+    "Fat Saw", "Fat Square", "Acid Saw", "Acid Square", "Poly Saw", "Poly Square"
+};
+enum SubWave { kSubSquare = 0, kSubSine, kSubWaveCount };
+static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };
+
+enum DriveType {
+    kDrvTanh = 0, kDrvDiode, kDrvTube, kDrvTape, kDrvFuzz,
+    kDrvScreamer, kDrvTransformer, kDrvHard, kDrvFold, kDrvRectify,
+    kDrvTypeCount
+};
+static const char* const kDriveTypeNames[kDrvTypeCount] = {
+    "Tanh", "Diode", "Tube", "Tape", "Fuzz", "Screamer", "Transformer", "Hard Clip", "Fold", "Rectify"
+};
+
+static constexpr int kOversample = 4;
+
+static inline float dbToGain(float db) { return db <= -59.9f ? 0.0f : std::pow(10.0f, db * 0.05f); }
+static inline double semiToRatio(double st) { return std::exp2(st / 12.0); }
+
+// ---------------------------------------------------------------- envelope (attack -> decay, one shot)
+
+// Curve c in [-1, 1]. c > 0: fast start, slow end (exponential feel).
+// c < 0: slow start, fast end. c = 0: linear. Same shape rule for attack and decay.
+static inline float curveShape(float x, float c)
+{
+    if (std::fabs(c) < 0.001f) return x;
+    const float k = c * 9.0f;
+    return (1.0f - std::exp(-k * x)) / (1.0f - std::exp(-k));
+}
+
+struct Envelope {
+    enum Stage { kIdle, kAttack, kDecay } stage = kIdle;
+    float x = 0.0f;        // progress inside current stage (0..1)
+    float value = 0.0f;
+
+    void trigger() { stage = kAttack; x = 0.0f; value = 0.0f; }
+    bool done() const { return stage == kIdle; }
+
+    // times in ms, curves in -1..1
+    float process(double sr, float attackMs, float decayMs, float aCurve, float dCurve)
+    {
+        switch (stage)
+        {
+        case kIdle:
+            value = 0.0f;
+            break;
+        case kAttack:
+            if (attackMs <= 0.01f) { stage = kDecay; x = 0.0f; value = 1.0f; break; }
+            x += float(1000.0 / (attackMs * sr));
+            if (x >= 1.0f) { stage = kDecay; x = 0.0f; value = 1.0f; break; }
+            value = curveShape(x, aCurve);
+            break;
+        case kDecay:
+            x += float(1000.0 / (std::max(decayMs, 0.01f) * sr));
+            if (x >= 1.0f) { stage = kIdle; value = 0.0f; break; }
+            value = 1.0f - curveShape(x, dCurve);
+            break;
+        }
+        return value;
+    }
+};
+
+// ---------------------------------------------------------------- filters
+
+// Zero-delay-feedback state variable filter (Simper / Cytomic)
+struct SVF {
+    double ic1 = 0, ic2 = 0;
+    double lp = 0, bp = 0, hp = 0, k = 1.414;
+    double sat = 0;          // 0 = clean, 1 = fully saturated state (filter drive)
+    void reset() { ic1 = ic2 = 0; }
+    void process(double v0, double g, double kk)
+    {
+        k = kk;
+        const double a1 = 1.0 / (1.0 + g * (g + k));
+        const double a2 = g * a1;
+        const double a3 = g * a2;
+        const double v3 = v0 - ic2;
+        const double v1 = a1 * ic1 + a2 * v3;
+        const double v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2.0 * v1 - ic1;
+        ic2 = 2.0 * v2 - ic2;
+        if (sat > 0.0) ic1 += sat * (1.5 * std::tanh(ic1 / 1.5) - ic1);   // filter drive: saturate the resonant state
+        lp = v2; bp = v1; hp = v0 - k * v1 - v2;
+    }
+};
+
+// 4-pole transistor-ladder style low pass, ZDF solved with tanh saturation in the loop
+struct Ladder {
+    double s[4] = {0, 0, 0, 0};
+    void reset() { s[0] = s[1] = s[2] = s[3] = 0; }
+    double process(double x, double g, double res, bool twelve)
+    {
+        const double G = g / (1.0 + g);
+        const double k = res * 3.9;
+        const double inv = 1.0 / (1.0 + g);
+        const double S = G * G * G * s[0] * inv + G * G * s[1] * inv + G * s[2] * inv + s[3] * inv;
+        const double G4 = G * G * G * G;
+        const double y4est = (G4 * x + S) / (1.0 + k * G4);
+        double u = std::tanh((x * (1.0 + 0.5 * k)) - k * y4est);
+        double y[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            const double v = (u - s[i]) * G;
+            y[i] = v + s[i];
+            s[i] = y[i] + v;
+            u = y[i];
+        }
+        return twelve ? y[1] : y[3];
+    }
+};
+
+struct Comb {
+    static constexpr int kSize = 1 << 16;   // room for 20 Hz at 192 kHz x 4 oversampling
+    float buf[kSize];
+    int w = 0;
+    double damp = 0;
+    Comb() { reset(); }
+    void reset() { std::memset(buf, 0, sizeof(buf)); w = 0; damp = 0; }
+    double process(double x, double delaySamples, double fb, bool doublePass)
+    {
+        delaySamples = std::clamp(delaySamples, 2.0, double(kSize - 4));
+        double rp = double(w) - delaySamples;
+        if (rp < 0) rp += kSize;
+        const int i0 = int(rp);
+        const double fr = rp - i0;
+        const double d = buf[i0 & (kSize - 1)] * (1.0 - fr) + buf[(i0 + 1) & (kSize - 1)] * fr;
+        damp += (d - damp) * (doublePass ? 0.55 : 0.8);   // loop damping, 24 dB mode is darker
+        const double y = x + fb * damp;
+        buf[w] = float(std::tanh(y));
+        w = (w + 1) & (kSize - 1);
+        return y * (1.0 - std::fabs(fb) * 0.6);
+    }
+};
+
+struct Formant {
+    SVF f[3][2];
+    void reset() { for (auto& a : f) for (auto& b : a) b.reset(); }
+    double process(double x, double sr, double pos, double res, bool twentyFour)
+    {
+        // A E I O U (Hz, gain)
+        static const double F[5][3] = { {800,1150,2900}, {350,2000,2800}, {270,2140,2950}, {450,800,2830}, {325,700,2700} };
+        static const double A[3] = { 1.0, 0.5, 0.25 };
+        pos = std::clamp(pos, 0.0, 1.0) * 4.0;
+        const int i0 = std::min(int(pos), 3);
+        const double fr = pos - i0;
+        const double k = 1.0 / (4.0 + 26.0 * res);
+        double out = 0;
+        for (int b = 0; b < 3; ++b)
+        {
+            const double hz = F[i0][b] * (1 - fr) + F[i0 + 1][b] * fr;
+            const double g = std::tan(kPi * std::min(hz, sr * 0.45) / sr);
+            f[b][0].process(x, g, k);
+            double y = f[b][0].bp * k;
+            if (twentyFour) { f[b][1].process(y, g, k); y = f[b][1].bp * k; }
+            out += y * A[b];
+        }
+        return out * 8.0;   // makeup: kicks have little energy in the formant range
+    }
+};
+
+struct MultiFilter {
+    SVF svf[2];
+    Ladder ladder;
+    Comb comb;
+    Formant formant;
+    int lastMode = -1;
+
+    void reset() { svf[0].reset(); svf[1].reset(); ladder.reset(); comb.reset(); formant.reset(); }
+
+    // driveDb: filter drive, 0..24 dB. Pushes the signal into the filter and saturates inside it.
+    double process(double x, int mode, bool slope24, double cutoffHz, double res, double sr, double driveDb = 0.0)
+    {
+        if (mode != lastMode) { reset(); lastMode = mode; }
+        if (mode == kFiltOff) return x;
+        if (driveDb > 0.001)
+            return drivenProcess(x, mode, slope24, cutoffHz, res, sr, driveDb);
+        return cleanProcess(x, mode, slope24, cutoffHz, res, sr);
+    }
+
+    double drivenProcess(double x, int mode, bool slope24, double cutoffHz, double res, double sr, double driveDb)
+    {
+        const double dg = std::pow(10.0, driveDb / 20.0);
+        const double m = (driveDb / 24.0) * (driveDb / 24.0);      // in-loop saturation fades in gradually (full at 24 dB)
+        const double xin = x * dg;
+        const double pre = xin + m * (std::tanh(xin) - xin);      // soft input stage
+        svf[0].sat = svf[1].sat = m;
+        double y = cleanProcess(mode == kFiltLadder ? xin : pre, mode, slope24, cutoffHz, res, sr);
+        svf[0].sat = svf[1].sat = 0.0;
+        y += m * (1.5 * std::tanh(y / 1.5) - y);                  // keep resonant peaks bounded
+        return y * std::pow(dg, -(1.0 - 0.85 * std::sqrt(m)));   // level compensation: about the same loudness as the knob turns
+    }
+
+    double cleanProcess(double x, int mode, bool slope24, double cutoffHz, double res, double sr)
+    {
+        const double fc = std::clamp(cutoffHz, 10.0, sr * 0.49);
+        const double g = std::tan(kPi * fc / sr);
+
+        switch (mode)
+        {
+        case kFiltLP: case kFiltBP: case kFiltHP: case kFiltNotch:
+        {
+            // with 24 dB the resonance lives in the first stage, second stage is Butterworth
+            const double k1 = 1.414 - res * 1.39;
+            double y = x;
+            for (int s = 0; s < (slope24 ? 2 : 1); ++s)
+            {
+                const double k = (s == 0) ? k1 : 1.414;
+                svf[s].process(y, g, k);
+                switch (mode)
+                {
+                case kFiltLP:    y = svf[s].lp; break;
+                case kFiltBP:    y = svf[s].bp * k; break;
+                case kFiltHP:    y = svf[s].hp; break;
+                default:         y = x - k * svf[s].bp; x = y; break; // notch
+                }
+            }
+            return y;
+        }
+        case kFiltLadder:
+            return ladder.process(x, g, res, !slope24);
+        case kFiltCombPos:
+        case kFiltCombNeg:
+            return comb.process(x, sr / fc, (mode == kFiltCombPos ? 1.0 : -1.0) * res * 0.97, slope24);
+        case kFiltFormant:
+        {
+            const double pos = std::log2(fc / 20.0) / std::log2(1000.0);  // 20 Hz..20 kHz -> A..U
+            return formant.process(x, sr, pos, res, slope24);
+        }
+        }
+        return x;
+    }
+};
+
+// ---------------------------------------------------------------- transient sample playback
+
+static inline float readHermite(const EmbeddedSample& s, double pos)
+{
+    const int i = int(pos);
+    const float t = float(pos - i);
+    auto at = [&](int n) -> float { return (n >= 0 && n < int(s.length)) ? s.data[n] * (1.0f / 32768.0f) : 0.0f; };
+    const float xm1 = at(i - 1), x0 = at(i), x1 = at(i + 1), x2 = at(i + 2);
+    const float c1 = 0.5f * (x1 - xm1);
+    const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+    const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+    return ((c3 * t + c2) * t + c1) * t + x0;
+}
+
+// ---------------------------------------------------------------- oscillator (runs at the oversampled rate)
+
+// PolyBLEP residual for a jump of +2 at t = 0 (t = phase since the jump, in cycles; dt = phase step)
+static inline double polyBlep(double t, double dt)
+{
+    if (t < dt) { t /= dt; return t + t - t * t - 1.0; }
+    if (t > 1.0 - dt) { t = (t - 1.0) / dt; return t * t + t + t + 1.0; }
+    return 0.0;
+}
+static inline double wrap1(double x) { return x - std::floor(x); }
+
+// Phase convention: 0 = rising zero crossing. The saw ramps through 0 at phase 0 and resets at 0.5;
+// the square jumps up at 0 and down at the duty point.
+static inline double blepSaw(double p, double dt)
+{
+    return 2.0 * wrap1(p + 0.5) - 1.0 - polyBlep(wrap1(p + 0.5), dt);
+}
+static inline double blepSquare(double p, double dt, double duty)
+{
+    double y = p < duty ? 1.0 : -1.0;
+    y += polyBlep(p, dt);
+    y -= polyBlep(wrap1(p - duty), dt);
+    return y;
+}
+
+struct OscState {
+    double phase = 0, subPhase = 0;   // in cycles, 0..1
+    double lp = 0, lp2 = 0, hp = 0;   // per-model shaping filters
+    void resetFilters() { lp = lp2 = hp = 0; }
+};
+
+static inline double onePoleTPT(double& st, double x, double G)
+{
+    const double v = (x - st) * G; const double y = v + st; st = y + v; return y;
+}
+static inline double coefG(double hz, double sr)
+{
+    const double g = std::tan(kPi * std::min(hz, sr * 0.45) / sr);
+    return g / (1.0 + g);
+}
+
+struct Oscillator {
+    // exponential "capacitor" ramp of the Acid saw: shape(r) = (1 - e^-kr) / (1 - e^-k), DC removed
+    static constexpr double kAcidK = 1.6;
+    double acidNorm, acidDc;
+    double gFat = 0, gFatSq = 0, gAcidRound = 0;   // fixed shaping filters (set per sample rate)
+
+    Oscillator()
+    {
+        acidNorm = 1.0 / (1.0 - std::exp(-kAcidK));
+        const double mean = (1.0 - (1.0 - std::exp(-kAcidK)) / kAcidK) * acidNorm;
+        acidDc = 2.0 * mean - 1.0;
+    }
+
+    void setSampleRate(double osSr)
+    {
+        gFat = coefG(9000.0, osSr);
+        gFatSq = coefG(5000.0, osSr);
+        gAcidRound = coefG(3500.0, osSr);
+    }
+
+    // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
+    double main(OscState& o, int wave, double dt, double hz, double osSr) const
+    {
+        const double p = o.phase;
+        switch (wave)
+        {
+        default:
+        case kWaveFatSaw:         // slightly rounded and saturated ramp
+        {
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gFat);
+            return std::tanh(1.1 * y) / std::tanh(1.1);
+        }
+        case kWaveFatSquare:      // soft edges, gently clipped tops
+        {
+            const double y = onePoleTPT(o.lp, blepSquare(p, dt, 0.5), gFatSq);
+            return std::tanh(1.3 * y) / std::tanh(1.3);
+        }
+        case kWaveAcidSaw:        // curved (capacitor charge) ramp with a sharp reset
+        {
+            const double r = wrap1(p + 0.5);
+            const double y = 2.0 * (1.0 - std::exp(-kAcidK * r)) * acidNorm - 1.0 - acidDc;
+            return (y - polyBlep(r, dt)) / (1.0 + acidDc);   // peak back to 1
+        }
+        case kWaveAcidSquare:     // square made from the saw: rounded edges and tops that sag between edges
+        {
+            const double sq = onePoleTPT(o.lp, blepSquare(p, dt, 0.5), gAcidRound);
+            const double low = onePoleTPT(o.hp, sq, coefG(std::max(1.0, 0.15 * hz), osSr));
+            return (sq - low) * 0.8;
+        }
+        case kWavePolySaw:        // clean, exact digital-controlled ramp
+            return blepSaw(p, dt);
+        case kWavePolySquare:
+            return blepSquare(p, dt, 0.5);
+        }
+    }
+
+    // sub oscillator: one octave down, phase locked to the main oscillator
+    static double sub(const OscState& o, int subWave, double dtSub)
+    {
+        if (subWave == kSubSine) return std::sin(2.0 * kPi * o.subPhase);
+        return blepSquare(o.subPhase, dtSub, 0.5);
+    }
+
+    static void advance(OscState& o, double dt)
+    {
+        o.phase += dt;        if (o.phase >= 1.0) o.phase -= std::floor(o.phase);
+        o.subPhase += 0.5 * dt; if (o.subPhase >= 1.0) o.subPhase -= std::floor(o.subPhase);
+    }
+};
+
+static inline double noteHz(double note) { return 440.0 * std::exp2((note - 69.0) / 12.0); }
+
+// ---------------------------------------------------------------- saturation models (run at the oversampled rate)
+
+// drive tone after the saturator. darker: 12 dB/oct low pass sweeping down; brighter: high shelf boost.
+struct ToneShelf {
+    double s = 0, a = 0, b = 0;
+    void reset() { s = a = b = 0; }
+    static double pole(double& st, double x, double G) { const double v = (x - st) * G; const double y = v + st; st = y + v; return y; }
+    // gShelf: one-pole coefficient of the 1.5 kHz shelf, boost: linear high gain (>= 1)
+    // gLp: coefficient of the darkening low pass, dark: true when the low pass is in use
+    double process(double x, double gShelf, double boost, double gLp, bool dark)
+    {
+        if (dark) x = pole(b, pole(a, x, gLp), gLp);
+        if (boost > 1.0000001) { const double lp = pole(s, x, gShelf); x = lp + (x - lp) * boost; }
+        return x;
+    }
+};
+
+struct OnePole {               // one-pole low pass, zero-delay (TPT)
+    double s = 0;
+    void reset() { s = 0; }
+    double lp(double x, double hz, double sr)
+    {
+        const double g = std::tan(kPi * std::min(hz, sr * 0.45) / sr);
+        const double G = g / (1.0 + g);
+        const double v = (x - s) * G;
+        const double y = v + s;
+        s = y + v;
+        return y;
+    }
+};
+
+struct Saturator {
+    OnePole a, b;              // model filters
+    double dcx = 0, dcy = 0;   // DC blocker
+    double prev = 0;           // tape memory
+
+    void reset() { a.reset(); b.reset(); dcx = dcy = prev = 0; }
+
+    double dcBlock(double x, double sr)
+    {
+        const double R = 1.0 - (2.0 * kPi * 10.0 / sr);
+        const double y = x - dcx + R * dcy;
+        dcx = x; dcy = y;
+        return y;
+    }
+
+    float process(float xf, float driveDb, int type, double sr)
+    {
+        if (driveDb <= 0.0f) return xf;
+        const double x = xf;
+        const double g = std::pow(10.0, driveDb * 0.05);
+        const double wet = std::min(driveDb / 3.0, 1.0);   // smooth fade-in from 0 dB
+        const double u = g * x;
+        double y;
+        switch (type)
+        {
+        default:
+        case kDrvTanh:
+            y = std::tanh(u);
+            break;
+        case kDrvDiode:        // asymmetric diode pair (exponential knees)
+            y = u >= 0.0 ? (1.0 - std::exp(-u)) : -0.8 * (1.0 - std::exp(1.25 * u));
+            y = dcBlock(y, sr);
+            break;
+        case kDrvTube:         // biased triode-like curve: even harmonics
+        {
+            const double bias = 0.35;
+            y = (std::tanh(u + bias) - std::tanh(bias)) / (1.0 - std::tanh(bias) * std::tanh(bias));
+            y = (y >= 0.0 ? y : y * 0.85);
+            y = dcBlock(std::tanh(y), sr);
+            break;
+        }
+        case kDrvTape:         // soft arctan with a little hysteresis feedback and head-loss low pass
+        {
+            const double in = u - 0.25 * prev;
+            const double sat = (2.0 / kPi) * std::atan(in * kPi * 0.5);
+            prev = sat;
+            y = a.lp(sat * 1.15, 11000.0, sr);
+            break;
+        }
+        case kDrvFuzz:         // transistor fuzz: soft positive clip, hard negative clip, low-level gating
+        {
+            y = u >= 0.0 ? 0.6 * std::tanh(u * 2.5 / 0.6) : std::max(u * 1.5, -1.0);
+            const double gate = (u * u) / (u * u + 0.0004);
+            y = dcBlock(y * gate, sr);
+            break;
+        }
+        case kDrvScreamer:     // mid-hump overdrive: lows stay clean, mids/highs go through a diode clipper
+        {
+            const double low = a.lp(x, 720.0, sr);
+            const double high = x - low;
+            const double clipped = std::tanh(1.6 * g * high) / 1.6;
+            y = b.lp(low + clipped, 6000.0, sr);
+            break;
+        }
+        case kDrvTransformer:  // saturates the low end, highs pass with mild colour
+        {
+            const double low = a.lp(x, 150.0, sr);
+            const double high = x - low;
+            y = std::tanh(g * low) + std::tanh(std::sqrt(g) * high) / std::sqrt(std::sqrt(g));
+            break;
+        }
+        case kDrvHard:
+            y = std::clamp(u, -1.0, 1.0);
+            break;
+        case kDrvFold:         // sine wavefolder
+            y = std::sin(u * kPi * 0.5);
+            break;
+        case kDrvRectify:      // full-wave rectifier (octave up), mixed with the saturated signal
+            y = dcBlock(0.5 * std::tanh(u) + std::fabs(std::tanh(u)), sr);
+            break;
+        }
+        return float(x + (y - x) * wet);
+    }
+};
+
+// RBJ peaking EQ ("bell"), transposed direct form II
+struct Bell {
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    void reset() { z1 = z2 = 0; }
+    void set(double hz, double gainDb, double q, double sr)
+    {
+        const double A = std::pow(10.0, gainDb / 40.0);
+        const double w0 = 2.0 * kPi * std::clamp(hz, 10.0, sr * 0.45) / sr;
+        const double alpha = std::sin(w0) / (2.0 * std::max(q, 0.05));
+        const double c = std::cos(w0);
+        const double a0 = 1.0 + alpha / A;
+        b0 = (1.0 + alpha * A) / a0; b1 = -2.0 * c / a0; b2 = (1.0 - alpha * A) / a0;
+        a1 = -2.0 * c / a0;          a2 = (1.0 - alpha / A) / a0;
+    }
+    double process(double x)
+    {
+        const double y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+// 4x decimator: windowed-sinc FIR (127 taps, Kaiser) evaluated once per output sample
+struct Decimator {
+    static constexpr int kTaps = 127;
+    double h[kTaps];
+    double buf[2 * kTaps] = {};
+    int pos = 0;
+
+    static double besselI0(double x)
+    {
+        double sum = 1.0, term = 1.0;
+        for (int k = 1; k < 30; ++k) { term *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += term; }
+        return sum;
+    }
+
+    Decimator()
+    {
+        const double fc = 0.45 / kOversample;      // cut-off in cycles per oversampled sample
+        const double beta = 8.0;
+        const int M = kTaps - 1;
+        double sum = 0;
+        for (int i = 0; i < kTaps; ++i)
+        {
+            const double n = i - M / 2.0;
+            const double sinc = (n == 0.0) ? 2.0 * fc : std::sin(2.0 * kPi * fc * n) / (kPi * n);
+            const double r = 2.0 * i / M - 1.0;
+            const double w = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / besselI0(beta);
+            h[i] = sinc * w;
+            sum += h[i];
+        }
+        for (double& v : h) v /= sum;
+    }
+
+    void reset() { std::memset(buf, 0, sizeof(buf)); pos = 0; }
+
+    void push(double x)
+    {
+        buf[pos] = buf[pos + kTaps] = x;
+        if (++pos == kTaps) pos = 0;
+    }
+
+    double output() const
+    {
+        const double* b = buf + pos;          // oldest .. newest
+        double acc = 0;
+        for (int i = 0; i < kTaps; ++i) acc += h[i] * b[kTaps - 1 - i];
+        return acc;
+    }
+};
+
+struct Voice {
+    bool active = false;
+    int note = 0;
+    float vel = 1.0f;
+    float velNorm = 1.0f;      // raw MIDI velocity 0..1
+    int trans = 0;
+    double transPos = 0;
+    OscState osc;
+    Envelope amp, fenv, penv;
+    MultiFilter filter;
+    float choke = 1.0f;        // fades to 0 when stolen
+    bool choking = false;
+    int silentCount = 0;
+    uint64_t age = 0;
+    Saturator sat;
+    ToneShelf tone;
+};
+
+// ---------------------------------------------------------------- engine
+
+class Engine {
+public:
+    float params[kParamCount];
+
+    Engine()
+    {
+        for (int i = 0; i < kParamCount; ++i) params[i] = kParamInfo[i].def;
+    }
+
+    void setSampleRate(double sr) { fSr = sr; fOsc.setSampleRate(sr * kOversample); reset(); }
+
+    void reset()
+    {
+        for (auto& v : fVoices) { v.active = false; v.filter.reset(); v.sat.reset(); }
+        fDec.reset();
+        fBell.reset();
+        fSmoothInit = false;
+    }
+
+    void noteOn(int note, int velocity)
+    {
+        // key track off: fixed pitch, and only the trigger note plays (Drum Rack: 60)
+        if (params[pPitchKeyTrack] <= 0.5f && note != int(params[pTriggerNote] + 0.5f)) return;
+
+        // choke voices that are still sounding (kick = mono, but with a click-free fade)
+        Voice* slot = nullptr;
+        for (auto& v : fVoices)
+        {
+            if (v.active && !v.choking) v.choking = true;
+        }
+        for (auto& v : fVoices) if (!v.active) { slot = &v; break; }
+        if (!slot)
+        {
+            slot = &fVoices[0];
+            for (auto& v : fVoices) if (v.age < slot->age) slot = &v;
+        }
+        Voice& v = *slot;
+        v.active = true;
+        v.note = note;
+        const float sens = params[pVelSens] * 0.01f;
+        v.vel = 1.0f - sens + sens * (velocity / 127.0f);
+        v.velNorm = velocity / 127.0f;
+        v.trans = std::clamp(int(params[pTrans] + 0.5f), 0, kNumTransients - 1);
+        v.transPos = 0;
+        // free running: the note joins the engine's running oscillator wherever it is.
+        // phase reset: the note starts from the Osc Phase knob (sub aligned so both rise together at 0 deg).
+        if (params[pPhaseReset] > 0.5f)
+        {
+            v.osc.phase = wrap1(double(params[pOscPhase]) / 360.0);
+            v.osc.subPhase = 0.5 * v.osc.phase;
+        }
+        else
+        {
+            v.osc.phase = fFree.phase;
+            v.osc.subPhase = fFree.subPhase;
+        }
+        v.osc.resetFilters();
+        fFreeHz = baseHz(note);
+        v.amp.trigger(); v.fenv.trigger(); v.penv.trigger();
+        v.filter.reset();
+        v.sat.reset();
+        v.tone.reset();
+        v.choke = 1.0f; v.choking = false; v.silentCount = 0;
+        v.age = ++fAgeCounter;
+    }
+
+    // pitch of a note before the pitch envelope
+    double baseHz(int note) const
+    {
+        const bool track = params[pPitchKeyTrack] > 0.5f;
+        return noteHz((track ? note : kRootNote) + double(params[pTune]));
+    }
+
+    void allNotesOff() { for (auto& v : fVoices) if (v.active) v.choking = true; }
+
+    // renders mono into out (adds nothing; overwrites)
+    void render(float* out, uint32_t frames)
+    {
+        // smoothed targets
+        const float tOsc = dbToGain(params[pOscLevel]);
+        const float tSub = dbToGain(params[pSubLevel]);
+        const float tTrans = dbToGain(params[pTransLevel]);
+        const float tOut = dbToGain(params[pOutput]);
+        const float tCut = std::log2(params[pCutoff]);
+        const float tRes = params[pResonance] * 0.01f;
+        const float tDrive = params[pDrive];
+        const float tFDrive = params[pFilterDrive];
+        const float tTone = params[pDriveTone];   // -100 darker .. 0 flat .. +100 brighter
+        if (!fSmoothInit)
+        {
+            sOsc = tOsc; sSub = tSub; sTrans = tTrans; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
+            fSmoothInit = true;
+        }
+        const float a = 1.0f - std::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
+
+        const int mode = int(params[pFilterMode] + 0.5f);
+        const bool s24 = params[pFilterSlope] > 0.5f;
+        const int transRoute = int(params[pTransRoute] + 0.5f);
+        const int driveRoute = int(params[pDriveRoute] + 0.5f);
+        const bool pitchTrack = params[pPitchKeyTrack] > 0.5f;
+        const int trigNote = int(params[pTriggerNote] + 0.5f);
+        const float oscSign = params[pOscPolarity] > 0.5f ? -1.0f : 1.0f;
+        const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
+        const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
+        const float transSign = params[pTransPhase] > 0.5f ? -1.0f : 1.0f;
+        const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
+        const double osSr = fSr * kOversample;
+        const double chokeStep = 1.0 / (0.003 * osSr);
+        const int driveType = std::clamp(int(params[pDriveType] + 0.5f), 0, kDrvTypeCount - 1);
+        const double toneGc = std::tan(kPi * 1500.0 / osSr);
+        const double toneG = toneGc / (1.0 + toneGc);
+
+        for (uint32_t n = 0; n < frames; ++n)
+        {
+            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sTrans += (tTrans - sTrans) * a; sOut += (tOut - sOut) * a;
+            sCut += (tCut - sCut) * a; sRes += (tRes - sRes) * a; sDrive += (tDrive - sDrive) * a; sFDrive += (tFDrive - sFDrive) * a; sTone += (tTone - sTone) * a;
+            // brighter: shelf +0..+12 dB at 1.5 kHz / darker: low pass 20 kHz .. 400 Hz (exponential)
+            const double toneBoost = sTone > 0.0f ? std::pow(10.0, 0.12 * double(sTone) / 20.0) : 1.0;
+            const bool toneDark = sTone < -0.05f;
+            double toneLpG = 1.0;
+            if (toneDark)
+            {
+                const double hz = 20000.0 * std::pow(400.0 / 20000.0, -double(sTone) * 0.01);
+                const double g = std::tan(kPi * std::min(hz, osSr * 0.45) / osSr);
+                toneLpG = g / (1.0 + g);
+            }
+            sBellF += (params[pBellFreq] - sBellF) * a; sBellG += (params[pBellGain] - sBellG) * a; sBellQ += (params[pBellQ] - sBellQ) * a;
+            const bool bellOn = std::fabs(sBellG) > 0.01f;
+            if (bellOn) fBell.set(sBellF, sBellG, sBellQ, osSr);
+
+            for (int os = 0; os < kOversample; ++os)
+            {
+            // the free-running oscillator keeps turning between notes, at the last note's pitch
+            Oscillator::advance(fFree, std::min(fFreeHz / osSr, 0.5));
+            float mix = 0.0f;
+            for (auto& v : fVoices)
+            {
+                if (!v.active) continue;
+
+                const float ampE = v.amp.process(osSr, params[pAmpAttack], params[pAmpDecay],
+                                                 params[pAmpAttackCurve] * 0.01f, params[pAmpDecayCurve] * 0.01f);
+                const float filE = v.fenv.process(osSr, params[pFAttack], params[pFDecay],
+                                                  params[pFAttackCurve] * 0.01f, params[pFDecayCurve] * 0.01f);
+                const float pitE = v.penv.process(osSr, params[pPAttack], params[pPDecay],
+                                                  params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f);
+                // pitch envelope rests at 0 after decay, so it never leaves a permanent offset
+
+                const EmbeddedSample& ts = kTransients[v.trans];
+
+                float osc = 0.0f, trans = 0.0f;
+                {
+                    const double note = (pitchTrack ? double(v.note) : double(kRootNote))
+                                      + params[pTune] + double(pitE) * params[pPitchDepth];
+                    const double hz = noteHz(note);
+                    const double dt = std::min(hz / osSr, 0.5);
+                    double o = fOsc.main(v.osc, wave, dt, hz, osSr) * sOsc;
+                    if (sSub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * sSub;
+                    osc = float(o) * oscSign;
+                    Oscillator::advance(v.osc, dt);
+                }
+                if (v.transPos < ts.length)
+                {
+                    trans = readHermite(ts, v.transPos) * sTrans * transSign;
+                    v.transPos += (ts.sampleRate / osSr) * semiToRatio(params[pTransTune]);
+                }
+
+                float s = osc;
+                if (transRoute == kRoutePreAmp) s += trans;
+                if (driveRoute == kRoutePreAmp) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
+
+                s *= ampE;
+
+                if (transRoute == kRoutePreFilter) s += trans;
+                if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
+
+                // pitch key track off (Drum Rack mode, only C3 plays): count from C3 so filter key track has no effect
+                const double keyOct = params[pFilterKeyTrack] * 0.01
+                                    * double(v.note - (pitchTrack ? kRootNote : trigNote)) / 12.0;
+                const double envOct = double(filE) * std::max(0.0f, params[pFilterEnvAmt]) / 12.0;
+                // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
+                const double velOct = (double(v.velNorm) - 1.0) * params[pFilterVel] * 0.01 * 4.0;
+                const double cutoff = std::exp2(double(sCut) + keyOct + envOct + velOct);
+                s = float(v.filter.process(s, mode, s24, cutoff, sRes, osSr, sFDrive));
+
+                if (transRoute == kRoutePostFilter) s += trans;
+                if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
+
+                s *= v.vel;
+
+                if (v.choking)
+                {
+                    v.choke -= float(chokeStep);
+                    if (v.choke <= 0.0f) { v.active = false; continue; }
+                    s *= v.choke;
+                }
+
+                // voice ends when the amp envelope and the transient are finished and the filter tail is silent
+                const bool sourcesDone = v.amp.done() && v.transPos >= ts.length;
+                if (sourcesDone)
+                {
+                    if (std::fabs(s) < 1e-5f) { if (++v.silentCount > 2048 * kOversample) { v.active = false; } }
+                    else v.silentCount = 0;
+                }
+                mix += s;
+            }
+            fDec.push(bellOn ? fBell.process(mix) : mix);
+            }
+            out[n] = float(fDec.output()) * sOut * outSign;
+        }
+    }
+
+private:
+    double fSr = 48000.0;
+    Voice fVoices[kMaxVoices];
+    Oscillator fOsc;
+    OscState fFree;                 // free-running oscillator phase (used when Phase Reset is off)
+    double fFreeHz = noteHz(kRootNote);
+    Decimator fDec;
+    Bell fBell;
+    float sBellF = 300, sBellG = 0, sBellQ = 1;
+    uint64_t fAgeCounter = 0;
+    bool fSmoothInit = false;
+    float sOsc = 1, sSub = 0, sTrans = 0, sOut = 1, sCut = 14, sRes = 0, sDrive = 0, sFDrive = 0, sTone = 0;
+};
+
+} // namespace mono
