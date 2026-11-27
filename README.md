@@ -1,23 +1,19 @@
 # MONO
 
-Sintetizador de kicks: um oscilador com seis formas de onda e um sub-oscilador, mais 8 transientes embebidos no próprio plugin (não há ficheiros externos para perder).
+Sintetizador de kicks: um oscilador com seis formas de onda e um sub-oscilador. Não usa samples nem ficheiros externos.
 Feito com o [DPF](https://github.com/DISTRHO/DPF), por isso é leve: um único `.cpp` de invólucro + um header de DSP.
 Formatos gerados: **VST3**, VST2, CLAP e LV2.
 
 ## Fluxo do sinal
 
 ```
-Osc ──┬─(T1)─(D1)─► [Amp Env] ─(T2)─(D2)─► [Filtro] ─(T3)─(D3)─► Velocity ─► Output
-      │
-Transiente entra em T1 / T2 / T3   ("Transient Insert")
-Drive tanh actua em D1 / D2 / D3   ("Drive Position")
+Osc + Sub ─(D1)─► [Amp Env] ─(D2)─► [Filtro] ─(D3)─► Velocity ─► Output
+
+Drive actua em D1 / D2 / D3   ("Drive Position")
 ```
 
-No mesmo ponto, o transiente é somado **antes** do drive, por isso também é saturado.
-O envelope de pitch só afecta o oscilador. O transiente tem o seu próprio `Transient Tune`.
-
 ## Oversampling e drive
-Todo o processamento (oscilador, transientes, envelopes, filtros e drive) corre a **4x** a taxa do projecto
+Todo o processamento (oscilador, envelopes, filtros e drive) corre a **4x** a taxa do projecto
 e é decimado com um FIR de 127 coeficientes (Kaiser). Latência: ~15 samples (0,3 ms a 44,1 kHz).
 
 ## Oscilador
@@ -62,10 +58,6 @@ Com ele desligado, o MONO toca sempre em G e **só responde à nota escolhida na
 | | Tune | ±24 st | |
 | | Pitch Key Track | on/off | |
 | | Velocity Sens | 0 … 100 % | |
-| Transiente | Transient | TRANSIENT_01 … 08 | |
-| | Transient Level | −60 … +6 dB | −60 = desligado (por defeito) |
-| | Transient Tune | ±24 st | |
-| | Transient Insert | Pre Amp Env / Pre Filter / Post Filter | |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
@@ -97,7 +89,7 @@ Os envelopes são one-shot: sobem de 0 a 1 no attack e descem de 1 a 0 no decay.
 * **Formant**: três formantes (vogais A-E-I-O-U). O cutoff (e o envelope) movem a vogal; a ressonância aperta os formantes.
 
 ## Presets (.fxp / .vstpreset)
-Os transientes estão compilados dentro do binário, por isso um preset só guarda os valores dos parâmetros e funciona em qualquer máquina.
+Um preset só guarda os valores dos parâmetros, por isso funciona em qualquer máquina.
 No VST3 o formato de preset é `.vstpreset`. O `.fxp` pertence ao VST2, que também é gerado (`MONO.vst` / `.dll`).
 
 ## Compilar
@@ -122,15 +114,10 @@ compila automaticamente para Windows, macOS (Intel + Apple Silicon) e Linux.
 Os ficheiros aparecem no separador *Actions*, em *Artifacts*.
 No macOS, um plugin descarregado assim pode precisar de `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/MONO.vst3`.
 
-## Trocar ou adicionar transientes
-Põe os WAVs em `samples/` com os nomes `TRANSIENT_*.wav` e corre `make`.
-O header `plugins/MONO/EmbeddedSamples.hpp` é gerado de novo. Os samples são reamostrados para a taxa do projecto em tempo real, por isso podes usar qualquer sample rate.
-
 ## Ficheiros
 * `plugins/MONO/MonoDSP.hpp`: todo o áudio (oscilador, envelopes, filtros, drive, voices). Não depende do DPF.
 * `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros e MIDI).
 * `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3).
-* `tools/wav2header.py`: converte os WAVs dos transientes num header C++.
 * `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e do Phase Reset).
 
 O VST3 passou os 47 testes do validador oficial da Steinberg (Linux).

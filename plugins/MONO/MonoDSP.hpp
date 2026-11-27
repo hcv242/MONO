@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
-#include "EmbeddedSamples.hpp"
 
 namespace mono {
 
@@ -19,8 +18,7 @@ static constexpr int kTriggerNote = 60;   // default trigger note: MIDI 60 (C3 i
 enum Param {   // same order as the Max for Live panel: left to right, top to bottom
     // OSC
     pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens, pPitchKeyTrack, pTriggerNote,
-    // TRANS
-    pTrans, pTransPhase, pTransLevel, pTransTune, pTransRoute,
+    pPhaseReset, pSubLevel, pSubWave,
     // FILTER
     pFilterMode, pFilterSlope, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
     // DRIVE
@@ -35,8 +33,6 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pPAttack, pPDecay, pPAttackCurve, pPDecayCurve, pPitchDepth,
     // hidden (fixed in the device)
     pBellFreq, pBellQ,
-    // OSC (more)
-    pPhaseReset, pSubLevel, pSubWave,
     kParamCount
 };
 
@@ -65,12 +61,9 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "vel_sens",     "Velocity Sens",     "%",  0, 100, 50,     0, false },
     { "pitch_track",  "Pitch Key Track",   "",   0, 1, 1,        0, true  },
     { "trigger_note", "Trigger Note",      "",   0, 127, 60,     0, true  },   // key track off: only this note plays (60 = C3 in Live)
-    // TRANS
-    { "transient",    "Transient",         "",   0, 7, 0,        0, true  },
-    { "trans_phase",  "Transient Phase",   "",   0, 1, 0,        0, true  },
-    { "trans_level",  "Transient Level",   "dB", -60, 0, -60,    -1, false },   // amplitude taper: centre = -6 dB
-    { "trans_tune",   "Transient Tune",    "st", -24, 24, 0,     0, false },
-    { "trans_route",  "Transient Insert",  "",   0, 2, 1,        0, true  },
+    { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
+    { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
+    { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     // FILTER
     { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, 0, 0, true },
     { "filter_slope", "Filter Slope",      "",   0, 1, 1,        0, true  },
@@ -108,10 +101,6 @@ static const ParamInfo kParamInfo[kParamCount] = {
     // hidden (fixed in the device)
     { "bell_freq",    "Bell Freq",         "Hz", 20, 20000, 300, 1, false },
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
-    // OSC (appended)
-    { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
-    { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
-    { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
 };
 
 static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
@@ -357,20 +346,6 @@ struct MultiFilter {
         return x;
     }
 };
-
-// ---------------------------------------------------------------- transient sample playback
-
-static inline float readHermite(const EmbeddedSample& s, double pos)
-{
-    const int i = int(pos);
-    const float t = float(pos - i);
-    auto at = [&](int n) -> float { return (n >= 0 && n < int(s.length)) ? s.data[n] * (1.0f / 32768.0f) : 0.0f; };
-    const float xm1 = at(i - 1), x0 = at(i), x1 = at(i + 1), x2 = at(i + 2);
-    const float c1 = 0.5f * (x1 - xm1);
-    const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
-    const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
-    return ((c3 * t + c2) * t + c1) * t + x0;
-}
 
 // ---------------------------------------------------------------- oscillator (runs at the oversampled rate)
 
@@ -678,8 +653,6 @@ struct Voice {
     int note = 0;
     float vel = 1.0f;
     float velNorm = 1.0f;      // raw MIDI velocity 0..1
-    int trans = 0;
-    double transPos = 0;
     OscState osc;
     Envelope amp, fenv, penv;
     MultiFilter filter;
@@ -735,8 +708,6 @@ public:
         const float sens = params[pVelSens] * 0.01f;
         v.vel = 1.0f - sens + sens * (velocity / 127.0f);
         v.velNorm = velocity / 127.0f;
-        v.trans = std::clamp(int(params[pTrans] + 0.5f), 0, kNumTransients - 1);
-        v.transPos = 0;
         // free running: the note joins the engine's running oscillator wherever it is.
         // phase reset: the note starts from the Osc Phase knob (sub aligned so both rise together at 0 deg).
         if (params[pPhaseReset] > 0.5f)
@@ -774,7 +745,6 @@ public:
         // smoothed targets
         const float tOsc = dbToGain(params[pOscLevel]);
         const float tSub = dbToGain(params[pSubLevel]);
-        const float tTrans = dbToGain(params[pTransLevel]);
         const float tOut = dbToGain(params[pOutput]);
         const float tCut = std::log2(params[pCutoff]);
         const float tRes = params[pResonance] * 0.01f;
@@ -783,21 +753,19 @@ public:
         const float tTone = params[pDriveTone];   // -100 darker .. 0 flat .. +100 brighter
         if (!fSmoothInit)
         {
-            sOsc = tOsc; sSub = tSub; sTrans = tTrans; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
+            sOsc = tOsc; sSub = tSub; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
             fSmoothInit = true;
         }
         const float a = 1.0f - std::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
 
         const int mode = int(params[pFilterMode] + 0.5f);
         const bool s24 = params[pFilterSlope] > 0.5f;
-        const int transRoute = int(params[pTransRoute] + 0.5f);
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const bool pitchTrack = params[pPitchKeyTrack] > 0.5f;
         const int trigNote = int(params[pTriggerNote] + 0.5f);
         const float oscSign = params[pOscPolarity] > 0.5f ? -1.0f : 1.0f;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
-        const float transSign = params[pTransPhase] > 0.5f ? -1.0f : 1.0f;
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
         const double chokeStep = 1.0 / (0.003 * osSr);
@@ -807,7 +775,7 @@ public:
 
         for (uint32_t n = 0; n < frames; ++n)
         {
-            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sTrans += (tTrans - sTrans) * a; sOut += (tOut - sOut) * a;
+            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOut += (tOut - sOut) * a;
             sCut += (tCut - sCut) * a; sRes += (tRes - sRes) * a; sDrive += (tDrive - sDrive) * a; sFDrive += (tFDrive - sFDrive) * a; sTone += (tTone - sTone) * a;
             // brighter: shelf +0..+12 dB at 1.5 kHz / darker: low pass 20 kHz .. 400 Hz (exponential)
             const double toneBoost = sTone > 0.0f ? std::pow(10.0, 0.12 * double(sTone) / 20.0) : 1.0;
@@ -840,9 +808,7 @@ public:
                                                   params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f);
                 // pitch envelope rests at 0 after decay, so it never leaves a permanent offset
 
-                const EmbeddedSample& ts = kTransients[v.trans];
-
-                float osc = 0.0f, trans = 0.0f;
+                float osc = 0.0f;
                 {
                     const double note = (pitchTrack ? double(v.note) : double(kRootNote))
                                       + params[pTune] + double(pitE) * params[pPitchDepth];
@@ -853,19 +819,12 @@ public:
                     osc = float(o) * oscSign;
                     Oscillator::advance(v.osc, dt);
                 }
-                if (v.transPos < ts.length)
-                {
-                    trans = readHermite(ts, v.transPos) * sTrans * transSign;
-                    v.transPos += (ts.sampleRate / osSr) * semiToRatio(params[pTransTune]);
-                }
 
                 float s = osc;
-                if (transRoute == kRoutePreAmp) s += trans;
                 if (driveRoute == kRoutePreAmp) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
                 s *= ampE;
 
-                if (transRoute == kRoutePreFilter) s += trans;
                 if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
                 // pitch key track off (Drum Rack mode, only C3 plays): count from C3 so filter key track has no effect
@@ -877,7 +836,6 @@ public:
                 const double cutoff = std::exp2(double(sCut) + keyOct + envOct + velOct);
                 s = float(v.filter.process(s, mode, s24, cutoff, sRes, osSr, sFDrive));
 
-                if (transRoute == kRoutePostFilter) s += trans;
                 if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
                 s *= v.vel;
@@ -889,8 +847,8 @@ public:
                     s *= v.choke;
                 }
 
-                // voice ends when the amp envelope and the transient are finished and the filter tail is silent
-                const bool sourcesDone = v.amp.done() && v.transPos >= ts.length;
+                // voice ends when the amp envelope is finished and the filter tail is silent
+                const bool sourcesDone = v.amp.done();
                 if (sourcesDone)
                 {
                     if (std::fabs(s) < 1e-5f) { if (++v.silentCount > 2048 * kOversample) { v.active = false; } }
@@ -915,7 +873,7 @@ private:
     float sBellF = 300, sBellG = 0, sBellQ = 1;
     uint64_t fAgeCounter = 0;
     bool fSmoothInit = false;
-    float sOsc = 1, sSub = 0, sTrans = 0, sOut = 1, sCut = 14, sRes = 0, sDrive = 0, sFDrive = 0, sTone = 0;
+    float sOsc = 1, sSub = 0, sOut = 1, sCut = 14, sRes = 0, sDrive = 0, sFDrive = 0, sTone = 0;
 };
 
 } // namespace mono

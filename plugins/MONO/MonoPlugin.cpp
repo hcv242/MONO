@@ -18,7 +18,7 @@ public:
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Kick synth: oscillator (6 waveforms + sub) with embedded transients, amp/filter/pitch envelopes, multimode filter, drive."; }
+    const char* getDescription() const override { return "Kick synth: oscillator (6 waveforms + sub), amp/filter/pitch envelopes, multimode filter, drive."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "ISC"; }
     uint32_t getVersion() const override        { return d_version(1, 0, 0); }
@@ -58,8 +58,6 @@ protected:
         {
         case pWave:        setEnum(kWaveCount, [](int i) { return String(kWaveNames[i]); }); break;
         case pSubWave:     setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); }); break;
-        case pTrans:       setEnum(kNumTransients, [](int i) { return String(kTransients[i].name); }); break;
-        case pTransRoute:
         case pDriveRoute:  setEnum(3, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
         case pFilterSlope: setEnum(2, [](int i) { return String(kSlopeNames[i]); }); break;
@@ -75,7 +73,6 @@ protected:
         case pPitchKeyTrack:
         case pOscPolarity:
         case pPhaseReset:
-        case pTransPhase:
         case pOutPhase:
             p.hints |= kParameterIsBoolean;
             break;

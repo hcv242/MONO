@@ -39,7 +39,6 @@ int main(int argc, char** argv)
         {"07_bp24", {{pFilterMode, kFiltBP}, {pCutoff, 120}, {pResonance, 50}}, {}, false},
         {"08_comb_pos", {{pFilterMode, kFiltCombPos}, {pCutoff, 196}, {pResonance, 85}}, {}, false},
         {"09_formant_env", {{pFilterMode, kFiltFormant}, {pCutoff, 200}, {pResonance, 60}, {pFilterEnvAmt, 60}, {pFDecay, 300}}, {}, false},
-        {"10_transient_mix_prefilter", {{pTransLevel, -3}, {pTrans, 2}}, {}, false},
         {"11_drive_preamp_36db", {{pDrive, 36}, {pDriveRoute, kRoutePreAmp}}, {}, false},
         {"12_keytrack_notes", {}, {31, 33, 35, 36, 38}, false},
         {"13_notch24", {{pFilterMode, kFiltNotch}, {pCutoff, 60}, {pResonance, 30}}, {}, false},
@@ -61,7 +60,6 @@ int main(int argc, char** argv)
         for (size_t i = 0; i < notes.size(); ++i)
         {
             if (t.cycleWaves) e.params[pWave] = float(i);
-            if (t.name == "10_transient_mix_prefilter") e.params[pTrans] = float(i % kNumTransients);
             e.noteOn(notes[i], 110);
             const size_t end = (i + 1 < notes.size()) ? pos + hitStep : out.size();
             for (size_t p = pos; p < end; p += 64)

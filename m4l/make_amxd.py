@@ -34,10 +34,9 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = 38            # the OSC module is one knob column wider than the old MONO sampler module
+DX = -52           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Fat Saw", "Fat Sqr", "Acid Saw", "Acid Sqr", "Poly Saw", "Poly Sqr"]   # plugin: Fat/Acid/Poly Saw/Square
-TRANS = ["TR 01", "TR 02", "TR 03", "TR 04", "TR 05", "TR 06", "TR 07", "TR 08"]
 ROUTES = ["Pre Amp", "Pre Filter", "Post Filter"]
 MODES = ["Off", "Low Pass", "Band Pass", "High Pass", "Notch", "Ladder LP", "Comb +", "Comb -", "Formant"]
 
@@ -503,45 +502,7 @@ for i_, (msgs) in enumerate([
         connect(ksel, i_, mm, 0); connect(mm, 0, TP, 0)
 phase_button("Osc Polarity", "OPol", x + w - 24, 9.5)
 
-# 2 ── TRANSIENT: like OSC; insert point = small box under the knobs (click cycles)
-x = 102 + DX; w = 86
-section("TRANS", x, w)
-TK_X = round(x + (w - K) / 2.0, 1)                # knobs centred in the module
-tm = menu("Transient", "Trans", TRANS, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
-stepper(tm, len(TRANS), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
-knob_at(TK_X, ROW1_Y, "Transient Level", "TrLevel", 0, 1, 0, "gain", "LEVEL", 99, vrange=(-60, 0))   # silence .. -6 dB (centre) .. 0 dB
-knob_at(TK_X, ROW2_Y, "Transient Tune",  "TrTune", -24, 24, 0, 0,   "TUNE", 7)
-phase_button("Transient Phase", "TPhase", x + w - 22, 9.5)
-
-# the parameter itself stays a live.menu (automatable), kept out of the panel
-INS = ["PRE AMP", "PRE FLT", "POST FLT"]
-im_ = menu("Transient Insert", "TrInsert", ["Pre Amp", "Pre Flt", "Post Flt"], 1, [0, 0, 60, 16], fontsize=9.0)
-for bx_ in boxes:
-    if bx_["box"]["id"] == im_:
-        bx_["box"]["presentation"] = 0
-        del bx_["box"]["presentation_rect"]
-IB_W, IB_H = 52, 12
-IB_X, IB_Y = x + (w - IB_W) / 2.0, CAP2 + 12                    # under the knobs, same row as OSC's toggles
-ibar = add({"maxclass": "live.text", "mode": 1, "text": "", "texton": "",
-            "patching_rect": [2300, 700, 20, 60], "presentation": 1, "presentation_rect": [IB_X, IB_Y, IB_W, IB_H],
-            "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
-            "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE,
-            "bgoncolor": SLATE, "activebgoncolor": SLATE, "bordercolor": BORDER, "rounded": 0})
-itb = newobj("t b", 2300, 770, 30, ins=1, outs=1, outtype=["bang"])   # every click toggles -> any output = next option
-ist = newobj("i", 2300, 800, 40, ins=2, outs=1, outtype=["int"])
-iex = newobj("expr ($i1 + 1) % 3", 2300, 830, 110)
-connect(im_, 0, ist, 1)
-connect(ibar, 0, itb, 0); connect(itb, 0, ist, 0)
-connect(ist, 0, iex, 0); connect(iex, 0, im_, 0)
-# horizontal text on the box (click-through), rewritten whenever the insert point changes
-ilab = label(INS[1], [IB_X, IB_Y - 2, IB_W, 14], size=8.0)
-isl = newobj("sel 0 1 2", 2450, 770, 70, ins=1, outs=4, outtype=["bang", "bang", "bang", ""])
-connect(im_, 0, isl, 0)
-for opt in range(3):
-    mm = message("set %s" % INS[opt], 2450, 800 + opt * 25, 80)
-    connect(isl, opt, mm, 0); connect(mm, 0, ilab, 0)
-
-# 3 ── FILTER: type+slope in one menu
+# 2 ── FILTER: type+slope in one menu
 x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w)
@@ -576,21 +537,21 @@ knob_at(C2, ROW1_Y, "Filter Drive",      "FDrive", 0, 24, 0, 0,        "DRIVE", 
 knob_at(C1, ROW2_Y, "Filter Velocity",   "Vel", 0, 100, 0, 0,          "VEL", 5)
 knob_at(C2, ROW2_Y, "Filter Key Track",  "KeyTrk", 0, 100, 0, 0,      "KEYTRK", 5)
 
-# 3b ── DRIVE (own module): knob on top, type and position menus below
+# 3 ── DRIVE (own module): knob on top, type and position menus below
 x = 328 + DX; w = 86
 section("DRIVE", x, w)
 dt = menu("Drive Type", "DrvType", ["Tanh", "Diode", "Tube", "Tape", "Fuzz", "Scream", "Trafo", "Hard", "Fold", "Rect"], 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(dt, 10, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 knob_at(x + (w - K) / 2.0, ROW1_Y, "Drive", "Drive", 0, 36, 0, 0, "DRIVE", 4)
 knob_at(x + (w - K) / 2.0, ROW2_Y, "Drive Tone", "Tone", -100, 100, 0, 0, "TONE", 5)   # darker .. flat (centre) .. brighter
-# drive position: click-to-cycle box like TRANS's insert point (parameter = hidden live.menu)
+# drive position: click-to-cycle box (parameter = hidden live.menu)
 dm_ = menu("Drive Position", "DrvPos", ["Pre Amp", "Pre Flt", "Post Flt"], 0, [0, 0, 60, 16], fontsize=9.0)
 for bx_ in boxes:
     if bx_["box"]["id"] == dm_:
         bx_["box"]["presentation"] = 0
         del bx_["box"]["presentation_rect"]
 DB_W, DB_H = 52, 12
-DB_X, DB_Y = x + (w - DB_W) / 2.0, CAP2 + 12          # bottom of the module, like KEY / TRANS insert
+DB_X, DB_Y = x + (w - DB_W) / 2.0, CAP2 + 12          # bottom of the module, same row as OSC's toggles
 dbar = add({"maxclass": "live.text", "mode": 1, "text": "", "texton": "",
             "patching_rect": [2900, 700, 20, 60], "presentation": 1, "presentation_rect": [DB_X, DB_Y, DB_W, DB_H],
             "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
