@@ -1,16 +1,24 @@
 # Third-party notices
 
-MONO as a whole is licensed under GPL-3.0-only (see `LICENSE`). It includes code adapted from the following projects.
+MONO as a whole is distributed under AGPL-3.0 (see `LICENSE`), because it includes AGPL-3.0 code (Spicy 303). The files that hold GPL-3.0 code (`plugins/MONO/MonoDSP.hpp`, `plugins/MONO/MonoPlugin.cpp`) stay GPL-3.0-only (full text in `LICENSE-GPL-3.0`) and are combined with the AGPL code under section 13 of the GPL-3.0. It includes code adapted from the following projects.
+
+## Spicy 303 filter: JC303 diode ladder (David Lowenfels)
+
+`plugins/MONO/jc303/dfl_DiodeLadderFilter.h`, `dfl_DiodeLadderFilter.cpp` and `dfl_TB303OutputNetwork.h`, from
+https://github.com/midilab/jc303 (`src/dsp/open303/`), Copyright (C) 2026 David Lowenfels, AGPL-3.0-or-later
+(the full text is MONO's `LICENSE`). Its public interface is modeled on rosic::TeeBeeFilter (Open303, MIT, Copyright (c) 2009 Robin Schmidt).
+Changes: the rosic and chowdsp math_approx includes are replaced by `plugins/MONO/jc303/dfl_shim.h` (INLINE, PI, dB2amp, and std::tanh in place of math_approx::tanh<7>).
+MONO's wrapper (`SpicyFilter` in `MonoDSP.hpp`) adds the VCF input coupling and a +8 dB level match.
 
 ## Juno-106 filter: Ultramaster KR-106
 From https://github.com/kayrockscreenprinting/ultramaster_kr106, `Source/DSP/KR106VCF.h` (`VCF`), used in
-`plugins/MONO/MonoDSP.hpp` (`Juno106Filter`). GPL-3.0 (the full text is MONO's `LICENSE`).
+`plugins/MONO/MonoDSP.hpp` (`Juno106Filter`). GPL-3.0 (the full text is MONO's `LICENSE-GPL-3.0`).
 KR-106 is a JUCE port of Ultramaster Group's 2001 KR-106 software synth; its VCF is calibrated against
 Juno-6 / Juno-106 hardware measurements.
 
 ## SH-101 filter: sh101-vcf
 From https://github.com/bk40-home/sh101-vcf, `sh101_vcf.h`, used in `plugins/MONO/MonoDSP.hpp` (`SH101Filter`).
-Copyright (C) 2026 Kris Bishop (bk40-home). GPL-3.0-only (the full text is MONO's `LICENSE`).
+Copyright (C) 2026 Kris Bishop (bk40-home). GPL-3.0-only (the full text is MONO's `LICENSE-GPL-3.0`).
 Its structure follows fm-106's `fm106_vcf.h` (https://github.com/PatttF/fm-106, GPL-3.0).
 
 ## Juno-60 filter: Hera Juno-60 VCF

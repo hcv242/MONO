@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include "jc303/dfl_DiodeLadderFilter.h"
+#include "jc303/dfl_TB303OutputNetwork.h"
 
 namespace mono {
 
@@ -41,7 +43,7 @@ enum Route { kRoutePreAmp = 0, kRoutePreFilter, kRoutePostFilter };
 
 // Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
-    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSH101, kFiltJuno106,
+    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSH101, kFiltJuno106, kFiltSpicy,
     kFiltModeCount
 };
 
@@ -106,7 +108,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
 
 static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106"
+    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106", "Spicy 303"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
@@ -483,15 +485,48 @@ struct Juno106Filter {
     }
 };
 
+// Spicy 303: David Lowenfels' TB-303 diode ladder from JC303 (AGPL-3.0-or-later, jc303/), calibrated to a
+// SPICE model of the TB-303 VCF: Stinchcombe's feedback coupling network, the resonance pot law, every diode
+// pair's tanh solved per sample (Hi-Fi), and the 303's output network after it.
+struct SpicyFilter {
+    dfl::DiodeLadderFilter f;
+    dfl::TB303OutputNetwork out;
+    static constexpr double kGain = 2.5;   // +8 dB: near Acid in level, with headroom for its resonant peaks
+    double inHp = 0, sr = 0, lastRes = -1, lastDrive = -100;
+
+    SpicyFilter() { out.setCouplingInFilter(true); }
+    void reset() { f.reset(); out.reset(); inHp = 0; }
+
+    double process(double x, double cutoffHz, double res, double fs, double driveDb)
+    {
+        if (fs != sr) {
+            sr = fs; f.setSampleRate(fs); out.setSampleRate(fs);
+            out.setCouplingPole(f.getCouplingPoleHz()); lastRes = -1;
+        }
+        if (res != lastRes) {
+            lastRes = res;   // Open303's resonance skew, which the model undoes to find the pot's rotation
+            f.setResonance((1.0 - std::exp(-3.0 * res)) / (1.0 - std::exp(-3.0)));
+            out.setPot(f.getResonancePot());
+        }
+        if (driveDb != lastDrive) { lastDrive = driveDb; f.setInputDrive(driveDb); }
+        f.setCutoff(cutoffHz);
+        // the VCF's input coupling (C17 1u into 222k: 0.72 Hz)
+        const double a = 2.0 * M_PI * 0.72 / fs;
+        inHp += a * (x - inHp);
+        return kGain * out.getSample(f.getSample(x - inHp));
+    }
+};
+
 struct MultiFilter {
     JunoFilter juno;
     FatFilter fat;
     AcidFilter acid;
     SH101Filter sh101;
     Juno106Filter j106;
+    SpicyFilter spicy;
     int lastMode = -1;
 
-    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); }
+    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); spicy.reset(); }
 
     // driveDb: filter drive, 0..24 dB. Pushes the signal harder into the model's own non-linearities.
     double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
@@ -524,6 +559,10 @@ struct MultiFilter {
         case kFiltJuno106:
             y = j106.process(x * dg, fc, res, sr);
             comp = std::pow(dg, -0.97);
+            break;
+        case kFiltSpicy:
+            // the model has its own drive (to +16 dB) and level makeup
+            y = spicy.process(x, fc, res, sr, driveDb * (16.0 / 24.0));
             break;
         }
         return y * comp;

@@ -42,6 +42,8 @@ int main(int argc, char** argv)
         {"10b_sh101_singing", {{pFilterMode, kFiltSH101}, {pCutoff, 98}, {pResonance, 100}, {pFilterDrive, 12}}, {}, false},
         {"10c_juno106_env", {{pFilterMode, kFiltJuno106}, {pCutoff, 150}, {pResonance, 60}, {pFilterEnvAmt, 48}, {pFDecay, 180}}, {}, false},
         {"10d_juno106_selfosc", {{pFilterMode, kFiltJuno106}, {pCutoff, 98}, {pResonance, 100}, {pFilterDrive, 12}}, {}, false},
+        {"10e_spicy_env", {{pFilterMode, kFiltSpicy}, {pCutoff, 300}, {pResonance, 85}, {pFilterEnvAmt, 60}, {pFDecay, 200}}, {}, false},
+        {"10f_spicy_res_max_drive", {{pFilterMode, kFiltSpicy}, {pCutoff, 400}, {pResonance, 100}, {pFilterDrive, 24}}, {}, false},
         {"09_acid_low_res_max", {{pFilterMode, kFiltAcid}, {pCutoff, 40}, {pResonance, 100}}, {}, false},
         {"11_drive_preamp_36db", {{pDrive, 36}, {pDriveRoute, kRoutePreAmp}}, {}, false},
         {"12_keytrack_notes", {}, {31, 33, 35, 36, 38}, false},
