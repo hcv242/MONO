@@ -91,7 +91,7 @@ Todos são passa-baixo modelados de circuitos analógicos e correm a 4x:
 
 | Filtro | Modelo | Origem do código |
 |---|---|---|
-| **Poly 12 / 24** | estilo Juno (IR3109): quatro andares OTA em cascata, cada um com a sua saturação tanh, ressonância a partir do 4.º andar. Limpo, auto-oscila num seno forte. | escrito para o MONO a partir do modelo do circuito (não há código IR3109 com licença compatível no GitHub; os que existem são GPL/AGPL) |
+| **Poly 12 / 24** | estilo Juno-60 (IR3109): quatro andares OTA em cascata, cada um com saturação tanh à entrada e um pouco de ruído analógico; ressonância a partir do 4.º andar. Auto-oscila. | portado do VCF de [jpcima/Hera](https://github.com/jpcima/Hera) `Source/VCF/JpcVCF.dsp`, de Jean Pierre Cimalando, licença ISC (o resto do Hera é GPL e não foi usado) |
 | **Fat 12 / 24** | estilo Moog (transistor ladder), modelo "Improved" de D'Angelo & Välimäki (ICASSP 2013). Mais quente, satura mais. | adaptado de [ddiakopoulos/MoogLadders](https://github.com/ddiakopoulos/MoogLadders) `ImprovedModel.h`, © 2012 Stefano D'Angelo, licença ISC |
 | **Acid** | estilo TB-303 (diode ladder) com passa-alto de 150 Hz no feedback, como no original: a ressonância não auto-oscila e corta menos os graves. O mais "sujo". | adaptado do modo TB_303 de [RobinSchmidt/Open303](https://github.com/RobinSchmidt/Open303) `rosic_TeeBeeFilter`, © 2009 Robin Schmidt, licença MIT |
 
@@ -130,6 +130,6 @@ No macOS, um plugin descarregado assim pode precisar de `xattr -dr com.apple.qua
 * `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros e MIDI).
 * `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3).
 * `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e do Phase Reset).
-* `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros usado nos filtros Fat e Acid.
+* `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros usado nos filtros Poly, Fat e Acid.
 
 O VST3 passou os 47 testes do validador oficial da Steinberg (Linux).

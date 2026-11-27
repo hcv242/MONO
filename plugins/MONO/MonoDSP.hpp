@@ -176,34 +176,43 @@ struct Envelope {
 
 // ---------------------------------------------------------------- filters (run at the oversampled rate)
 
-// Poly: Juno-style low pass. The IR3109 is four OTA integrators in a row with feedback from the last
-// one: each stage follows dy/dt = wc * tanh(x - y). Written here from that circuit model (no
-// permissively licensed IR3109 code was found), solved per sample with the zero-delay feedback
-// estimate from Zavalishin's "The Art of VA Filter Design". 12 dB taps stage 2, feedback stays on stage 4.
+// Poly: Juno-style low pass (IR3109 OTA cascade). Ported from the Juno-60 VCF of Hera,
+// github.com/jpcima/Hera, Source/VCF/JpcVCF.dsp (Faust), by Jean Pierre Cimalando, ISC License:
+//   Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+//   fee is hereby granted, provided that the above copyright notice and this permission notice appear
+//   in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+// Structure as in the original: input + feedback -> four stages of (tanh -> TPT one-pole), with the
+// feedback -4 * r * tanh(last stage) taken one sample late, and -80 dB noise at each stage input.
+// Changes: std::tanh instead of the 128-point table (clamped to the same +-3 range), double precision,
+// 12 dB output tapped at stage 2 (feedback still from stage 4).
 struct PolyFilter {
     double s[4] = {0, 0, 0, 0};
-    void reset() { s[0] = s[1] = s[2] = s[3] = 0; }
+    double y4 = 0;                                        // last stage output, fed back one sample later
+    uint32_t noise = 22222;
+    void reset() { s[0] = s[1] = s[2] = s[3] = 0; y4 = 0; }
+    static double tanh3(double x) { return std::tanh(std::clamp(x, -3.0, 3.0)); }
+    double white()
+    {
+        noise = noise * 1103515245u + 12345u;
+        return double(int32_t(noise)) * (1.0 / 2147483648.0);
+    }
     double process(double x, double fc, double res, double sr, bool twelve)
     {
-        const double g = std::tan(kPi * std::min(fc, sr * 0.45) / sr);
+        const double g = std::min(fc, sr * 0.45) * (kPi / sr);   // as in the original: g = f * pi / SR
         const double G = g / (1.0 + g);
-        const double k = 4.3 * res;                         // self-oscillates near the top, like the hardware
-        const double inv = 1.0 - G;
-        // linear estimate of the last stage's output, used to close the feedback loop without a delay
-        const double S = G * G * G * s[0] * inv + G * G * s[1] * inv + G * s[2] * inv + s[3] * inv;
-        const double G4 = G * G * G * G;
-        const double y4 = (G4 * x + S) / (1.0 + k * G4);
-        double u = x - k * y4;
-        double y[4];
+        double u = x + tanh3(y4) * (-4.0 * res);
+        double out2 = 0;
         for (int i = 0; i < 4; ++i)
         {
-            static constexpr double kVs = 1.2;              // OTA input range: soft saturation of each stage
-            const double v = G * kVs * std::tanh((u - s[i]) / kVs);
-            y[i] = v + s[i];
-            s[i] = y[i] + v;
-            u = y[i];
+            const double in = tanh3(u + 1e-4 * white());          // pole entry: noise (-80 dB), then tanh
+            const double v = G * (in - s[i]);
+            const double y = s[i] + v;
+            s[i] = y + v;
+            u = y;
+            if (i == 1) out2 = y;
         }
-        return twelve ? y[1] : y[3];
+        y4 = u;
+        return twelve ? out2 : y4;
     }
 };
 
@@ -296,9 +305,9 @@ struct MultiFilter {
         double y = x, comp = 1.0;
         switch (mode)
         {
-        case kFiltPoly12: case kFiltPoly24:      // OTAs stay fairly clean: most of the drive comes back out
+        case kFiltPoly12: case kFiltPoly24:
             y = poly.process(x * dg, fc, res, sr, mode == kFiltPoly12);
-            comp = std::pow(dg, -0.9);
+            comp = std::pow(dg, -0.22);
             break;
         case kFiltFat12: case kFiltFat24:
             y = 2.0 * fat.process(0.5 * x * dg, fc, res, sr, mode == kFiltFat12);
