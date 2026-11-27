@@ -38,9 +38,9 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
 
 enum Route { kRoutePreAmp = 0, kRoutePreFilter, kRoutePostFilter };
 
-// Poly = Juno-style OTA cascade (IR3109), Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
+// Juno-60 = IR3109 OTA cascade, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
-    kFiltOff = 0, kFiltPoly12, kFiltPoly24, kFiltFat12, kFiltFat24, kFiltAcid,
+    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid,
     kFiltModeCount
 };
 
@@ -105,7 +105,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
 
 static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Poly 12", "Poly 24", "Fat 12", "Fat 24", "Acid"
+    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
@@ -176,7 +176,7 @@ struct Envelope {
 
 // ---------------------------------------------------------------- filters (run at the oversampled rate)
 
-// Poly: Juno-style low pass (IR3109 OTA cascade). Ported from the Juno-60 VCF of Hera,
+// Juno-60: low pass (IR3109 OTA cascade). Ported from the Juno-60 VCF of Hera,
 // github.com/jpcima/Hera, Source/VCF/JpcVCF.dsp (Faust), by Jean Pierre Cimalando, ISC License:
 //   Permission to use, copy, modify, and/or distribute this software for any purpose with or without
 //   fee is hereby granted, provided that the above copyright notice and this permission notice appear
@@ -185,7 +185,7 @@ struct Envelope {
 // feedback -4 * r * tanh(last stage) taken one sample late, and -80 dB noise at each stage input.
 // Changes: std::tanh instead of the 128-point table (clamped to the same +-3 range), double precision,
 // 12 dB output tapped at stage 2 (feedback still from stage 4).
-struct PolyFilter {
+struct JunoFilter {
     double s[4] = {0, 0, 0, 0};
     double y4 = 0;                                        // last stage output, fed back one sample later
     uint32_t noise = 22222;
@@ -286,12 +286,12 @@ struct AcidFilter {
 };
 
 struct MultiFilter {
-    PolyFilter poly;
+    JunoFilter juno;
     FatFilter fat;
     AcidFilter acid;
     int lastMode = -1;
 
-    void reset() { poly.reset(); fat.reset(); acid.reset(); }
+    void reset() { juno.reset(); fat.reset(); acid.reset(); }
 
     // driveDb: filter drive, 0..24 dB. Pushes the signal harder into the model's own non-linearities.
     double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
@@ -305,8 +305,8 @@ struct MultiFilter {
         double y = x, comp = 1.0;
         switch (mode)
         {
-        case kFiltPoly12: case kFiltPoly24:
-            y = poly.process(x * dg, fc, res, sr, mode == kFiltPoly12);
+        case kFiltJuno12: case kFiltJuno24:
+            y = juno.process(x * dg, fc, res, sr, mode == kFiltJuno12);
             comp = std::pow(dg, -0.22);
             break;
         case kFiltFat12: case kFiltFat24:

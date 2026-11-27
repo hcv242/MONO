@@ -2,8 +2,8 @@
 
 MONO includes code adapted from the following projects.
 
-## Poly filter: Hera Juno-60 VCF
-From https://github.com/jpcima/Hera, `Source/VCF/JpcVCF.dsp` (Faust), used in `plugins/MONO/MonoDSP.hpp` (`PolyFilter`).
+## Juno-60 filter: Hera Juno-60 VCF
+From https://github.com/jpcima/Hera, `Source/VCF/JpcVCF.dsp` (Faust), used in `plugins/MONO/MonoDSP.hpp` (`JunoFilter`).
 That file is ISC licensed (`SPDX-License-Identifier: ISC`, `declare license "ISC"`); the rest of Hera is GPL-3.0 and none of it is used here.
 
 ```
