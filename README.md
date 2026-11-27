@@ -66,7 +66,7 @@ Com ele desligado, o MONO toca sempre em G e **só responde à nota escolhida na
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Fat 12, Fat 24, Acid | ver "Filtros" |
+| Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Fat 12, Fat 24, Acid, SH-101 | ver "Filtros" |
 | | Cutoff | 20 … 20000 Hz (logarítmico) | |
 | | Resonance | 0 … 100 % | |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
@@ -94,6 +94,7 @@ Todos são passa-baixo modelados de circuitos analógicos e correm a 4x:
 | **Juno-60 12 / 24** | Juno-60 (IR3109): quatro andares OTA em cascata, cada um com saturação tanh à entrada e um pouco de ruído analógico; ressonância a partir do 4.º andar. Auto-oscila. | portado do VCF de [jpcima/Hera](https://github.com/jpcima/Hera) `Source/VCF/JpcVCF.dsp`, de Jean Pierre Cimalando, licença ISC (o resto do Hera é GPL e não foi usado) |
 | **Fat 12 / 24** | estilo Moog (transistor ladder), modelo "Improved" de D'Angelo & Välimäki (ICASSP 2013). Mais quente, satura mais. | adaptado de [ddiakopoulos/MoogLadders](https://github.com/ddiakopoulos/MoogLadders) `ImprovedModel.h`, © 2012 Stefano D'Angelo, licença ISC |
 | **Acid** | estilo TB-303 (diode ladder) com passa-alto de 150 Hz no feedback, como no original: a ressonância não auto-oscila e corta menos os graves. O mais "sujo". | adaptado do modo TB_303 de [RobinSchmidt/Open303](https://github.com/RobinSchmidt/Open303) `rosic_TeeBeeFilter`, © 2009 Robin Schmidt, licença MIT |
+| **SH-101** | SH-101 (IR3109 com a ressonância limitada pelos díodos D30/D31 e a compensação de nível do 101). Os níveis, o joelho dos díodos e a curva da ressonância foram ajustados por optimização a capturas medidas. Acima de ~72 % de ressonância "canta" alto. | portado de [bk40-home/sh101-vcf](https://github.com/bk40-home/sh101-vcf) `sh101_vcf.h`, © 2026 Kris Bishop, GPL-3.0-only |
 
 Nos 12 dB a saída vem do 2.º andar e o feedback continua a vir do 4.º.
 Como no hardware, nos Juno-60 e Fat a ressonância alta tira graves (cerca de −13 dB a 90 %).
@@ -130,6 +131,10 @@ No macOS, um plugin descarregado assim pode precisar de `xattr -dr com.apple.qua
 * `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros e MIDI).
 * `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3).
 * `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e do Phase Reset).
-* `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros usado nos filtros Juno-60, Fat e Acid.
+* `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros usado nos filtros.
 
 O VST3 passou os 47 testes do validador oficial da Steinberg (Linux).
+
+## Licença
+O MONO é distribuído sob a **GPL-3.0-only** (ver `LICENSE`), porque o filtro SH-101 vem de código GPL-3.0-only.
+O código de terceiros com licenças permissivas (ISC, MIT) mantém os avisos em `THIRD_PARTY_NOTICES.md`.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // MONO - DSP engine (framework independent)
 #pragma once
 
@@ -38,9 +39,9 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
 
 enum Route { kRoutePreAmp = 0, kRoutePreFilter, kRoutePostFilter };
 
-// Juno-60 = IR3109 OTA cascade, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
+// Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
-    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid,
+    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSH101,
     kFiltModeCount
 };
 
@@ -105,7 +106,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
 
 static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid"
+    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
@@ -285,13 +286,112 @@ struct AcidFilter {
     }
 };
 
+// SH-101: the SH-101 VCF (IR3109 + diode-limited resonance), with levels fitted to measurements.
+// Ported from github.com/bk40-home/sh101-vcf, sh101_vcf.h,
+//   Copyright (C) 2026 Kris Bishop (bk40-home), GPL-3.0-only;
+// whose structure follows fm-106's fm106_vcf.h (PatttF/fm-106, GPL-3.0).
+// Four OTA stages dy/dt = w tanh(x - y) (stage 1 2.9 % lower), feedback through the D30/D31 diode pair,
+// output y4 (1 + 0.202 k) as on the 101. Drive, diode level and knee and the resonance curve are the
+// fitted values of the original (fit_circuit/params.json, 2026-11-16).
+// Changes: double precision, runtime sample rate, coefficients per sample (std::tan/exp2 instead of the
+// device series), cutoff in Hz = the frequency it sings at, resonance 0..1 = the RES slider 0..10.
+struct SH101Filter {
+    static constexpr double kDrive = 0.19918, kClip = 0.51447, kClipSharp = 8.7977, kFwd = 0.202;
+    static constexpr double kKMax = 5.8657, kResCurve = 1.14896, kNoise = 1.0e-4;
+    static constexpr double kSingSt = 31.0 / 256.0, kStage1St = 125.0 / 256.0;   // semitone offsets
+    static constexpr int kTabN = 256;
+    static constexpr double kTabW = 8.0;
+    double s[4] = {0, 0, 0, 0};
+    uint32_t rng = 1;
+
+    static const double* diodeTable()      // D30/D31: v + c sinh(v / vd) = w, stored as v / w
+    {
+        static double tab[kTabN + 2];
+        static bool done = false;
+        if (!done)
+        {
+            const double vd = kClip / kClipSharp;
+            const double c = 2.0 * kClip * std::exp(-kClipSharp);
+            double v = 0.0;
+            for (int i = 0; i <= kTabN + 1; ++i)
+            {
+                const double w = i * (kTabW / kTabN);
+                for (int it = 0; it < 60; ++it)
+                {
+                    const double r = v + c * std::sinh(v / vd) - w, d = 1.0 + c / vd * std::cosh(v / vd);
+                    double dv = r / d;
+                    if (dv > 0.05) dv = 0.05;
+                    v -= dv;
+                    if (std::fabs(dv) < 1e-12) break;
+                }
+                tab[i] = i ? v / w : 1.0 / (1.0 + c / vd);
+            }
+            done = true;
+        }
+        return tab;
+    }
+    static double diodeV(double w)
+    {
+        const double* tab = diodeTable();
+        const double a = std::fabs(w);
+        double v;
+        if (a >= kTabW) v = tab[kTabN] * kTabW;
+        else
+        {
+            const double p = a * (kTabN / kTabW);
+            const int i = int(p);
+            v = a * (tab[i] + (tab[i + 1] - tab[i]) * (p - i));
+        }
+        return w < 0 ? -v : v;
+    }
+    static double tanh5(double t)
+    {
+        t = std::clamp(t, -1.0, 1.0);
+        const double t2 = t * t;
+        return t * (1.0 - t2 * (1.0 / 3.0 - t2 * (2.0 / 15.0)));
+    }
+    SH101Filter() { diodeTable(); }
+    void reset() { s[0] = s[1] = s[2] = s[3] = 0; }
+    double process(double x, double fc, double res, double sr)
+    {
+        fc = std::clamp(fc, 7.0, 11550.0);                 // the 101's range
+        const double f = fc * std::exp2(kSingSt / 12.0);  // pole frequency for this singing frequency
+        double g[4], G[4], h[4], A = 1.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            const double fi = std::min(i == 0 ? f * std::exp2(-kStage1St / 12.0) : f, 0.45 * sr);
+            g[i] = std::tan(kPi * fi / sr);
+            G[i] = g[i] / (1.0 + g[i]);
+            h[i] = 1.0 - G[i];
+            A *= G[i];
+        }
+        const double r = std::clamp(res, 0.0, 1.0);
+        const double k = r > 0.0 ? kKMax * std::pow(r, kResCurve) : 0.0;
+        const double outg = (1.0 + kFwd * k) / kDrive;
+        rng = rng * 1664525u + 1013904223u;
+        x = x * kDrive + double(int32_t(rng)) * (kNoise * 1.7320508 / 2147483648.0);
+        const double B = ((h[0] * s[0] * G[1] + h[1] * s[1]) * G[2] + h[2] * s[2]) * G[3] + h[3] * s[3];
+        const double y4 = (A * x + B) / (1.0 + A * k);    // zero-delay prediction of the loop
+        double u = x - diodeV(k * y4);
+        for (int i = 0; i < 4; ++i)
+        {
+            const double d = g[i] * tanh5(h[i] * (u - s[i]));
+            const double y = s[i] + d;
+            s[i] = y + d;
+            u = y;
+        }
+        return u * outg;
+    }
+};
+
 struct MultiFilter {
     JunoFilter juno;
     FatFilter fat;
     AcidFilter acid;
+    SH101Filter sh101;
     int lastMode = -1;
 
-    void reset() { juno.reset(); fat.reset(); acid.reset(); }
+    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); }
 
     // driveDb: filter drive, 0..24 dB. Pushes the signal harder into the model's own non-linearities.
     double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
@@ -316,6 +416,10 @@ struct MultiFilter {
         case kFiltAcid:
             y = acid.process(0.7 * x * dg, fc, res, sr) / 0.7;
             comp = std::pow(dg, -0.35);
+            break;
+        case kFiltSH101:
+            y = sh101.process(x * dg, fc, res, sr);
+            comp = std::pow(dg, -0.95);
             break;
         }
         return y * comp;

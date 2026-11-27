@@ -1,6 +1,11 @@
 # Third-party notices
 
-MONO includes code adapted from the following projects.
+MONO as a whole is licensed under GPL-3.0-only (see `LICENSE`). It includes code adapted from the following projects.
+
+## SH-101 filter: sh101-vcf
+From https://github.com/bk40-home/sh101-vcf, `sh101_vcf.h`, used in `plugins/MONO/MonoDSP.hpp` (`SH101Filter`).
+Copyright (C) 2026 Kris Bishop (bk40-home). GPL-3.0-only (the full text is MONO's `LICENSE`).
+Its structure follows fm-106's `fm106_vcf.h` (https://github.com/PatttF/fm-106, GPL-3.0).
 
 ## Juno-60 filter: Hera Juno-60 VCF
 From https://github.com/jpcima/Hera, `Source/VCF/JpcVCF.dsp` (Faust), used in `plugins/MONO/MonoDSP.hpp` (`JunoFilter`).

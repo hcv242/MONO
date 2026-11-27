@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #include <cstdio>
 // MONO - DPF plugin wrapper
 #include "DistrhoPlugin.hpp"
@@ -20,7 +21,7 @@ protected:
     const char* getLabel() const override       { return "MONO"; }
     const char* getDescription() const override { return "Kick synth: oscillator (6 waveforms + sub), amp/filter/pitch envelopes, multimode filter, drive."; }
     const char* getMaker() const override       { return "MONO"; }
-    const char* getLicense() const override     { return "ISC"; }
+    const char* getLicense() const override     { return "GPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(1, 0, 0); }
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override
