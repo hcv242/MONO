@@ -41,7 +41,7 @@ enum Route { kRoutePreAmp = 0, kRoutePreFilter, kRoutePostFilter };
 
 // Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
-    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSH101,
+    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSH101, kFiltJuno106,
     kFiltModeCount
 };
 
@@ -106,7 +106,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
 
 static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101"
+    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
@@ -384,14 +384,114 @@ struct SH101Filter {
     }
 };
 
+// Juno-106: the IR3109 + BA662 VCF of Ultramaster KR-106, calibrated against Juno-6 / Juno-106 hardware
+// measurements (resonance curve, cutoff compensation, input and self-oscillation levels).
+// Ported from github.com/kayrockscreenprinting/ultramaster_kr106, Source/DSP/KR106VCF.h (VCF::ProcessSample),
+// GPL-3.0. Changes: double precision; runs at MONO's 4x rate directly (no internal resamplers);
+// always the Juno-106 resonance curve; cutoff in Hz.
+struct Juno106Filter {
+    double mS[4] = {0, 0, 0, 0};
+    uint32_t seed = 123456789u;
+    double inputEnv = 0, envDecay = 0.999, envSr = 0;
+    void reset() { mS[0] = mS[1] = mS[2] = mS[3] = 0; inputEnv = 0; }
+    static double otaSat(double x)
+    {
+        if (x > 3.0) return 1.0;
+        if (x < -3.0) return -1.0;
+        const double x2 = x * x;
+        return x * (27.0 + x2) / (27.0 + 9.0 * x2);
+    }
+    static double otaSatDeriv(double x)
+    {
+        if (x > 3.0 || x < -3.0) return 0.0;
+        const double x2 = x * x, d = 27.0 + 9.0 * x2;
+        return 27.0 * (27.0 - 3.0 * x2) / (d * d);
+    }
+    static double resK(double r)              // ResK_J106: fitted to hardware peak amplitudes
+    {
+        const double r2 = r * r, r3 = r2 * r, r4 = r2 * r2;
+        return 1.24 * (4.7116 * r - 6.5743 * r2 + 13.4633 * r3 - 8.2197 * r4);
+    }
+    static double freqComp(double k, double frq)
+    {
+        double lowQ = std::max(1.0, 0.42 * std::pow(std::max(frq, 1e-6), -0.12));
+        const double ld = std::log(std::max(frq, 1e-6) / 0.012);
+        lowQ += 0.20 * std::exp(-ld * ld);
+        const double blend = std::min(k * k * 0.0625, 1.0);
+        return lowQ + blend * (1.0 - lowQ);
+    }
+    static double inputComp(double k, double frq)
+    {
+        const double q = 0.379 + 0.087 * k;
+        const double fg = std::clamp(std::pow(std::max(frq, 1e-6) * (1.0 / 0.00445), -0.10), 0.65, 1.2);
+        return q * fg;
+    }
+    static double otaScaleForFreq(double frq)
+    {
+        double scale = 0.35;
+        if (frq < 0.005) scale *= std::max(frq / 0.005, 0.15);
+        return scale;
+    }
+    static double nlStage(double& st, double x, double g, double g1, double ota)
+    {
+        double y = st + g1 * (x - st);
+        const double sd = (x - y) * ota;
+        const double t = otaSat(sd) / ota;
+        const double f = y - st - g * t;
+        const double df = 1.0 + g * otaSatDeriv(sd);
+        y -= f / df;
+        st = 2.0 * y - st;
+        return y;
+    }
+    double process(double input, double fc, double res, double sr)
+    {
+        if (sr != envSr) { envSr = sr; envDecay = std::exp(-1.0 / (0.022 * sr)); }
+        // frq: cutoff normalized to Nyquist at the (already 4x) processing rate, as in ProcessSample
+        double frq = std::min(2.0 * fc / sr, 0.95);
+        double k = resK(std::clamp(res, 0.0, 1.0));
+        if (frq > 0.5) k *= std::max(1.0 - (frq - 0.5), 0.5);
+        const double fcomp = freqComp(k, frq);
+        // adaptive thermal noise: seeds self-oscillation, fades once the filter is busy
+        seed = seed * 196314165u + 907633515u;
+        const double white = double(seed) / double(0xFFFFFFFFu) * 2.0 - 1.0;
+        inputEnv = std::max(std::fabs(input), inputEnv * envDecay);
+        const double energy = std::max(inputEnv, std::fabs(mS[0]) + std::fabs(mS[1]) + std::fabs(mS[2]) + std::fabs(mS[3]));
+        input += white * 1e-2 / (4.0 * (1.0 + energy * 1000.0));
+        const double frqU = frq;
+        frq = std::min(frq, 0.85);
+        const double g = std::tan(frq * kPi * 0.5) * fcomp;
+        const double g1 = g / (1.0 + g);
+        const double G = g1 * g1 * g1 * g1;
+        const double S = mS[0] * g1 * g1 * g1 + mS[1] * g1 * g1 + mS[2] * g1 + mS[3];
+        const double comp = inputComp(k, frq);
+        const double fbScale = 4.20 * std::clamp(k - 2.5, 0.3, 1.0);
+        const double fbSig = otaSat(S * fbScale) / fbScale;
+        const double u = (input * comp - k * fbSig) / (1.0 + k * G);
+        double dfGain = std::max(1.0 / std::sqrt(1.0 + 0.6 * mS[3] * mS[3]), 0.65);
+        const double hfFade = std::clamp((0.12 - frq) * 25.0, 0.0, 1.0);
+        dfGain = 1.0 - hfFade * (1.0 - dfGain);
+        const double g1NL = std::min(g1 / dfGain, 0.98);
+        const double gNL = g1NL / (1.0 - g1NL);
+        const double ota = otaScaleForFreq(frq);
+        const double lp1 = nlStage(mS[0], u, gNL, g1NL, ota);
+        const double lp2 = nlStage(mS[1], lp1, gNL, g1NL, ota);
+        const double lp3 = nlStage(mS[2], lp2, gNL, g1NL, ota);
+        const double lp4 = nlStage(mS[3], lp3, gNL, g1NL, ota);
+        const double frqFactor = std::clamp((frqU - 0.02) * 20.0, 0.0, 1.0);
+        const double resFactor = std::clamp((k - 2.0) * 0.5, 0.0, 1.0);
+        return lp4 * 3.22 * (1.0 - frqFactor * resFactor * 0.5);
+    }
+};
+
 struct MultiFilter {
     JunoFilter juno;
     FatFilter fat;
     AcidFilter acid;
     SH101Filter sh101;
+    Juno106Filter j106;
     int lastMode = -1;
 
-    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); }
+    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); }
 
     // driveDb: filter drive, 0..24 dB. Pushes the signal harder into the model's own non-linearities.
     double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
@@ -420,6 +520,10 @@ struct MultiFilter {
         case kFiltSH101:
             y = sh101.process(x * dg, fc, res, sr);
             comp = std::pow(dg, -0.95);
+            break;
+        case kFiltJuno106:
+            y = j106.process(x * dg, fc, res, sr);
+            comp = std::pow(dg, -0.97);
             break;
         }
         return y * comp;

@@ -2,6 +2,12 @@
 
 MONO as a whole is licensed under GPL-3.0-only (see `LICENSE`). It includes code adapted from the following projects.
 
+## Juno-106 filter: Ultramaster KR-106
+From https://github.com/kayrockscreenprinting/ultramaster_kr106, `Source/DSP/KR106VCF.h` (`VCF`), used in
+`plugins/MONO/MonoDSP.hpp` (`Juno106Filter`). GPL-3.0 (the full text is MONO's `LICENSE`).
+KR-106 is a JUCE port of Ultramaster Group's 2001 KR-106 software synth; its VCF is calibrated against
+Juno-6 / Juno-106 hardware measurements.
+
 ## SH-101 filter: sh101-vcf
 From https://github.com/bk40-home/sh101-vcf, `sh101_vcf.h`, used in `plugins/MONO/MonoDSP.hpp` (`SH101Filter`).
 Copyright (C) 2026 Kris Bishop (bk40-home). GPL-3.0-only (the full text is MONO's `LICENSE`).
