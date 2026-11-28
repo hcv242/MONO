@@ -515,17 +515,17 @@ C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OS
 section("FILTER", x, w)
 
 # filter models: Juno-60 = IR3109 OTA, Fat = Moog-style ladder, Acid = 303-style diode ladder
-FTYPES = ["Off", "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101"]   # grouped by machine; same order as the plugin
-ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("TB-303 JC"), [x + 6, 29, w - 42, 17])
+FTYPES = ["Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101"]   # grouped by machine; same order as the plugin
+ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("Moog 12"), [x + 6, 29, w - 42, 17])
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
 # cutoff: the knob is a position (0..100 %, sent linearly); the plugin turns it into Hz with the selected
 # filter's own panel range (cutoffKnobHz in MonoDSP.hpp). The value label shows those Hz, same formulas.
 _FI = {n: i for i, n in enumerate(FTYPES)}
 CUTOFF_HZ = ("expr min(20000.\\, "
-    "($i2 == %d || $i2 == %d || $i2 == %d) * 20. * pow(1000.\\, $f1 * 0.01)" % (_FI["Off"], _FI["Moog 12"], _FI["Moog 24"]) +   # Moog / Off
+    "($i2 == %d || $i2 == %d) * 20. * pow(1000.\\, $f1 * 0.01)" % (_FI["Moog 12"], _FI["Moog 24"]) +   # Moog
     " + ($i2 == %d || $i2 == %d) * 28. * exp(7.262 * $f1 * 0.01)" % (_FI["Juno-60 12"], _FI["Juno-60 24"]) +                 # Juno-60
-    " + ($i2 == %d || $i2 == %d) * 314. * pow(7.624204\\, $f1 * 0.01)" % (_FI["TB-303"], _FI["TB-303 JC"]) +                 # TB-303
+    " + ($i2 == %d || $i2 == %d) * 120. * pow(19.95\\, $f1 * 0.01)" % (_FI["TB-303"], _FI["TB-303 JC"]) +                 # TB-303
     " + ($i2 == %d) * max(7.\\, min(11550.\\, 268.4 * pow(2.\\, 12.464 * $f1 * 0.01 - 6.232)))" % _FI["SH-101"] +        # SH-101
     " + ($i2 == %d) * pow(2.\\, ((((-20.02725 * $f1 * 0.01 + 37.656787) * $f1 * 0.01 - 24.540399) * $f1 * 0.01" % _FI["Juno-106"] +
     " + 6.543372) * $f1 * 0.01 + 13.452711) * $f1 * 0.01 + 2.534583))")              # Juno-106

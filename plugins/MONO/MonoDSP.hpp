@@ -43,8 +43,9 @@ enum Route { kRoutePreFilter = 0, kRoutePostFilter, kRouteCount };
 // Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
     // grouped by machine: Moog, TB-303, Juno-60, Juno-106, SH-101
-    kFiltOff = 0, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101,
-    kFiltModeCount
+    kFiltFat12 = 0, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101,
+    kFiltModeCount,
+    kFiltBypass = kFiltModeCount          // not a menu entry: the offline tests use it to hear the raw oscillator
 };
 
 struct ParamInfo {
@@ -67,7 +68,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     { "pulse_width",  "Pulse Width",       "%",  5, 50, 50,      0, false },   // square / pulse duty: 50 = square, 5 = thin pulse
     // FILTER
-    { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, kFiltSpicy, 0, true },
+    { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, kFiltFat12, 0, true },
     { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
     { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
@@ -109,9 +110,9 @@ static const ParamInfo kParamInfo[kParamCount] = {
 //   Juno-60:  28 Hz * e^(7.262 p), centre 1.06 kHz (Ultramaster KR-106's fit of the Juno-60 slider, GPL-3.0)
 //   Juno-106: the KR-106's table of the Juno-106 slider (firmware DAC -> Hz, measured), as a 5th-order fit
 //             of log2(Hz) within 0.3 semitone; 5.7 Hz .. 20 kHz, centre 756 Hz
-//   TB-303 (TB-303, TB-303 JC): 314 .. 2394 Hz, centre 867 Hz (Open303 / JC303 cutoff knob)
+//   TB-303 (TB-303, TB-303 JC): 120 .. 2394 Hz, centre 536 Hz (top of the Open303 / JC303 knob, floor 120 Hz)
 //   SH-101:   268.4 Hz at the centre, 1.2464 octaves per slider unit (0..10), 7 Hz .. 11.55 kHz (bk40 sh101-vcf)
-//   Moog (and Off): 20 Hz .. 20 kHz, centre 632 Hz
+//   Moog: 20 Hz .. 20 kHz, centre 632 Hz
 static inline double cutoffKnobHz(int mode, double p)
 {
     p = std::clamp(p, 0.0, 1.0);
@@ -122,7 +123,7 @@ static inline double cutoffKnobHz(int mode, double p)
     case kFiltJuno106:
         hz = std::exp2(((((-20.02725 * p + 37.656787) * p - 24.540399) * p + 6.543372) * p + 13.452711) * p + 2.534583);
         break;
-    case kFiltAcid: case kFiltSpicy: hz = 314.0 * std::pow(2394.0 / 314.0, p); break;
+    case kFiltAcid: case kFiltSpicy: hz = 120.0 * std::pow(2394.0 / 120.0, p); break;
     case kFiltSH101: hz = std::clamp(268.4 * std::exp2(1.2464 * (10.0 * p - 5.0)), 7.0, 11550.0); break;
     default: hz = 20.0 * std::pow(1000.0, p); break;
     }
@@ -131,7 +132,7 @@ static inline double cutoffKnobHz(int mode, double p)
 
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101"
+    "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
@@ -208,33 +209,54 @@ struct Envelope {
 //   Permission to use, copy, modify, and/or distribute this software for any purpose with or without
 //   fee is hereby granted, provided that the above copyright notice and this permission notice appear
 //   in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
-// Structure as in the original: input + feedback -> four stages of (tanh -> TPT one-pole), with the
-// feedback -4 * r * tanh(last stage) taken one sample late, and -80 dB noise at each stage input.
+// Structure as in the original: input + feedback -> four stages of (tanh -> TPT one-pole), feedback
+// -k * tanh(last stage), and -80 dB noise at each stage input.
 // Changes: std::tanh instead of the 128-point table (clamped to the same +-3 range), double precision,
-// 12 dB output tapped at stage 2 (feedback still from stage 4).
+// 12 dB output tapped at stage 2 (feedback still from stage 4), prewarped cutoff, the feedback loop solved
+// zero-delay instead of one sample late, k = 4.4 * res instead of 4 * res.
 struct JunoFilter {
     double s[4] = {0, 0, 0, 0};
     double y4 = 0;                                        // last stage output, fed back one sample later
     uint32_t noise = 22222;
-    void reset() { s[0] = s[1] = s[2] = s[3] = 0; y4 = 0; }
+    void reset() { for (int i = 0; i < 4; ++i) s[i] = pu[i] = 0; y4 = 0; }
     static double tanh3(double x) { return std::tanh(std::clamp(x, -3.0, 3.0)); }
     double white()
     {
         noise = noise * 1103515245u + 12345u;
         return double(int32_t(noise)) * (1.0 / 2147483648.0);
     }
+    static double T(double x)                             // tanh3(x) / x
+    {
+        return std::fabs(x) < 1e-6 ? 1.0 : tanh3(x) / x;
+    }
+    double pu[4] = {0, 0, 0, 0};                          // last sample's stage inputs (for the linearisation)
     double process(double x, double fc, double res, double sr, bool twelve)
     {
-        const double g = std::min(fc, sr * 0.45) * (kPi / sr);   // as in the original: g = f * pi / SR
+        // Zero-delay loop: each tanh is replaced by x * T(x) with T taken from the previous sample, which
+        // makes the loop linear for this sample and lets it be solved exactly. The original's one-sample
+        // feedback delay detuned the resonance flat at high cutoff (20 kHz rang at 15 kHz) and made it
+        // self-oscillate ever earlier as the cutoff rose.
+        const double g = std::tan(kPi * std::min(fc, sr * 0.45) / sr);
         const double G = g / (1.0 + g);
-        double u = x + tanh3(y4) * (-4.0 * res);
+        const double k = 4.4 * res;                       // 4 is the edge of self-oscillation; a little past it so it sings
+        double a[4], b[4], A = 1.0, B = 0.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            const double t = T(pu[i]);
+            a[i] = G * t;
+            b[i] = G * t * 1e-4 * white() + (1.0 - G) * s[i];   // pole entry noise (-80 dB)
+            A *= a[i];
+            B = a[i] * B + b[i];
+        }
+        const double tf = T(y4);
+        const double out4 = (A * x + B) / (1.0 + k * tf * A);
+        double u = x - k * tf * out4;
         double out2 = 0;
         for (int i = 0; i < 4; ++i)
         {
-            const double in = tanh3(u + 1e-4 * white());          // pole entry: noise (-80 dB), then tanh
-            const double v = G * (in - s[i]);
-            const double y = s[i] + v;
-            s[i] = y + v;
+            pu[i] = u;
+            const double y = a[i] * u + b[i];
+            s[i] = 2.0 * y - s[i];
             u = y;
             if (i == 1) out2 = y;
         }
@@ -500,7 +522,10 @@ struct Juno106Filter {
         const double comp = inputComp(k, frq);
         const double fbScale = 4.20 * std::clamp(k - 2.5, 0.3, 1.0);
         const double fbSig = otaSat(S * fbScale) / fbScale;
-        const double u = (input * comp - k * fbSig) / (1.0 + k * G);
+        // at MONO's 4x rate the loop gets hotter as the cutoff rises (self-oscillation started at ~62 % resonance
+        // at 20 kHz but ~81 % below 2 kHz); trim the feedback so the threshold stays put over the whole range
+        const double kfb = k * (1.0 - 1.2 * std::max(0.0, frqU - 0.02));
+        const double u = (input * comp - kfb * fbSig) / (1.0 + kfb * G);
         double dfGain = std::max(1.0 / std::sqrt(1.0 + 0.6 * mS[3] * mS[3]), 0.65);
         const double hfFade = std::clamp((0.12 - frq) * 25.0, 0.0, 1.0);
         dfGain = 1.0 - hfFade * (1.0 - dfGain);
@@ -564,7 +589,7 @@ struct MultiFilter {
     double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
     {
         if (mode != lastMode) { reset(); lastMode = mode; }
-        if (mode == kFiltOff) return x;
+        if (mode == kFiltBypass) return x;
         const double dg = std::pow(10.0, driveDb / 20.0);
         const double fc = std::max(cutoffHz, 10.0);
         // level: each model saturates differently, so each takes back a different share of the drive

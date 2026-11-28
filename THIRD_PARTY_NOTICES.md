@@ -13,7 +13,7 @@ The SH-101 Saw / Square waves in `plugins/MONO/MonoDSP.hpp` (`Oscillator`) follo
 `plugins/MONO/jc303/dfl_DiodeLadderFilter.h`, `dfl_DiodeLadderFilter.cpp` and `dfl_TB303OutputNetwork.h`, from
 https://github.com/midilab/jc303 (`src/dsp/open303/`), Copyright (C) 2026 David Lowenfels, AGPL-3.0-or-later
 (the full text is MONO's `LICENSE`). Its public interface is modeled on rosic::TeeBeeFilter (Open303, MIT, Copyright (c) 2009 Robin Schmidt).
-Changes: the rosic and chowdsp math_approx includes are replaced by `plugins/MONO/jc303/dfl_shim.h` (INLINE, PI, dB2amp, and std::tanh in place of math_approx::tanh<7>).
+Changes: the rosic and chowdsp math_approx includes are replaced by `plugins/MONO/jc303/dfl_shim.h` (INLINE, PI, dB2amp, and std::tanh in place of math_approx::tanh<7>). The cutoff floor in `setCutoff` is lowered from 200 Hz to 120 Hz.
 MONO's wrapper (`SpicyFilter` in `MonoDSP.hpp`) adds the VCF input coupling and a +8 dB level match.
 
 ## Juno-106 filter: Ultramaster KR-106

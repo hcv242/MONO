@@ -120,13 +120,13 @@ int main(int argc, char** argv)
 
     // filter envelope: at high Env Amount every filter must open well past its set cutoff on the attack
     {
-        const char* const fn[kFiltModeCount] = { "Off", "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101" };
+        const char* const fn[kFiltModeCount] = { "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101" };
         auto bright = [](const std::vector<float>& x, size_t a, size_t n) {
             double d = 0, r = 0;
             for (size_t i = a + 1; i < a + n; ++i) { d += double(x[i] - x[i - 1]) * (x[i] - x[i - 1]); r += double(x[i]) * x[i]; }
             return std::sqrt(d / std::max(r, 1e-12));
         };
-        for (int mode = 1; mode < kFiltModeCount; ++mode)
+        for (int mode = 0; mode < kFiltModeCount; ++mode)
         {
             double b[2];
             for (int k = 0; k < 2; ++k)
@@ -159,7 +159,7 @@ int main(int argc, char** argv)
     {
         struct L { int mode; double lo, mid, hi; } laws[] = {
             { kFiltFat24, 20, 632, 20000 }, { kFiltJuno24, 28, 1057, 20000 }, { kFiltJuno106, 5.7, 756, 20000 },
-            { kFiltAcid, 314, 867, 2394 }, { kFiltSpicy, 314, 867, 2394 }, { kFiltSH101, 7, 268.4, 11550 } };
+            { kFiltAcid, 120, 536, 2394 }, { kFiltSpicy, 120, 536, 2394 }, { kFiltSH101, 7, 268.4, 11550 } };
         for (auto& l : laws)
         {
             const double a = cutoffKnobHz(l.mode, 0), b = cutoffKnobHz(l.mode, 0.5), c = cutoffKnobHz(l.mode, 1);
@@ -194,7 +194,7 @@ int main(int argc, char** argv)
     {
         Engine e;
         e.setSampleRate(sr);
-        e.params[pWave] = kWavePolySquare; e.params[pFilterMode] = kFiltOff; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 400; e.params[pAmpDecayCurve] = 0;
+        e.params[pWave] = kWavePolySquare; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 400; e.params[pAmpDecayCurve] = 0;
         e.params[pGlide] = 50;
         const int hop = sr / 10;
         std::vector<float> x(size_t(hop) * 5);
@@ -223,7 +223,7 @@ int main(int argc, char** argv)
     {
         Engine e;
         e.setSampleRate(sr);
-        e.params[pFilterMode] = kFiltOff; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
+        e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
         e.params[pOscLevel] = -60; e.params[pSubLevel] = 0; e.params[pSubWave] = float(sw);   // the sub alone
         std::vector<float> x(static_cast<size_t>(sr));
         e.noteOn(43, 127);                                    // 98 Hz
@@ -245,7 +245,7 @@ int main(int argc, char** argv)
         Engine e;
         e.setSampleRate(sr);
         e.params[pWave] = float(w); e.params[pPulseWidth] = pw; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
-        e.params[pFilterMode] = kFiltOff; e.params[pPitchDepth] = 0; e.params[pOscLevel] = -6;
+        e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pOscLevel] = -6;
         std::vector<float> x(8192);
         e.noteOn(96, 127);
         e.render(x.data(), uint32_t(x.size()));   // settle

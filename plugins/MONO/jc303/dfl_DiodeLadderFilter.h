@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 David Lowenfels
 // Public interface modeled on rosic::TeeBeeFilter (Open303, MIT, Copyright (c) 2009 Robin Schmidt).
+// Modified for MONO (2026): cutoff floor lowered from 200 Hz to 120 Hz.
 
 #ifndef dfl_DiodeLadderFilter_h
 #define dfl_DiodeLadderFilter_h
@@ -472,8 +473,8 @@ namespace dfl
   {
     if( newCutoff != cutoff )
     {
-      if( newCutoff < 200.0 )
-        cutoff = 200.0;
+      if( newCutoff < 120.0 )      // MONO change: floor 120 Hz (was 200 Hz)
+        cutoff = 120.0;
       else if( newCutoff > 20000.0 )
         cutoff = 20000.0;
       else
