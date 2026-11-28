@@ -86,7 +86,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "bell_gain",    "Bell Gain",         "dB", -24, 0, 0,      0, false },
     // ENVELOPES: amp
     { "amp_attack",   "Amp Attack",        "ms", 0, 2000, 0.5f,  3, false },
-    { "amp_decay",    "Amp Decay",         "ms", 1, 10000, 200,  3, false },
+    { "amp_decay",    "Amp Decay",         "ms", 1, 10000, 2000, 3, false },
     { "amp_a_curve",  "Amp A Curve",  "%",  -100, 100, 0,   0, false },
     { "amp_d_curve",  "Amp D Curve",   "%",  -100, 100, -50, 0, false },
     // ENVELOPES: filter

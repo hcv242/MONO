@@ -106,7 +106,7 @@ int main(int argc, char** argv)
     {
         Engine e;
         e.setSampleRate(sr);
-        e.params[pWave] = kWaveAcidSaw; e.params[pSubLevel] = -6; e.params[pPhaseReset] = float(reset); e.params[pOscPhase] = 45;
+        e.params[pWave] = kWaveAcidSaw; e.params[pSubLevel] = -6; e.params[pPhaseReset] = float(reset); e.params[pOscPhase] = 45; e.params[pAmpDecay] = 200;
         std::vector<float> a(sr / 4), b(sr / 4);
         e.noteOn(kRootNote, 110); e.render(a.data(), uint32_t(a.size()));
         for (int k = 0; k < 3; ++k) e.render(b.data(), uint32_t(b.size()));   // let it run so the voice is gone

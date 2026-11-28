@@ -608,7 +608,7 @@ vletters("ENV", 418 + DX + 51, 91 - vbar_height(3) / 2.0, vbar_height(3))
 # 4 ── ENVELOPES (amp / filter / pitch)
 x = 490 + DX; w = 310
 section("ENVELOPES", x, w)
-env_column(x + 6,                "AMP",    "Amp",    0.5, 200, 0, -50, 10000)
+env_column(x + 6,                "AMP",    "Amp",    0.5, 2000, 0, -50, 10000)
 env_column(x + 6 + 2 * STEP,     "FILTER", "Filter", 0.5, 200, 0, 50, 10000)
 env_column(x + 6 + 4 * STEP,     "PITCH",  "Pitch",  0,   60,   0, 60, 5000, depth=True)
 knob_at(x + 8 + 6 * STEP, 50, "Pitch Env Depth", "Depth", -48, 48, 0, 0, "DEPTH", 7)

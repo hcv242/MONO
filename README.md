@@ -65,7 +65,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Tune | ±24 st | |
 | | Velocity Sens | 0 … 100 % | |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
-| | Amp Decay | 1 … 10000 **ms** | |
+| | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
 | Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101 (agrupados por máquina, pela ordem dos osciladores) | ver "Filtros"; por defeito Moog 12 |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12) |
