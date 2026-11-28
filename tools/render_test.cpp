@@ -120,7 +120,7 @@ int main(int argc, char** argv)
 
     // filter envelope: at high Env Amount every filter must open well past its set cutoff on the attack
     {
-        const char* const fn[kFiltModeCount] = { "Off", "Juno-60 12", "Juno-60 24", "Moog 12", "Moog 24", "TB-303", "SH-101", "Juno-106", "TB-303 JC" };
+        const char* const fn[kFiltModeCount] = { "Off", "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101" };
         auto bright = [](const std::vector<float>& x, size_t a, size_t n) {
             double d = 0, r = 0;
             for (size_t i = a + 1; i < a + n; ++i) { d += double(x[i] - x[i - 1]) * (x[i] - x[i - 1]); r += double(x[i]) * x[i]; }
@@ -230,7 +230,7 @@ int main(int argc, char** argv)
         e.render(x.data(), uint32_t(x.size()));
         double mean = 0; for (size_t i = size_t(sr / 4); i < x.size(); ++i) mean += x[i]; mean /= double(x.size() - sr / 4);
         int zc = 0; for (size_t i = size_t(sr / 4) + 1; i < x.size(); ++i) if (x[i - 1] - mean <= 0 && x[i] - mean > 0) ++zc;
-        const double hz = zc / 0.75, want = 98.0 / (sw >= kSubSquare2 ? 4.0 : 2.0);
+        const double hz = zc / 0.75, want = 98.0 / 2.0;
         const bool ok = std::fabs(hz - want) < 2.0;
         if (!ok) ++failures;
         printf("%-30s %.1f Hz (want %.1f)  %s\n", (std::string("sub_") + kSubWaveNames[sw]).c_str(), hz, want, ok ? "ok" : "FAIL");

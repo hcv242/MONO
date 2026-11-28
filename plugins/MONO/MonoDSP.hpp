@@ -19,7 +19,7 @@ static constexpr int kMaxVoices = 4;
 
 enum Param {   // same order as the Max for Live panel: left to right, top to bottom
     // OSC
-    pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens,
+    pWave = 0, pOscLevel, pOscPhase, pTune, pVelSens,
     pPhaseReset, pSubLevel, pSubWave, pGlide, pPulseWidth,
     // FILTER
     pFilterMode, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
@@ -42,7 +42,8 @@ enum Route { kRoutePreFilter = 0, kRoutePostFilter, kRouteCount };
 
 // Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
-    kFiltOff = 0, kFiltJuno12, kFiltJuno24, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSH101, kFiltJuno106, kFiltSpicy,
+    // grouped by machine: Moog, TB-303, Juno-60, Juno-106, SH-101
+    kFiltOff = 0, kFiltFat12, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101,
     kFiltModeCount
 };
 
@@ -56,14 +57,13 @@ struct ParamInfo {
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
     { "osc_wave",     "Wave",              "",   0, 7, 0,        0, true  },   // kWaveCount - 1
-    { "osc_polarity",   "Osc Polarity",      "",   0, 1, 0,        0, true  },
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
     { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
     { "vel_sens",     "Vel Sens",     "%",  0, 100, 50,     0, false },
     { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
     { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
-    { "sub_wave",     "Sub Wave",          "",   0, 3, 1,        0, true  },   // -1 oct square / sine, -2 oct square / 25 % pulse
+    { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     { "pulse_width",  "Pulse Width",       "%",  5, 50, 50,      0, false },   // square / pulse duty: 50 = square, 5 = thin pulse
     // FILTER
@@ -131,7 +131,7 @@ static inline double cutoffKnobHz(int mode, double p)
 
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Juno-60 12", "Juno-60 24", "Moog 12", "Moog 24", "TB-303", "SH-101", "Juno-106", "TB-303 JC"
+    "Off", "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
@@ -141,10 +141,8 @@ static_assert(kWaveCount == 8, "update the osc_wave range in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
     "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square"
 };
-// SH-101 style sub: -1 oct square, -2 oct square and -2 oct 25 % pulse (flip-flops counting the main
-// oscillator's cycles), plus a -1 oct sine
-enum SubWave { kSubSquare = 0, kSubSine, kSubSquare2, kSubPulse2, kSubWaveCount };
-static const char* const kSubWaveNames[kSubWaveCount] = { "Square -1", "Sine -1", "Square -2", "Pulse -2" };
+enum SubWave { kSubSquare = 0, kSubSine, kSubWaveCount };
+static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };
 
 enum DriveType {
     kDrvTanh = 0, kDrvDiode, kDrvTube, kDrvTape, kDrvFuzz,
@@ -626,7 +624,7 @@ static inline double pulse(double p, double dt, double duty)
 }
 
 struct OscState {
-    double phase = 0, subPhase = 0, subPhase2 = 0;   // in cycles, 0..1 (sub: -1 oct, sub2: -2 oct)
+    double phase = 0, subPhase = 0;   // in cycles, 0..1
     double lp = 0, lp2 = 0, hp = 0;   // per-model shaping filters
     void resetFilters() { lp = lp2 = hp = 0; }
 };
@@ -719,20 +717,14 @@ struct Oscillator {
     // sub oscillator: one octave down, phase locked to the main oscillator
     static double sub(const OscState& o, int subWave, double dtSub)
     {
-        switch (subWave)
-        {
-        case kSubSine:    return std::sin(2.0 * kPi * o.subPhase);
-        case kSubSquare2: return blepSquare(o.subPhase2, 0.5 * dtSub, 0.5);
-        case kSubPulse2:  return pulse(o.subPhase2, 0.5 * dtSub, 0.25);
-        default:          return blepSquare(o.subPhase, dtSub, 0.5);
-        }
+        if (subWave == kSubSine) return std::sin(2.0 * kPi * o.subPhase);
+        return blepSquare(o.subPhase, dtSub, 0.5);
     }
 
     static void advance(OscState& o, double dt)
     {
         o.phase += dt;        if (o.phase >= 1.0) o.phase -= std::floor(o.phase);
         o.subPhase += 0.5 * dt; if (o.subPhase >= 1.0) o.subPhase -= std::floor(o.subPhase);
-        o.subPhase2 += 0.25 * dt; if (o.subPhase2 >= 1.0) o.subPhase2 -= std::floor(o.subPhase2);
     }
 };
 
@@ -1001,13 +993,11 @@ public:
         {
             v.osc.phase = wrap1(double(params[pOscPhase]) / 360.0);
             v.osc.subPhase = 0.5 * v.osc.phase;
-            v.osc.subPhase2 = 0.25 * v.osc.phase;
         }
         else
         {
             v.osc.phase = fFree.phase;
             v.osc.subPhase = fFree.subPhase;
-            v.osc.subPhase2 = fFree.subPhase2;
         }
         v.osc.resetFilters();
         fFreeHz = baseHz(note);
@@ -1090,7 +1080,6 @@ public:
         const int mode = int(params[pFilterMode] + 0.5f);
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
-        const float oscSign = params[pOscPolarity] > 0.5f ? -1.0f : 1.0f;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
         const double duty = std::clamp(double(params[pPulseWidth]) * 0.01, 0.05, 0.5);
@@ -1146,7 +1135,7 @@ public:
                     const double dt = std::min(hz / osSr, 0.5);
                     double o = fOsc.main(v.osc, wave, dt, hz, osSr, duty) * sOsc;
                     if (sSub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * sSub;
-                    osc = float(o) * oscSign;
+                    osc = float(o);
                     Oscillator::advance(v.osc, dt);
                 }
 

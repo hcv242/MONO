@@ -26,7 +26,7 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | Juno-60 Saw / Juno-60 Square | Roland Juno-60 (DCO): formas limpas e exactas |
 | SH-101 Saw / SH-101 Square | Roland SH-101 (VCO): rampa ascendente com o reset do integrador ligeiramente arredondado; o quadrado sai de um comparador sobre a mesma rampa; ambos com o acoplamento AC do VCO. Estrutura do `Vco101` do [palmereta/audio_tools](https://github.com/palmereta/audio_tools) at101v (AGPL-3.0) |
 
-* **Sub**: como no SH-101, quadrado uma oitava abaixo, quadrado duas oitavas abaixo ou pulso de 25 % duas oitavas abaixo, mais um seno uma oitava abaixo (`Sub Wave`, botão que alterna SQR -1 / SINE -1 / SQR -2 / PLS -2), com o seu próprio nível (`Sub Level`, desligado por defeito).
+* **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
 * **Pulse Width** (caixa PW): largura das ondas quadradas, de 50 % (quadrado) a 5 % (pulso fino), como o PW do SH-101; o DC é removido, por isso o nível médio não muda.
   Está sempre em fase com o oscilador principal.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
@@ -56,9 +56,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 |---|---|---|---|
 | Osc | Wave | Moog / TB-303 / Juno-60 / SH-101, Saw / Square | |
 | | Osc Level | −60 … +6 dB | |
-| | Osc Polarity | on/off | inverte a fase (Ø) |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
-| | Sub Wave | Square -1 / Sine -1 / Square -2 / Pulse -2 | oitavas abaixo do oscilador; por defeito Sine -1 |
+| | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
 | | Glide | 0 … 2000 **ms** | só nas notas legato |
@@ -68,7 +67,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Moog 12, Moog 24, TB-303, SH-101, Juno-106, TB-303 JC | ver "Filtros"; por defeito TB-303 JC |
+| Filtro | Filter Mode | Off, Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101 (agrupados por máquina) | ver "Filtros"; por defeito TB-303 JC |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (522 Hz no TB-303 JC) |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |

@@ -62,7 +62,6 @@ protected:
         case pDriveRoute:  setEnum(kRouteCount, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
-        case pOscPolarity:
         case pPhaseReset:
         case pOutPhase:
             p.hints |= kParameterIsBoolean;
