@@ -523,6 +523,18 @@ _nd = add({"maxclass": "live.numbox", "varname": "Note Delay",
            "saved_attribute_attributes": saved("Note Delay", "NoteDly", 0, 0, 20, NOTE_DELAY, 9, "DLY %.0f")})
 connect(_nd, 0, NPIPE, 2)
 connect(TRIG, 0, _nd, 0)                     # re-send the saved delay on load
+# report the delay to Live as the device's latency (in samples) so Delay Compensation lines MONO up with the
+# other tracks: Note Delay ms x sample rate -> "latency N" -> thispatcher (deferred, as on device load the
+# value is otherwise reset). The saved patcher attribute holds the default (5 ms at 48 kHz) until then.
+_dsp = newobj("dspstate~", _ndx, _ndy + 30, 70, ins=1, outs=4, outtype=["int", "float", "int", "int"])
+_lpk = newobj("pak 5. 48000.", _ndx, _ndy + 55, 90, ins=2, outs=1)
+_lex = newobj("expr int($f1 * $f2 / 1000. + 0.5)", _ndx, _ndy + 80, 190, ins=2, outs=1)
+_lms = newobj("prepend latency", _ndx, _ndy + 105, 100)
+_ldf = newobj("deferlow", _ndx, _ndy + 130, 60)
+_ltp = newobj("thispatcher", _ndx, _ndy + 155, 80, ins=1, outs=2, outtype=["", ""])
+connect(_nd, 0, _lpk, 0); connect(_dsp, 1, _lpk, 1)
+connect(_lpk, 0, _lex, 0); connect(_lex, 0, _lms, 0); connect(_lms, 0, _ldf, 0); connect(_ldf, 0, _ltp, 0)
+connect(THIS, 0, _dsp, 0)                    # ask for the sample rate once the device is loaded
 # sub wave, one octave down: SQR / SINE
 cycle_box("Sub Wave", "SubWave", ["Square", "Sine"], ["SQR", "SINE"], 1, [O0, KEY_Y, 39, 12], 3400, 700)
 toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
@@ -653,7 +665,7 @@ patcher = {
         "digest": "", "tags": "", "style": "", "subpatcher_template": "",
         "assistshowspatchername": 0,
         "boxes": list(reversed(boxes)), "lines": lines,
-        "dependency_cache": [], "latency": 0, "is_mpe": 0,
+        "dependency_cache": [], "latency": int(NOTE_DELAY * 48),   # Defined Latency (samples): Note Delay at 48 kHz "is_mpe": 0,
         "minimum_live_version": "", "minimum_max_version": "", "platform_compatibility": 0,
         "autosave": 0,
     }
