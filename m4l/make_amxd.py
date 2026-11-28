@@ -96,7 +96,7 @@ MEVT = newobj("prepend midievent 144", 950, 830, 150)
 # notes wait NOTE_DELAY ms (the "Note Delay" box) before reaching the plugin, so automation that Live sends
 # at the same moment as a note (e.g. the Osc Phase for that note) is always applied first. Even at 0 ms the
 # pipe moves the note to the next scheduler tick, after any parameter change of the same tick.
-NOTE_DELAY = 5
+NOTE_DELAY = 1
 NPIPE = newobj("pipe 0 0 %d" % NOTE_DELAY, 1110, 790, 80, ins=3, outs=2, outtype=["int", "int"])
 NPACK = newobj("pack 0 0", 1110, 815, 60, ins=2, outs=1)
 NUNP = newobj("unpack 0 0", 950, 812, 70, ins=1, outs=2, outtype=["int", "int"])
@@ -525,9 +525,9 @@ connect(_nd, 0, NPIPE, 2)
 connect(TRIG, 0, _nd, 0)                     # re-send the saved delay on load
 # report the delay to Live as the device's latency (in samples) so Delay Compensation lines MONO up with the
 # other tracks: Note Delay ms x sample rate -> "latency N" -> thispatcher (deferred, as on device load the
-# value is otherwise reset). The saved patcher attribute holds the default (5 ms at 48 kHz) until then.
+# value is otherwise reset). The saved patcher attribute holds the default (1 ms at 48 kHz) until then.
 _dsp = newobj("dspstate~", _ndx, _ndy + 30, 70, ins=1, outs=4, outtype=["int", "float", "int", "int"])
-_lpk = newobj("pak 5. 48000.", _ndx, _ndy + 55, 90, ins=2, outs=1)
+_lpk = newobj("pak %d. 48000." % NOTE_DELAY, _ndx, _ndy + 55, 90, ins=2, outs=1)
 _lex = newobj("expr int($f1 * $f2 / 1000. + 0.5)", _ndx, _ndy + 80, 190, ins=2, outs=1)
 _lms = newobj("prepend latency", _ndx, _ndy + 105, 100)
 _ldf = newobj("deferlow", _ndx, _ndy + 130, 60)
@@ -665,7 +665,8 @@ patcher = {
         "digest": "", "tags": "", "style": "", "subpatcher_template": "",
         "assistshowspatchername": 0,
         "boxes": list(reversed(boxes)), "lines": lines,
-        "dependency_cache": [], "latency": int(NOTE_DELAY * 48),   # Defined Latency (samples): Note Delay at 48 kHz "is_mpe": 0,
+        "dependency_cache": [], "is_mpe": 0,
+        "latency": int(NOTE_DELAY * 48),   # Defined Latency (samples): Note Delay at 48 kHz
         "minimum_live_version": "", "minimum_max_version": "", "platform_compatibility": 0,
         "autosave": 0,
     }
