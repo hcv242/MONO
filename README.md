@@ -31,6 +31,7 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Está sempre em fase com o oscilador principal.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
+  Para automatizar a fase nota a nota: no plugin VST3, uma mudança de parâmetro no mesmo bloco de áudio da nota (ou antes) é sempre aplicada antes da nota. No device Max for Live, as notas esperam `Note Delay` ms (caixa DLY, 0–20 ms, por defeito 5) antes de chegar ao plugin, para que a automação enviada pelo Live ao mesmo tempo chegue primeiro; isto atrasa as notas desse valor, o que se compensa com o Track Delay da pista (por exemplo −5 ms).
   0° = passagem por zero a subir.
 * **Legato e glide**: o legato está sempre ligado. Uma nota tocada enquanto outra tecla ainda está em baixo
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).

@@ -93,8 +93,18 @@ MIDIIN = newobj("midiin", 950, 760, 60, ins=1, outs=1, outtype=["int"])
 MPARSE = newobj("midiparse", 950, 790, 90, ins=1, outs=8,
                 outtype=["", "", "", "int", "int", "", "int", ""])
 MEVT = newobj("prepend midievent 144", 950, 830, 150)
+# notes wait NOTE_DELAY ms (the "Note Delay" box) before reaching the plugin, so automation that Live sends
+# at the same moment as a note (e.g. the Osc Phase for that note) is always applied first. Even at 0 ms the
+# pipe moves the note to the next scheduler tick, after any parameter change of the same tick.
+NOTE_DELAY = 5
+NPIPE = newobj("pipe 0 0 %d" % NOTE_DELAY, 1110, 790, 80, ins=3, outs=2, outtype=["int", "int"])
+NPACK = newobj("pack 0 0", 1110, 815, 60, ins=2, outs=1)
+NUNP = newobj("unpack 0 0", 950, 812, 70, ins=1, outs=2, outtype=["int", "int"])
 connect(MIDIIN, 0, MPARSE, 0)
-connect(MPARSE, 0, MEVT, 0)
+connect(MPARSE, 0, NUNP, 0)
+connect(NUNP, 0, NPIPE, 0); connect(NUNP, 1, NPIPE, 1)
+connect(NPIPE, 0, NPACK, 0); connect(NPIPE, 1, NPACK, 1)
+connect(NPACK, 0, MEVT, 0)
 connect(MEVT, 0, VST, 0)
 
 # refresh: push every control value to the plugin when the device loads
@@ -502,6 +512,17 @@ def cycle_box(vst_name, short, items, shown, init, rect, px_, py_):
         connect(sel, i, mm, 0); connect(mm, 0, lab, 0)
     return m
 
+# note delay (device only, not a plugin parameter): how long notes wait so same-time automation lands first
+_ndx, _ndy = pslot()
+_nd = add({"maxclass": "live.numbox", "varname": "Note Delay",
+           "patching_rect": [_ndx, _ndy, 44, 15], "presentation": 1, "presentation_rect": [O2, KEY_Y, 39, 12],
+           "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+           "fontname": FONT, "fontsize": 8.0, "textjustification": 1,
+           "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
+           "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
+           "saved_attribute_attributes": saved("Note Delay", "NoteDly", 0, 0, 20, NOTE_DELAY, 9, "DLY %.0f")})
+connect(_nd, 0, NPIPE, 2)
+connect(TRIG, 0, _nd, 0)                     # re-send the saved delay on load
 # sub wave, one octave down: SQR / SINE
 cycle_box("Sub Wave", "SubWave", ["Square", "Sine"], ["SQR", "SINE"], 1, [O0, KEY_Y, 39, 12], 3400, 700)
 toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
