@@ -36,7 +36,7 @@ FONT = "Ableton Sans Bold"
 # ------------------------------------------------------------------ MONO parameters
 DX = -52           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
-WAVES = ["Fat Saw", "Fat Sqr", "Acid Saw", "Acid Sqr", "Poly Saw", "Poly Sqr"]   # plugin: Fat/Acid/Poly Saw/Square
+WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 ROUTES = ["Pre Filter", "Post Filter"]
 
 # ------------------------------------------------------------------ patch building

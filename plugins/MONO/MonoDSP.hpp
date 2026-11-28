@@ -112,7 +112,7 @@ static const char* const kFilterModeNames[kFiltModeCount] = {
 // drooping square), Poly = DCO style (clean and exact)
 enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveCount };
 static const char* const kWaveNames[kWaveCount] = {
-    "Fat Saw", "Fat Square", "Acid Saw", "Acid Square", "Poly Saw", "Poly Square"
+    "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square"
 };
 enum SubWave { kSubSquare = 0, kSubSine, kSubWaveCount };
 static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };

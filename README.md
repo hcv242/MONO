@@ -21,9 +21,9 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 
 | Onda | Carácter |
 |---|---|
-| Fat Saw / Fat Square | estilo Moog: arestas ligeiramente arredondadas e um pouco de saturação |
-| Acid Saw / Acid Square | estilo TB-303: rampa curva (carga de condensador); o quadrado tem arestas suaves e topos que descaem |
-| Poly Saw / Poly Square | estilo Juno (DCO): formas limpas e exactas |
+| Moog Saw / Moog Square | Moog (Minimoog): arestas ligeiramente arredondadas e um pouco de saturação |
+| TB-303 Saw / TB-303 Square | Roland TB-303: rampa curva (carga de condensador); o quadrado tem arestas suaves e topos que descaem |
+| Juno-60 Saw / Juno-60 Square | Roland Juno-60 (DCO): formas limpas e exactas |
 
 * **Sub**: uma oitava abaixo, quadrado ou seno (`Sub Wave`), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
@@ -52,7 +52,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 
 | Grupo | Parâmetro | Intervalo | Notas |
 |---|---|---|---|
-| Osc | Wave | Fat / Acid / Poly, Saw / Square | |
+| Osc | Wave | Moog / TB-303 / Juno-60, Saw / Square | |
 | | Osc Level | −60 … +6 dB | |
 | | Osc Polarity | on/off | inverte a fase (Ø) |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
