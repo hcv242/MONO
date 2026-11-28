@@ -2,7 +2,7 @@
 
 Sintetizador de baixo monofónico (basslines): um oscilador com seis formas de onda e um sub-oscilador. Não usa samples nem ficheiros externos.
 Feito com o [DPF](https://github.com/DISTRHO/DPF), por isso é leve: um único `.cpp` de invólucro + um header de DSP.
-Formatos gerados: **VST3**, VST2, CLAP e LV2.
+Formato gerado: **VST3** (só VST3; se tiver instalado um `MONO.vst`, `.clap` ou `.lv2` antigo, apague-o, porque o Max pode carregar o VST2 em vez do VST3).
 
 ## Fluxo do sinal
 
@@ -106,7 +106,7 @@ Como no hardware, nos Juno-60 e Moog a ressonância alta tira graves (cerca de �
 
 ## Presets (.fxp / .vstpreset)
 Um preset só guarda os valores dos parâmetros, por isso funciona em qualquer máquina.
-No VST3 o formato de preset é `.vstpreset`. O `.fxp` pertence ao VST2, que também é gerado (`MONO.vst` / `.dll`).
+No VST3 o formato de preset é `.vstpreset`.
 
 ## Compilar
 

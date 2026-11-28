@@ -23,7 +23,7 @@ jobs:
           export CXXFLAGS="$CFLAGS"
           export LDFLAGS="-arch x86_64 -arch arm64 -mmacosx-version-min=10.13"
           make -j4
-          codesign --force --deep -s - bin/MONO.vst3 bin/MONO.clap bin/MONO.vst
+          codesign --force --deep -s - bin/MONO.vst3
       - uses: actions/upload-artifact@v4
         with: { name: MONO-macos-universal, path: bin/ }
 
