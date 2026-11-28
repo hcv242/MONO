@@ -121,14 +121,13 @@ WINPLUG = message('plug "%s"' % WIN_VST3, 200, 850, 360)
 connect(THIS, 0, LOADSEQ, 0)
 connect(LOADSEQ, 1, WINCHK, 0); connect(WINCHK, 0, FDATE, 0)
 connect(FDATE, 0, WINPLUG, 0); connect(WINPLUG, 0, VST, 0)
-# macOS: same idea, so Max never resolves "MONO" to some other copy in its plugin cache. The user folder is
-# checked last so it wins when both exist (where the Mac build installs it).
-# (Max fires a fanned-out outlet right to left, so the box further left, the user folder, runs last)
-for _i, _mp in enumerate(["~/Library/Audio/Plug-Ins/VST3/MONO.vst3", "/Library/Audio/Plug-Ins/VST3/MONO.vst3"]):
-    _chk = message('symbol "%s/Contents/MacOS/MONO"' % _mp, 640 + _i * 300, 790, 280)
-    _fd = newobj("filedate", 640 + _i * 300, 820, 60, ins=1, outs=1)
-    _pl = message('plug "%s"' % _mp, 640 + _i * 300, 850, 280)
-    connect(LOADSEQ, 1, _chk, 0); connect(_chk, 0, _fd, 0); connect(_fd, 0, _pl, 0); connect(_pl, 0, VST, 0)
+# macOS: if MONO.vst3 is in the system VST3 folder, load it from there by full path. Max does not expand "~",
+# so the user folder (~/Library/...) cannot be addressed this way; there the plain "MONO.vst3" name lookup of
+# vst~ is used, which is safe now that only the VST3 is built.
+MACCHK = message('symbol "/Library/Audio/Plug-Ins/VST3/MONO.vst3/Contents/MacOS/MONO"', 640, 790, 400)
+MACFD = newobj("filedate", 640, 820, 60, ins=1, outs=1)
+MACPLUG = message('plug "/Library/Audio/Plug-Ins/VST3/MONO.vst3"', 640, 850, 300)
+connect(LOADSEQ, 1, MACCHK, 0); connect(MACCHK, 0, MACFD, 0); connect(MACFD, 0, MACPLUG, 0); connect(MACPLUG, 0, VST, 0)
 connect(LOADSEQ, 0, TRIG, 0)                 # then push every control value to the plugin
 connect(THIS, 0, DEL, 0)
 connect(DEL, 0, TRIG, 0)
