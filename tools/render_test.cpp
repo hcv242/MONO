@@ -130,9 +130,18 @@ int main(int argc, char** argv)
                 e.render(x.data(), uint32_t(x.size()));
                 b[k] = bright(x, size_t(sr / 100), size_t(sr / 50));
             }
-            const bool ok = b[1] > 3.0 * b[0];
+            // and at Env 0 there is no sweep: the attack is no brighter than 100 ms later
+            Engine e0;
+            e0.setSampleRate(sr);
+            e0.params[pFilterMode] = float(mode); e0.params[pCutoff] = 200; e0.params[pResonance] = 50;
+            e0.params[pFilterEnvAmt] = 0; e0.params[pAmpDecay] = 2000;
+            std::vector<float> x0(size_t(sr / 5));
+            e0.noteOn(31, 110);
+            e0.render(x0.data(), uint32_t(x0.size()));
+            const double flat = bright(x0, size_t(sr / 100), size_t(sr / 25)) / bright(x0, size_t(sr / 10), size_t(sr / 25));
+            const bool ok = b[1] > 3.0 * b[0] && flat < 1.3;
             if (!ok) ++failures;
-            printf("%-30s brightness on the attack x%.1f with Env 84 st  %s\n", (std::string("filter_env_") + fn[mode]).c_str(), b[1] / b[0], ok ? "ok" : "FAIL");
+            printf("%-30s attack x%.1f brighter at Env 84 st; Env 0 attack/later %.2f  %s\n", (std::string("filter_env_") + fn[mode]).c_str(), b[1] / b[0], flat, ok ? "ok" : "FAIL");
         }
     }
 
