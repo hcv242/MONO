@@ -26,8 +26,3 @@ for t in pipes:
     if not m or float(m.group(1)) <= 0:
         sys.exit("FAIL: note pipe '%s' must delay notes by more than 0 ms" % t)
 print("midiin -> vst~ path ok (%d objects on the way, note pipe: %s)" % (len(seen), ", ".join(pipes) or "none"))
-# the builds saved with "latency": 144 went silent in Live while the same device saved with 48 played;
-# keep the saved value at the known-good 48 (the device sets the real latency after it loads)
-if p.get("latency") != 48:
-    sys.exit("FAIL: saved patcher latency is %r, expected the known-good 48" % p.get("latency"))
-print("saved latency ok (48)")

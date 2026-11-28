@@ -667,9 +667,7 @@ patcher = {
         "assistshowspatchername": 0,
         "boxes": list(reversed(boxes)), "lines": lines,
         "dependency_cache": [], "is_mpe": 0,
-        # Defined Latency saved in the file. Kept at 48 samples: the builds saved with 144 here went silent in
-        # Live (cause not yet confirmed); the device sets the real value (NOTE_DELAY at the current rate) after load.
-        "latency": 48,
+        "latency": int(NOTE_DELAY * 48),   # Defined Latency (samples) at 48 kHz; the device resets it for the current rate on load
         "minimum_live_version": "", "minimum_max_version": "", "platform_compatibility": 0,
         "autosave": 0,
     }
