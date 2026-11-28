@@ -271,6 +271,26 @@ int main(int argc, char** argv)
         if (db > -60) ++failures;
         printf("alias_%-24s non-harmonic energy %6.1f dB  %s\n", (std::string(kWaveNames[w]) + (pw < 50 ? " PW10" : "")).c_str(), db, db > -60 ? "FAIL" : "ok");
     }
+    // Moog ladder: self-oscillation in tune with the cutoff and no ringing below the threshold,
+    // all the way up the range (the old explicit model whistled at ~9 kHz even at 90 % resonance)
+    for (double fc : {200.0, 2000.0, 8000.0, 15000.0})
+    {
+        const double osSr = double(sr) * kOversample;
+        double amp[2] = {0, 0}, hz = 0;
+        for (int k = 0; k < 2; ++k)
+        {
+            FatFilter f; int zc = 0; double prev = 0;
+            for (int n = 0; n < int(osSr * 1.5); ++n)
+            {
+                const double y = f.process(n < 100 ? 0.1 : 0.0, fc, k ? 1.0 : 0.9, osSr, false);
+                if (n > int(osSr)) { amp[k] = std::max(amp[k], std::fabs(y)); if (prev < 0 && y >= 0) ++zc; prev = y; }
+            }
+            if (k) hz = zc * 2.0;
+        }
+        const bool ok = amp[0] < 0.001 && amp[1] > 0.03 && std::fabs(hz / fc - 1.0) < 0.03;
+        if (!ok) ++failures;
+        printf("moog_selfosc_%-17.0f res 90 %.4f / res 100 %.3f at %.0f Hz  %s\n", fc, amp[0], amp[1], hz, ok ? "ok" : "FAIL");
+    }
     printf(failures ? "FAILURES: %d\n" : "all ok\n", failures);
     return failures;
 }

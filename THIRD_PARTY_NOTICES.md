@@ -47,24 +47,11 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## Moog filter (was "Fat"): Moog ladder "Improved" model
-From https://github.com/ddiakopoulos/MoogLadders, `src/ImprovedModel.h`, used in `plugins/MONO/MonoDSP.hpp` (`FatFilter`).
-
-```
-Copyright 2012 Stefano D'Angelo <zanga.mail@gmail.com>
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THIS SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-```
+## Moog filter (was "Fat"): zero-delay non-linear transistor ladder
+`FatFilter` in `plugins/MONO/MonoDSP.hpp` follows the "cheap non-linear zero-delay filter" ladder that
+Teemu Voipio ("mystran") posted as example code on the KVR Audio DSP forum in 2012 ("Cheap non-linear
+zero-delay filters"). It replaced the D'Angelo & Välimäki "Improved" model (ddiakopoulos/MoogLadders,
+ISC) used in earlier versions; no code from that model remains.
 
 ## TB-303 filter (was "Acid"): Open303 TeeBeeFilter (TB_303 mode)
 From https://github.com/RobinSchmidt/Open303, `Source/DSPCode/rosic_TeeBeeFilter.h/.cpp`, used in `plugins/MONO/MonoDSP.hpp` (`AcidFilter`).

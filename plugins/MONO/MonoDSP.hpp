@@ -243,34 +243,42 @@ struct JunoFilter {
     }
 };
 
-// Fat: Moog-style transistor ladder. Adapted from the "Improved" model in
-// github.com/ddiakopoulos/MoogLadders (src/ImprovedModel.h), which implements
-// S. D'Angelo and V. Valimaki, "An Improved Virtual Analog Model of the Moog Ladder Filter" (ICASSP 2013).
-//   Copyright 2012 Stefano D'Angelo <zanga.mail@gmail.com>
-//   Permission to use, copy, modify, and/or distribute this software for any purpose with or without
-//   fee is hereby granted, provided that the above copyright notice and this permission notice appear
-//   in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
-// Changes: double precision state, per-sample cutoff, 12 dB output tap at stage 2 (feedback from stage 4).
+// Fat: Moog-style transistor ladder, solved zero-delay (implicit) so it stays in tune and keeps its
+// self-oscillation threshold right up to the top of the cutoff range. Each stage and the input keep
+// their tanh; the non-linear terms are linearised around the current state every sample, after
+// Teemu Voipio ("mystran"), "Cheap non-linear zero-delay filters", KVR Audio DSP forum, 2012.
+// (MONO 0.x used the explicit "Improved" model of D'Angelo & Valimaki here. Its integrator lags at
+// high cutoff, which detuned the resonance down to ~9 kHz and let it whistle even at half resonance.)
 struct FatFilter {
-    static constexpr double kVT = 0.312;                  // thermal voltage scaling of the model
-    double V[4] = {0, 0, 0, 0}, dV[4] = {0, 0, 0, 0}, tV[4] = {0, 0, 0, 0};
-    void reset() { for (int i = 0; i < 4; ++i) V[i] = dV[i] = tV[i] = 0; }
+    static constexpr double kVT2 = 0.624;                 // 2 x thermal voltage: where the stages start to saturate
+    double s[4] = {0, 0, 0, 0}, zi = 0;
+    void reset() { for (double& v : s) v = 0; zi = 0; }
+    static double tanhXdX(double x)                       // tanh(x) / x, Pade approximation (exact enough for audio)
+    {
+        const double a = x * x;
+        return ((a + 105.0) * a + 945.0) / ((15.0 * a + 420.0) * a + 945.0);
+    }
     double process(double in, double fc, double res, double sr, bool twelve)
     {
-        fc = std::min(fc, sr * 0.3);
-        const double xx = kPi * fc / sr;
-        const double g = 4.0 * kPi * kVT * fc * (1.0 - xx) / (1.0 + xx);
-        const double r = 4.25 * res;                      // a little past 4 so it sings at the top
-        const double h = 1.0 / (2.0 * sr);
-        double d;
-        d = -g * (std::tanh((in + r * V[3]) / (2.0 * kVT)) + tV[0]);
-        V[0] += (d + dV[0]) * h; dV[0] = d; tV[0] = std::tanh(V[0] / (2.0 * kVT));
-        for (int i = 1; i < 4; ++i)
-        {
-            d = g * (tV[i - 1] - tV[i]);
-            V[i] += (d + dV[i]) * h; dV[i] = d; tV[i] = std::tanh(V[i] / (2.0 * kVT));
-        }
-        return -(twelve ? V[1] : V[3]);                   // the ladder inverts: flip back
+        fc = std::min(fc, sr * 0.45);
+        const double f = std::tan(kPi * fc / sr);
+        const double r = 4.25 * res;                      // 4 is the edge of self-oscillation; a little past it so it sings
+        const double x = in / kVT2;
+        const double ih = 0.5 * (x + zi); zi = x;
+        const double t0 = tanhXdX(ih - r * s[3]);
+        const double t1 = tanhXdX(s[0]), t2 = tanhXdX(s[1]), t3 = tanhXdX(s[2]), t4 = tanhXdX(s[3]);
+        const double g0 = 1.0 / (1.0 + f * t1), g1 = 1.0 / (1.0 + f * t2), g2 = 1.0 / (1.0 + f * t3), g3 = 1.0 / (1.0 + f * t4);
+        const double f3 = f * t3 * g3, f2 = f * t2 * g2 * f3, f1 = f * t1 * g1 * f2, f0 = f * t0 * g0 * f1;
+        const double y3 = (g3 * s[3] + f3 * g2 * s[2] + f2 * g1 * s[1] + f1 * g0 * s[0] + f0 * x) / (1.0 + r * f0);
+        const double xx = t0 * (x - r * y3);
+        const double y0 = t1 * g0 * (s[0] + f * xx);
+        const double y1 = t2 * g1 * (s[1] + f * y0);
+        const double y2 = t3 * g2 * (s[2] + f * y1);
+        s[0] += 2.0 * f * (xx - y0);
+        s[1] += 2.0 * f * (y0 - y1);
+        s[2] += 2.0 * f * (y1 - y2);
+        s[3] += 2.0 * f * (y2 - t4 * y3);
+        return kVT2 * (twelve ? y1 : y3);
     }
 };
 
