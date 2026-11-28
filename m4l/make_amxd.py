@@ -93,10 +93,10 @@ MIDIIN = newobj("midiin", 950, 760, 60, ins=1, outs=1, outtype=["int"])
 MPARSE = newobj("midiparse", 950, 790, 90, ins=1, outs=8,
                 outtype=["", "", "", "int", "int", "", "int", ""])
 MEVT = newobj("prepend midievent 144", 950, 830, 150)
-# notes wait NOTE_DELAY ms (the "Note Delay" box) before reaching the plugin, so automation that Live sends
+# notes wait NOTE_DELAY ms before reaching the plugin, so automation that Live sends
 # at the same moment as a note (e.g. the Osc Phase for that note) is always applied first. Even at 0 ms the
 # pipe moves the note to the next scheduler tick, after any parameter change of the same tick.
-NOTE_DELAY = 1
+NOTE_DELAY = 3                     # ms; 0 failed in bounces and larger audio buffers needed more than 1
 NPIPE = newobj("pipe 0 0 %d" % NOTE_DELAY, 1110, 790, 80, ins=3, outs=2, outtype=["int", "int"])
 NPACK = newobj("pack 0 0", 1110, 815, 60, ins=2, outs=1)
 NUNP = newobj("unpack 0 0", 950, 812, 70, ins=1, outs=2, outtype=["int", "int"])
@@ -512,28 +512,16 @@ def cycle_box(vst_name, short, items, shown, init, rect, px_, py_):
         connect(sel, i, mm, 0); connect(mm, 0, lab, 0)
     return m
 
-# note delay (device only, not a plugin parameter): how long notes wait so same-time automation lands first
+# fixed note delay (NOTE_DELAY ms, no control): reported to Live as the device's latency (in samples) so
+# Delay Compensation lines MONO up with the other tracks: sample rate -> "latency N" -> thispatcher (deferred,
+# as on device load the value is otherwise reset). The saved patcher attribute holds the value at 48 kHz.
 _ndx, _ndy = pslot()
-_nd = add({"maxclass": "live.numbox", "varname": "Note Delay",
-           "patching_rect": [_ndx, _ndy, 44, 15], "presentation": 1, "presentation_rect": [O2, KEY_Y, 39, 12],
-           "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
-           "fontname": FONT, "fontsize": 8.0, "textjustification": 1,
-           "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
-           "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
-           "saved_attribute_attributes": saved("Note Delay", "NoteDly", 0, 0, 20, NOTE_DELAY, 9, "DLY %.0f")})
-connect(_nd, 0, NPIPE, 2)
-connect(TRIG, 0, _nd, 0)                     # re-send the saved delay on load
-# report the delay to Live as the device's latency (in samples) so Delay Compensation lines MONO up with the
-# other tracks: Note Delay ms x sample rate -> "latency N" -> thispatcher (deferred, as on device load the
-# value is otherwise reset). The saved patcher attribute holds the default (1 ms at 48 kHz) until then.
-_dsp = newobj("dspstate~", _ndx, _ndy + 30, 70, ins=1, outs=4, outtype=["int", "float", "int", "int"])
-_lpk = newobj("pak %d. 48000." % NOTE_DELAY, _ndx, _ndy + 55, 90, ins=2, outs=1)
-_lex = newobj("expr int($f1 * $f2 / 1000. + 0.5)", _ndx, _ndy + 80, 190, ins=2, outs=1)
-_lms = newobj("prepend latency", _ndx, _ndy + 105, 100)
-_ldf = newobj("deferlow", _ndx, _ndy + 130, 60)
-_ltp = newobj("thispatcher", _ndx, _ndy + 155, 80, ins=1, outs=2, outtype=["", ""])
-connect(_nd, 0, _lpk, 0); connect(_dsp, 1, _lpk, 1)
-connect(_lpk, 0, _lex, 0); connect(_lex, 0, _lms, 0); connect(_lms, 0, _ldf, 0); connect(_ldf, 0, _ltp, 0)
+_dsp = newobj("dspstate~", _ndx, _ndy, 70, ins=1, outs=4, outtype=["int", "float", "int", "int"])
+_lex = newobj("expr int(%d. * $f1 / 1000. + 0.5)" % NOTE_DELAY, _ndx, _ndy + 25, 190, ins=1, outs=1)
+_lms = newobj("prepend latency", _ndx, _ndy + 50, 100)
+_ldf = newobj("deferlow", _ndx, _ndy + 75, 60)
+_ltp = newobj("thispatcher", _ndx, _ndy + 100, 80, ins=1, outs=2, outtype=["", ""])
+connect(_dsp, 1, _lex, 0); connect(_lex, 0, _lms, 0); connect(_lms, 0, _ldf, 0); connect(_ldf, 0, _ltp, 0)
 connect(THIS, 0, _dsp, 0)                    # ask for the sample rate once the device is loaded
 # sub wave, one octave down: SQR / SINE
 cycle_box("Sub Wave", "SubWave", ["Square", "Sine"], ["SQR", "SINE"], 1, [O0, KEY_Y, 39, 12], 3400, 700)
