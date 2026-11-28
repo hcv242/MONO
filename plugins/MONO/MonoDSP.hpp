@@ -20,7 +20,7 @@ static constexpr int kMaxVoices = 4;
 enum Param {   // same order as the Max for Live panel: left to right, top to bottom
     // OSC
     pWave = 0, pOscLevel, pOscPhase, pTune, pVelSens,
-    pPhaseReset, pSubLevel, pSubWave, pGlide, pPulseWidth,
+    pPhaseReset, pSubLevel, pSubWave, pGlide,
     // FILTER
     pFilterMode, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
     // DRIVE
@@ -66,7 +66,6 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
-    { "pulse_width",  "Pulse Width",       "%",  5, 50, 50,      0, false },   // square / pulse duty: 50 = square, 5 = thin pulse
     // FILTER
     { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, kFiltFat12, 0, true },
     { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
@@ -697,7 +696,7 @@ struct Oscillator {
     }
 
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
-    // duty: square / pulse width, 0.05..0.5 (the Pulse Width knob); DC from the width is removed
+    // duty: square width (always 0.5 now; kept for the helper); DC from the width is removed
     double main(OscState& o, int wave, double dt, double hz, double osSr, double duty = 0.5) const
     {
         const double p = o.phase;
@@ -1115,7 +1114,6 @@ public:
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
-        const double duty = std::clamp(double(params[pPulseWidth]) * 0.01, 0.05, 0.5);
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
         const double chokeStep = 1.0 / (0.003 * osSr);
@@ -1166,7 +1164,7 @@ public:
                                       + params[pTune] + double(pitE) * params[pPitchDepth];
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
-                    double o = fOsc.main(v.osc, wave, dt, hz, osSr, duty) * sOsc;
+                    double o = fOsc.main(v.osc, wave, dt, hz, osSr) * sOsc;
                     if (sSub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * sSub;
                     osc = float(o);
                     Oscillator::advance(v.osc, dt);

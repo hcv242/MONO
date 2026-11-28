@@ -237,14 +237,11 @@ int main(int argc, char** argv)
     }
 
     // aliasing: a held high note (MIDI 96, ~2.1 kHz) per waveform; energy that falls between harmonics
-    // (the squares again at 10 % pulse width)
-    for (int t = 0; t < kWaveCount + 4; ++t)
+    for (int w = 0; w < kWaveCount; ++w)
     {
-        const int w = t < kWaveCount ? t : 2 * (t - kWaveCount) + 1;   // square waves are the odd ones
-        const float pw = t < kWaveCount ? 50.f : 10.f;
         Engine e;
         e.setSampleRate(sr);
-        e.params[pWave] = float(w); e.params[pPulseWidth] = pw; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
+        e.params[pWave] = float(w); e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
         e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pOscLevel] = -6;
         std::vector<float> x(8192);
         e.noteOn(96, 127);
@@ -269,7 +266,7 @@ int main(int argc, char** argv)
         }
         const double db = 10.0 * std::log10(other / harm + 1e-30);
         if (db > -60) ++failures;
-        printf("alias_%-24s non-harmonic energy %6.1f dB  %s\n", (std::string(kWaveNames[w]) + (pw < 50 ? " PW10" : "")).c_str(), db, db > -60 ? "FAIL" : "ok");
+        printf("alias_%-24s non-harmonic energy %6.1f dB  %s\n", kWaveNames[w], db, db > -60 ? "FAIL" : "ok");
     }
     // Moog ladder: self-oscillation in tune with the cutoff and no ringing below the threshold,
     // all the way up the range (the old explicit model whistled at ~9 kHz even at 90 % resonance)

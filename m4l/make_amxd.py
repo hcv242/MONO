@@ -504,9 +504,6 @@ def cycle_box(vst_name, short, items, shown, init, rect, px_, py_):
 
 # sub wave, one octave down: SQR / SINE
 cycle_box("Sub Wave", "SubWave", ["Square", "Sine"], ["SQR", "SINE"], 1, [O0, KEY_Y, 39, 12], 3400, 700)
-# pulse width of the square waves (50 % = square), in the third bottom slot
-pwn, _, _ = numbox("Pulse Width", "PW", 5, 50, 50, [O2, KEY_Y, 39, 12], "PW %.0f")
-_restyle(pwn, fontsize=8.0, bgcolor=SLATE, activebgcolor=SLATE, textcolor=INK, activetextcolor=INK, tricolor=INK)
 toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 
 # 2 ── FILTER: type+slope in one menu
