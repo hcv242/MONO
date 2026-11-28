@@ -549,7 +549,7 @@ stepper(dt, 10, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 knob_at(x + (w - K) / 2.0, ROW1_Y, "Drive", "Drive", 0, 36, 0, 0, "DRIVE", 4)
 knob_at(x + (w - K) / 2.0, ROW2_Y, "Drive Tone", "Tone", -100, 100, 0, 0, "TONE", 5)   # darker .. flat (centre) .. brighter
 # drive position: click-to-cycle box (parameter = hidden live.menu)
-dm_ = menu("Drive Position", "DrvPos", ["Pre Flt", "Post Flt"], 0, [0, 0, 60, 16], fontsize=9.0)
+dm_ = menu("Drive Position", "DrvPos", ["Pre Flt", "Post Flt"], 1, [0, 0, 60, 16], fontsize=9.0)
 for bx_ in boxes:
     if bx_["box"]["id"] == dm_:
         bx_["box"]["presentation"] = 0

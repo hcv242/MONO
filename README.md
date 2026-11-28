@@ -71,7 +71,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (522 Hz no TB-303 JC) |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
-| | Drive Position | Pre Filter / Post Filter | por defeito Pre Filter |
+| | Drive Position | Pre Filter / Post Filter | por defeito Post Filter |
 | | Filter Key Track | 0 … 100 % | 100 % = o cutoff segue a nota (referência G1) |
 | | Filter Env Amount | 0 … 96 st | quanto o envelope abre o cutoff acima do valor do knob (por defeito 48 st = 4 oitavas); com o cutoff no máximo não há nada para abrir |
 | Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |

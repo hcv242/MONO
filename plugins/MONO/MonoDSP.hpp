@@ -78,7 +78,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "drive_type",   "Drive Type",        "",   0, 9, 0,        0, true  },
     { "drive",        "Drive",             "dB", 0, 36, 0,       0, false },
     { "drive_tone",   "Drive Tone",        "%",  -100, 100, 0,   0, false },   // darker .. flat (0) .. brighter
-    { "drive_route",  "Drive Pos",    "",   0, 1, 0,        0, true  },
+    { "drive_route",  "Drive Pos",    "",   0, 1, 1,        0, true  },   // default Post Filter
     // OUT
     { "out_phase",    "Output Phase",      "",   0, 1, 0,        0, true  },
     { "output",       "Output",            "dB", -24, 12, 0,     0, false },
