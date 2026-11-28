@@ -120,8 +120,14 @@ for i, t in enumerate(["plug %s" % PLUGIN, "params", "open"]):
     m = message(t, 950 + i * 110, 900, 100)
     connect(m, 0, VST, 0)
 
+# The plugin's own parameter names (what vst~ is addressed by) are kept to 12 characters or less:
+# vst~ silently ignored "Filter Env Amount" (17), so names longer than 12 are mapped here from the
+# Live dial names. tools/check_param_names.py checks every name sent to vst~ exists in the plugin.
+VST_NAMES = {'Velocity Sens': 'Vel Sens', 'Filter Env Amount': 'Filter Env', 'Filter Velocity': 'Filter Vel', 'Filter Key Track': 'Filter Key', 'Drive Position': 'Drive Pos', 'Amp Attack Curve': 'Amp A Curve', 'Amp Decay Curve': 'Amp D Curve', 'Filter Attack': 'Flt Attack', 'Filter Decay': 'Flt Decay', 'Filter Attack Curve': 'Flt A Curve', 'Filter Decay Curve': 'Flt D Curve', 'Pitch Attack Curve': 'Pit A Curve', 'Pitch Decay Curve': 'Pit D Curve', 'Pitch Env Depth': 'Pitch Depth', 'Pitch Attack': 'Pit Attack', 'Pitch Decay': 'Pit Decay'}
+
 def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
     """ui value (plain) -> normalized -> 'Name value' -> vst~"""
+    vst_name = VST_NAMES.get(vst_name, vst_name)
     rng = mx - mn
     if taper == "gain":                       # plugin uses the amplitude taper: normalized = linear gain
         g0 = 10 ** (mn / 20.0); g1 = 10 ** (mx / 20.0)

@@ -60,7 +60,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
     { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
-    { "vel_sens",     "Velocity Sens",     "%",  0, 100, 50,     0, false },
+    { "vel_sens",     "Vel Sens",     "%",  0, 100, 50,     0, false },
     { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
     { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
@@ -70,14 +70,14 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "cutoff",       "Cutoff",            "Hz", 20, 20000, 300,   1, false },
     { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
-    { "filter_env",   "Filter Env Amount", "st", 0, 96, 48,      0, false },
-    { "filter_vel",   "Filter Velocity",   "%",  0, 100, 0,      0, false },
-    { "filter_track", "Filter Key Track",  "%",  0, 100, 0,      0, false },
+    { "filter_env",   "Filter Env", "st", 0, 96, 48,      0, false },
+    { "filter_vel",   "Filter Vel",   "%",  0, 100, 0,      0, false },
+    { "filter_track", "Filter Key",  "%",  0, 100, 0,      0, false },
     // DRIVE
     { "drive_type",   "Drive Type",        "",   0, 9, 0,        0, true  },
     { "drive",        "Drive",             "dB", 0, 36, 0,       0, false },
     { "drive_tone",   "Drive Tone",        "%",  -100, 100, 0,   0, false },   // darker .. flat (0) .. brighter
-    { "drive_route",  "Drive Position",    "",   0, 2, 0,        0, true  },
+    { "drive_route",  "Drive Pos",    "",   0, 2, 0,        0, true  },
     // OUT
     { "out_phase",    "Output Phase",      "",   0, 1, 0,        0, true  },
     { "output",       "Output",            "dB", -24, 12, 0,     0, false },
@@ -85,19 +85,19 @@ static const ParamInfo kParamInfo[kParamCount] = {
     // ENVELOPES: amp
     { "amp_attack",   "Amp Attack",        "ms", 0, 2000, 0.5f,  3, false },
     { "amp_decay",    "Amp Decay",         "ms", 1, 10000, 200,  3, false },
-    { "amp_a_curve",  "Amp Attack Curve",  "%",  -100, 100, 0,   0, false },
-    { "amp_d_curve",  "Amp Decay Curve",   "%",  -100, 100, -50, 0, false },
+    { "amp_a_curve",  "Amp A Curve",  "%",  -100, 100, 0,   0, false },
+    { "amp_d_curve",  "Amp D Curve",   "%",  -100, 100, -50, 0, false },
     // ENVELOPES: filter
-    { "fenv_attack",  "Filter Attack",     "ms", 0, 2000, 0.5f,  3, false },
-    { "fenv_decay",   "Filter Decay",      "ms", 1, 10000, 200,  3, false },
-    { "fenv_a_curve", "Filter Attack Curve","%", -100, 100, 0,   0, false },
-    { "fenv_d_curve", "Filter Decay Curve","%",  -100, 100, 50,  0, false },
+    { "fenv_attack",  "Flt Attack",     "ms", 0, 2000, 0.5f,  3, false },
+    { "fenv_decay",   "Flt Decay",      "ms", 1, 10000, 200,  3, false },
+    { "fenv_a_curve", "Flt A Curve","%", -100, 100, 0,   0, false },
+    { "fenv_d_curve", "Flt D Curve","%",  -100, 100, 50,  0, false },
     // ENVELOPES: pitch
-    { "penv_attack",  "Pitch Attack",      "ms", 0, 2000, 0,     3, false },
-    { "penv_decay",   "Pitch Decay",       "ms", 1, 5000, 60,    3, false },
-    { "penv_a_curve", "Pitch Attack Curve","%",  -100, 100, 0,   0, false },
-    { "penv_d_curve", "Pitch Decay Curve", "%",  -100, 100, 60,  0, false },
-    { "penv_depth",   "Pitch Env Depth",   "st", -48, 48, 0,     0, false },
+    { "penv_attack",  "Pit Attack",      "ms", 0, 2000, 0,     3, false },
+    { "penv_decay",   "Pit Decay",       "ms", 1, 5000, 60,    3, false },
+    { "penv_a_curve", "Pit A Curve","%",  -100, 100, 0,   0, false },
+    { "penv_d_curve", "Pit D Curve", "%",  -100, 100, 60,  0, false },
+    { "penv_depth",   "Pitch Depth",   "st", -48, 48, 0,     0, false },
     // hidden (fixed in the device)
     { "bell_freq",    "Bell Freq",         "Hz", 20, 20000, 300, 1, false },
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
