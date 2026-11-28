@@ -7,9 +7,9 @@ Formatos gerados: **VST3**, VST2, CLAP e LV2.
 ## Fluxo do sinal
 
 ```
-Osc + Sub ─(D1)─► [Amp Env] ─(D2)─► [Filtro] ─(D3)─► Velocity ─► Output
+Osc + Sub ─► [Amp Env] ─(D1)─► [Filtro] ─(D2)─► Velocity ─► Output
 
-Drive actua em D1 / D2 / D3   ("Drive Position")
+Drive actua em D1 / D2   ("Drive Position")
 ```
 
 ## Oversampling e drive
@@ -69,7 +69,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Cutoff | 20 … 20000 Hz (logarítmico) | por defeito 300 Hz |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
-| | Drive Position | Pre Amp Env / Pre Filter / Post Filter | |
+| | Drive Position | Pre Filter / Post Filter | por defeito Pre Filter |
 | | Filter Key Track | 0 … 100 % | 100 % = o cutoff segue a nota (referência G1) |
 | | Filter Env Amount | 0 … 96 st | quanto o envelope abre o cutoff acima do valor do knob (por defeito 48 st = 4 oitavas); com o cutoff no máximo não há nada para abrir |
 | Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |

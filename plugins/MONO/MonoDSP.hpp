@@ -38,7 +38,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     kParamCount
 };
 
-enum Route { kRoutePreAmp = 0, kRoutePreFilter, kRoutePostFilter };
+enum Route { kRoutePreFilter = 0, kRoutePostFilter, kRouteCount };
 
 // Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
@@ -77,7 +77,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "drive_type",   "Drive Type",        "",   0, 9, 0,        0, true  },
     { "drive",        "Drive",             "dB", 0, 36, 0,       0, false },
     { "drive_tone",   "Drive Tone",        "%",  -100, 100, 0,   0, false },   // darker .. flat (0) .. brighter
-    { "drive_route",  "Drive Pos",    "",   0, 2, 0,        0, true  },
+    { "drive_route",  "Drive Pos",    "",   0, 1, 0,        0, true  },
     // OUT
     { "out_phase",    "Output Phase",      "",   0, 1, 0,        0, true  },
     { "output",       "Output",            "dB", -24, 12, 0,     0, false },
@@ -103,7 +103,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
 };
 
-static const char* const kRouteNames[3] = { "Pre Amp Env", "Pre Filter", "Post Filter" };
+static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
     "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106", "Spicy 303"
 };
@@ -1089,8 +1089,6 @@ public:
                 }
 
                 float s = osc;
-                if (driveRoute == kRoutePreAmp) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
-
                 s *= ampE;
 
                 if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));

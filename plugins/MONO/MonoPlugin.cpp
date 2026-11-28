@@ -59,7 +59,7 @@ protected:
         {
         case pWave:        setEnum(kWaveCount, [](int i) { return String(kWaveNames[i]); }); break;
         case pSubWave:     setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); }); break;
-        case pDriveRoute:  setEnum(3, [](int i) { return String(kRouteNames[i]); }); break;
+        case pDriveRoute:  setEnum(kRouteCount, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
         case pOscPolarity:

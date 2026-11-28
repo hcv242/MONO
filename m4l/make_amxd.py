@@ -37,7 +37,7 @@ FONT = "Ableton Sans Bold"
 DX = -52           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Fat Saw", "Fat Sqr", "Acid Saw", "Acid Sqr", "Poly Saw", "Poly Sqr"]   # plugin: Fat/Acid/Poly Saw/Square
-ROUTES = ["Pre Amp", "Pre Filter", "Post Filter"]
+ROUTES = ["Pre Filter", "Post Filter"]
 
 # ------------------------------------------------------------------ patch building
 boxes, lines = [], []
@@ -508,7 +508,7 @@ stepper(dt, 10, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 knob_at(x + (w - K) / 2.0, ROW1_Y, "Drive", "Drive", 0, 36, 0, 0, "DRIVE", 4)
 knob_at(x + (w - K) / 2.0, ROW2_Y, "Drive Tone", "Tone", -100, 100, 0, 0, "TONE", 5)   # darker .. flat (centre) .. brighter
 # drive position: click-to-cycle box (parameter = hidden live.menu)
-dm_ = menu("Drive Position", "DrvPos", ["Pre Amp", "Pre Flt", "Post Flt"], 0, [0, 0, 60, 16], fontsize=9.0)
+dm_ = menu("Drive Position", "DrvPos", ["Pre Flt", "Post Flt"], 0, [0, 0, 60, 16], fontsize=9.0)
 for bx_ in boxes:
     if bx_["box"]["id"] == dm_:
         bx_["box"]["presentation"] = 0
@@ -522,15 +522,15 @@ dbar = add({"maxclass": "live.text", "mode": 1, "text": "", "texton": "",
             "bgoncolor": SLATE, "activebgoncolor": SLATE, "bordercolor": BORDER, "rounded": 0})
 dtb = newobj("t b", 2900, 770, 30, ins=1, outs=1, outtype=["bang"])
 dst = newobj("i", 2900, 800, 40, ins=2, outs=1, outtype=["int"])
-dex = newobj("expr ($i1 + 1) % 3", 2900, 830, 110)
+dex = newobj("expr ($i1 + 1) % 2", 2900, 830, 110)
 connect(dm_, 0, dst, 1)
 connect(dbar, 0, dtb, 0); connect(dtb, 0, dst, 0)
 connect(dst, 0, dex, 0); connect(dex, 0, dm_, 0)
-DPOS = ["PRE AMP", "PRE FLT", "POST FLT"]
+DPOS = ["PRE FLT", "POST FLT"]
 dlab = label(DPOS[0], [DB_X, DB_Y - 2, DB_W, 14], size=8.0)
-dsl = newobj("sel 0 1 2", 3050, 770, 70, ins=1, outs=4, outtype=["bang", "bang", "bang", ""])
+dsl = newobj("sel 0 1", 3050, 770, 70, ins=1, outs=3, outtype=["bang", "bang", ""])
 connect(dm_, 0, dsl, 0)
-for opt in range(3):
+for opt in range(2):
     mm = message("set %s" % DPOS[opt], 3050, 800 + opt * 25, 80)
     connect(dsl, opt, mm, 0); connect(mm, 0, dlab, 0)
 
