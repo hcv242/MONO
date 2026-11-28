@@ -166,7 +166,7 @@ def saved(longname, shortname, ptype, mn, mx, init, unitstyle=1, units=None, exp
 
 DISC = 29          # black knob disc drawn behind the (transparent) live.dial arc
 
-def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None):
+def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None):
     rx, ry, rw, rh = rect
     cx, cy = rx + rw / 2.0, ry + 12.5 * rw / 39.0
     dsz = DISC * rw / 39.0
@@ -185,10 +185,10 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
              "activeneedlecolor": NEEDLE, "needlecolor": NEEDLE,
              "textcolor": INK, "focusbordercolor": NOFOCUS,
              "triangle": 0,
-             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, 1 if unitstyle == 99 else unitstyle, units, exponent)})
+             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent)})
     vmn, vmx = vrange if vrange else (mn, mx)
     wire_param(d, vst_name, vmn, vmx, taper, x, y + 52)
-    value_label(d, rx, ry, rw, unitstyle, units, x + 130, y)
+    value_label(label_src(d, x + 130, y) if label_src else d, rx, ry, rw, unitstyle, units, x + 130, y)
     return d
 
 def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_):
@@ -435,8 +435,8 @@ def section(title, x, w):
     panel([x + 2, TOP + 2, w - 4, HEAD_H], HEADER)
     label(title, [x + 6, TOP + 1, w - 10, HEAD_H + 2], size=15.0, color=TITLE, just=0)
 
-def knob_at(x, y, name, short, mn, mx, init, taper, caption, unitstyle, units=None, exponent=1.0, size=K, vrange=None, capsize=8.5):
-    knob(name, short, mn, mx, init, taper, [x, y, size, size + 13], unitstyle, units, exponent, vrange=vrange)   # value text ~4 px under the disc   # taller box: value text sits below the disc
+def knob_at(x, y, name, short, mn, mx, init, taper, caption, unitstyle, units=None, exponent=1.0, size=K, vrange=None, capsize=8.5, **kw):
+    knob(name, short, mn, mx, init, taper, [x, y, size, size + 13], unitstyle, units, exponent, vrange=vrange, **kw)   # value text ~4 px under the disc   # taller box: value text sits below the disc
     label(caption, [x - 10, y + size - 5, size + 20, 13], size=capsize)   # just under the value text
 
 MS = "%.1f ms"
@@ -493,7 +493,21 @@ FTYPES = ["Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101
 ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("Spicy 303"), [x + 6, 29, w - 42, 17])
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
-knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 20, 20000, 300, 1, "CUTOFF", 3, None, 4.0)
+# cutoff: the knob is a position (0..100 %, sent linearly); the plugin turns it into Hz with the selected
+# filter's own panel range (cutoffKnobHz in MonoDSP.hpp). The value label shows those Hz, same formulas.
+CUTOFF_HZ = ("expr min(20000.\\, "
+    "($i2 <= 0 || $i2 == 3 || $i2 == 4) * 20. * pow(1000.\\, $f1 * 0.01)"            # Moog / Off
+    " + ($i2 == 1 || $i2 == 2) * 28. * exp(7.262 * $f1 * 0.01)"                       # Juno-60
+    " + ($i2 == 5 || $i2 == 8) * 314. * pow(7.624204\\, $f1 * 0.01)"                 # TB-303
+    " + ($i2 == 6) * max(7.\\, min(11550.\\, 268.4 * pow(2.\\, 12.464 * $f1 * 0.01 - 6.232)))"   # SH-101
+    " + ($i2 == 7) * pow(2.\\, ((((-20.02725 * $f1 * 0.01 + 37.656787) * $f1 * 0.01 - 24.540399) * $f1 * 0.01"
+    " + 6.543372) * $f1 * 0.01 + 13.452711) * $f1 * 0.01 + 2.534583))")              # Juno-106
+def cutoff_hz_src(dial, px_, py_):
+    pk = newobj("pak 0. 0", px_ + 260, py_, 70, ins=2, outs=1)
+    ex = newobj(CUTOFF_HZ, px_ + 260, py_ + 26, 400, ins=2, outs=1)
+    connect(dial, 0, pk, 0); connect(ft, 0, pk, 1); connect(pk, 0, ex, 0)
+    return ex
+knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 0, 100, 25, 0, "CUTOFF", 3, label_src=cutoff_hz_src, saved_style=1)
 knob_at(C1, ROW1_Y, "Resonance",         "Res", 0, 100, 50, 0,         "RES", 5)
 knob_at(C0, ROW2_Y, "Filter Env Amount", "Env", 0, 96, 48, 0,          "ENV", 7)
 knob_at(C2, ROW1_Y, "Filter Drive",      "FDrive", 0, 24, 0, 0,        "DRIVE", 4)

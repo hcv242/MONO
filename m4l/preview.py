@@ -35,6 +35,8 @@ for b in bx:
         dr.line([cx, cy, cx + math.sin(ang) * r * 0.85, cy - math.cos(ang) * r * 0.85], fill=col(b['needlecolor']), width=2 * S)
         cy = y + 25.5 * w / 39.0 - r - S if b['activedialcolor'][3] == 0 else cy
         val = v['parameter_initial'][0]; us = v.get('parameter_unitstyle', 1)
+        if v.get('parameter_longname') == 'Cutoff':   # knob position -> Hz of the default filter (Spicy 303: TB-303 law)
+            val = 314.0 * (2394.0 / 314.0) ** (val / 100.0); us = 3
         txt = (v['parameter_units'] % val) if us == 9 else {3: ('%.1f kHz' % (val / 1000) if val >= 1000 else '%.0f Hz' % val), 4: ('-inf dB' if val <= -60 else '%.1f dB' % val), 7: '%+d st' % val}.get(us, '%g' % val)
         ptext(txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30))
     elif mc == 'live.numbox':

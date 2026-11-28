@@ -7,6 +7,14 @@
 #include <utility>
 using namespace mono;
 
+// the Cutoff knob position (0..100 %) that gives hz on this filter (clamped to the knob's range)
+static float knobFor(int mode, double hz)
+{
+    double lo = 0.0, hi = 1.0;
+    for (int i = 0; i < 60; ++i) { const double m = 0.5 * (lo + hi); (cutoffKnobHz(mode, m) < hz ? lo : hi) = m; }
+    return float(100.0 * 0.5 * (lo + hi));
+}
+
 static void writeWav(const std::string& path, const std::vector<float>& x, int sr)
 {
     FILE* f = fopen(path.c_str(), "wb");
@@ -58,6 +66,8 @@ int main(int argc, char** argv)
         Engine e;
         e.setSampleRate(sr);
         for (auto& kv : t.p) e.params[kv.first] = kv.second;
+        // cutoffs in the list are in Hz: turn them into the knob position of that filter
+        for (auto& kv : t.p) if (kv.first == pCutoff) e.params[pCutoff] = knobFor(int(e.params[pFilterMode]), kv.second);
         std::vector<int> notes = t.notes;
         if (notes.empty()) notes.assign(t.cycleWaves ? kWaveCount : 4, kRootNote);
         const int hitStep = (t.name == "15_fast_retrigger") ? sr / 16 : step;
@@ -123,7 +133,7 @@ int main(int argc, char** argv)
             {
                 Engine e;
                 e.setSampleRate(sr);
-                e.params[pFilterMode] = float(mode); e.params[pCutoff] = 200; e.params[pResonance] = 50;
+                e.params[pFilterMode] = float(mode); e.params[pCutoff] = knobFor(mode, 200); e.params[pResonance] = 50;
                 e.params[pFilterEnvAmt] = k ? 84.f : 0.f; e.params[pAmpDecay] = 2000;
                 std::vector<float> x(size_t(sr / 10));
                 e.noteOn(31, 110);
@@ -133,7 +143,7 @@ int main(int argc, char** argv)
             // and at Env 0 there is no sweep: the attack is no brighter than 100 ms later
             Engine e0;
             e0.setSampleRate(sr);
-            e0.params[pFilterMode] = float(mode); e0.params[pCutoff] = 200; e0.params[pResonance] = 50;
+            e0.params[pFilterMode] = float(mode); e0.params[pCutoff] = knobFor(mode, 200); e0.params[pResonance] = 50;
             e0.params[pFilterEnvAmt] = 0; e0.params[pAmpDecay] = 2000;
             std::vector<float> x0(size_t(sr / 5));
             e0.noteOn(31, 110);
@@ -142,6 +152,21 @@ int main(int argc, char** argv)
             const bool ok = b[1] > 3.0 * b[0] && flat < 1.3;
             if (!ok) ++failures;
             printf("%-30s attack x%.1f brighter at Env 84 st; Env 0 attack/later %.2f  %s\n", (std::string("filter_env_") + fn[mode]).c_str(), b[1] / b[0], flat, ok ? "ok" : "FAIL");
+        }
+    }
+
+    // cutoff knob: each filter's centre and ends land where the original's panel knob does
+    {
+        struct L { int mode; double lo, mid, hi; } laws[] = {
+            { kFiltFat24, 20, 632, 20000 }, { kFiltJuno24, 28, 1057, 20000 }, { kFiltJuno106, 5.7, 756, 20000 },
+            { kFiltAcid, 314, 867, 2394 }, { kFiltSpicy, 314, 867, 2394 }, { kFiltSH101, 7, 268.4, 11550 } };
+        for (auto& l : laws)
+        {
+            const double a = cutoffKnobHz(l.mode, 0), b = cutoffKnobHz(l.mode, 0.5), c = cutoffKnobHz(l.mode, 1);
+            auto near = [](double x, double y) { return std::fabs(std::log2(x / y)) < 0.05; };   // within ~0.6 semitone
+            const bool ok = near(a, l.lo) && near(b, l.mid) && near(c, l.hi);
+            if (!ok) ++failures;
+            printf("%-30s %.1f / %.0f / %.0f Hz at 0 / 50 / 100 %%  %s\n", (std::string("cutoff_knob_") + kFilterModeNames[l.mode]).c_str(), a, b, c, ok ? "ok" : "FAIL");
         }
     }
 

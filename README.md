@@ -66,7 +66,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Amp Decay | 1 … 10000 **ms** | |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
 | Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Fat 12, Fat 24, Acid, SH-101, Juno-106, Spicy 303 | ver "Filtros"; por defeito Spicy 303 |
-| | Cutoff | 20 … 20000 Hz (logarítmico) | por defeito 300 Hz |
+| | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (522 Hz no Spicy 303) |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
 | | Drive Position | Pre Filter / Post Filter | por defeito Pre Filter |
@@ -135,6 +135,19 @@ No macOS, um plugin descarregado assim pode precisar de `xattr -dr com.apple.qua
 * `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros usado nos filtros.
 
 O VST3 passou os 47 testes do validador oficial da Steinberg (Linux).
+
+## Knob do cutoff
+Cada filtro usa a gama e a curva exponencial do knob/slider do original, por isso o centro do knob cai onde cai no hardware:
+
+| Filtro | 0 % | 50 % (centro) | 100 % | Fonte |
+|---|---|---|---|---|
+| Fat 12 / 24 (Moog) | 20 Hz | 632 Hz | 20 kHz | sem dados medidos do Minimoog: varrimento exponencial clássico 20 Hz–20 kHz |
+| Juno-60 12 / 24 | 28 Hz | 1,06 kHz | 20 kHz | ajuste do slider do Juno-60 do Ultramaster KR-106 |
+| Juno-106 | 5,8 Hz | 753 Hz | 20 kHz | tabela medida do slider do Juno-106 do KR-106 (curva ajustada, erro < 0,3 semitom) |
+| Acid / Spicy 303 | 314 Hz | 867 Hz | 2,39 kHz | knob do TB-303 do Open303 / JC303 |
+| SH-101 | 7 Hz | 268 Hz | 11,5 kHz | slider FREQ do SH-101 do sh101-vcf (1,2464 oitavas por divisão) |
+
+O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (até 20 kHz).
 
 ## Licença
 O MONO é distribuído sob a **AGPL-3.0** (ver `LICENSE`), porque o filtro Spicy 303 vem de código AGPL-3.0. Os ficheiros com código GPL-3.0 (filtros SH-101 e Juno-106, em `MonoDSP.hpp`) mantêm a GPL-3.0-only (texto em `LICENSE-GPL-3.0`) e são combinados com o código AGPL ao abrigo da secção 13 da GPL-3.0. Na prática: quem distribuir o MONO, ou o oferecer a utilizadores através de uma rede, tem de disponibilizar o código fonte.

@@ -67,7 +67,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
     { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, kFiltSpicy, 0, true },
-    { "cutoff",       "Cutoff",            "Hz", 20, 20000, 300,   1, false },
+    { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
     { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
     { "filter_env",   "Filter Env", "st", 0, 96, 48,      0, false },
@@ -102,6 +102,31 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "bell_freq",    "Bell Freq",         "Hz", 20, 20000, 300, 1, false },
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
 };
+
+// Cutoff knob: each filter sweeps the range of the original's panel knob, exponential like the hardware.
+// p = knob position 0..1. Capped at 20 kHz. The device's value label uses the same formulas.
+//   Juno-60:  28 Hz * e^(7.262 p), centre 1.06 kHz (Ultramaster KR-106's fit of the Juno-60 slider, GPL-3.0)
+//   Juno-106: the KR-106's table of the Juno-106 slider (firmware DAC -> Hz, measured), as a 5th-order fit
+//             of log2(Hz) within 0.3 semitone; 5.7 Hz .. 20 kHz, centre 756 Hz
+//   TB-303 (Acid, Spicy 303): 314 .. 2394 Hz, centre 867 Hz (Open303 / JC303 cutoff knob)
+//   SH-101:   268.4 Hz at the centre, 1.2464 octaves per slider unit (0..10), 7 Hz .. 11.55 kHz (bk40 sh101-vcf)
+//   Moog (Fat, and Off): 20 Hz .. 20 kHz, centre 632 Hz
+static inline double cutoffKnobHz(int mode, double p)
+{
+    p = std::clamp(p, 0.0, 1.0);
+    double hz;
+    switch (mode)
+    {
+    case kFiltJuno12: case kFiltJuno24: hz = 28.0 * std::exp(7.262 * p); break;
+    case kFiltJuno106:
+        hz = std::exp2(((((-20.02725 * p + 37.656787) * p - 24.540399) * p + 6.543372) * p + 13.452711) * p + 2.534583);
+        break;
+    case kFiltAcid: case kFiltSpicy: hz = 314.0 * std::pow(2394.0 / 314.0, p); break;
+    case kFiltSH101: hz = std::clamp(268.4 * std::exp2(1.2464 * (10.0 * p - 5.0)), 7.0, 11550.0); break;
+    default: hz = 20.0 * std::pow(1000.0, p); break;
+    }
+    return std::min(hz, 20000.0);
+}
 
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
@@ -1014,7 +1039,7 @@ public:
         const float tOsc = dbToGain(params[pOscLevel]);
         const float tSub = dbToGain(params[pSubLevel]);
         const float tOut = dbToGain(params[pOutput]);
-        const float tCut = std::log2(params[pCutoff]);
+        const float tCut = float(std::log2(cutoffKnobHz(int(params[pFilterMode] + 0.5f), params[pCutoff] * 0.01)));
         const float tRes = params[pResonance] * 0.01f;
         const float tDrive = params[pDrive];
         const float tFDrive = params[pFilterDrive];
