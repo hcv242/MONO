@@ -41,7 +41,7 @@ for b in bx:
         ptext(txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30))
     elif mc == 'live.numbox':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
-        ptext('%g %%' % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
+        ptext((v['parameter_units'] % v['parameter_initial'][0]) if v.get('parameter_unitstyle') == 9 else '%g %%' % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
     elif mc == 'lcd':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
     elif mc == 'live.menu':

@@ -20,7 +20,7 @@ static constexpr int kMaxVoices = 4;
 enum Param {   // same order as the Max for Live panel: left to right, top to bottom
     // OSC
     pWave = 0, pOscPolarity, pOscLevel, pOscPhase, pTune, pVelSens,
-    pPhaseReset, pSubLevel, pSubWave, pGlide,
+    pPhaseReset, pSubLevel, pSubWave, pGlide, pPulseWidth,
     // FILTER
     pFilterMode, pCutoff, pResonance, pFilterDrive, pFilterEnvAmt, pFilterVel, pFilterKeyTrack,
     // DRIVE
@@ -63,8 +63,9 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "vel_sens",     "Vel Sens",     "%",  0, 100, 50,     0, false },
     { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
     { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
-    { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
+    { "sub_wave",     "Sub Wave",          "",   0, 3, 1,        0, true  },   // -1 oct square / sine, -2 oct square / 25 % pulse
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
+    { "pulse_width",  "Pulse Width",       "%",  5, 50, 50,      0, false },   // square / pulse duty: 50 = square, 5 = thin pulse
     // FILTER
     { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, kFiltSpicy, 0, true },
     { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
@@ -140,8 +141,10 @@ static_assert(kWaveCount == 8, "update the osc_wave range in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
     "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square"
 };
-enum SubWave { kSubSquare = 0, kSubSine, kSubWaveCount };
-static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };
+// SH-101 style sub: -1 oct square, -2 oct square and -2 oct 25 % pulse (flip-flops counting the main
+// oscillator's cycles), plus a -1 oct sine
+enum SubWave { kSubSquare = 0, kSubSine, kSubSquare2, kSubPulse2, kSubWaveCount };
+static const char* const kSubWaveNames[kSubWaveCount] = { "Square -1", "Sine -1", "Square -2", "Pulse -2" };
 
 enum DriveType {
     kDrvTanh = 0, kDrvDiode, kDrvTube, kDrvTape, kDrvFuzz,
@@ -616,9 +619,14 @@ static inline double blepSquare(double p, double dt, double duty)
     y -= polyBlep(wrap1(p - duty), dt);
     return y;
 }
+// pulse of width duty with its DC removed (AC coupled, as a VCO output): average 0 at any width
+static inline double pulse(double p, double dt, double duty)
+{
+    return blepSquare(p, dt, duty) - (2.0 * duty - 1.0);
+}
 
 struct OscState {
-    double phase = 0, subPhase = 0;   // in cycles, 0..1
+    double phase = 0, subPhase = 0, subPhase2 = 0;   // in cycles, 0..1 (sub: -1 oct, sub2: -2 oct)
     double lp = 0, lp2 = 0, hp = 0;   // per-model shaping filters
     void resetFilters() { lp = lp2 = hp = 0; }
 };
@@ -658,7 +666,8 @@ struct Oscillator {
     }
 
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
-    double main(OscState& o, int wave, double dt, double hz, double osSr) const
+    // duty: square / pulse width, 0.05..0.5 (the Pulse Width knob); DC from the width is removed
+    double main(OscState& o, int wave, double dt, double hz, double osSr, double duty = 0.5) const
     {
         const double p = o.phase;
         switch (wave)
@@ -671,7 +680,7 @@ struct Oscillator {
         }
         case kWaveFatSquare:      // soft edges, gently clipped tops
         {
-            const double y = onePoleTPT(o.lp, blepSquare(p, dt, 0.5), gFatSq);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gFatSq);
             return std::tanh(1.3 * y) / std::tanh(1.3);
         }
         case kWaveAcidSaw:        // curved (capacitor charge) ramp with a sharp reset
@@ -682,14 +691,14 @@ struct Oscillator {
         }
         case kWaveAcidSquare:     // square made from the saw: rounded edges and tops that sag between edges
         {
-            const double sq = onePoleTPT(o.lp, blepSquare(p, dt, 0.5), gAcidRound);
+            const double sq = onePoleTPT(o.lp, pulse(p, dt, duty), gAcidRound);
             const double low = onePoleTPT(o.hp, sq, coefG(std::max(1.0, 0.15 * hz), osSr));
             return (sq - low) * 0.8;
         }
         case kWavePolySaw:        // clean, exact digital-controlled ramp
             return blepSaw(p, dt);
         case kWavePolySquare:
-            return blepSquare(p, dt, 0.5);
+            return pulse(p, dt, duty);
         // SH-101 VCO, after the structure of palmereta's at101v Vco101 (AGPL-3.0): one rising ramp core;
         // the pulse is a comparator on that same ramp, and both leave through the VCO's AC coupling.
         // Added here: the integrator's reset is not instant (a ~0.6 us discharge, a one-pole at 14 kHz on
@@ -701,7 +710,7 @@ struct Oscillator {
         }
         case kWaveSHSquare:
         {
-            const double y = onePoleTPT(o.lp, blepSquare(p, dt, 0.5), gSHEdge);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gSHEdge);
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         }
@@ -710,14 +719,20 @@ struct Oscillator {
     // sub oscillator: one octave down, phase locked to the main oscillator
     static double sub(const OscState& o, int subWave, double dtSub)
     {
-        if (subWave == kSubSine) return std::sin(2.0 * kPi * o.subPhase);
-        return blepSquare(o.subPhase, dtSub, 0.5);
+        switch (subWave)
+        {
+        case kSubSine:    return std::sin(2.0 * kPi * o.subPhase);
+        case kSubSquare2: return blepSquare(o.subPhase2, 0.5 * dtSub, 0.5);
+        case kSubPulse2:  return pulse(o.subPhase2, 0.5 * dtSub, 0.25);
+        default:          return blepSquare(o.subPhase, dtSub, 0.5);
+        }
     }
 
     static void advance(OscState& o, double dt)
     {
         o.phase += dt;        if (o.phase >= 1.0) o.phase -= std::floor(o.phase);
         o.subPhase += 0.5 * dt; if (o.subPhase >= 1.0) o.subPhase -= std::floor(o.subPhase);
+        o.subPhase2 += 0.25 * dt; if (o.subPhase2 >= 1.0) o.subPhase2 -= std::floor(o.subPhase2);
     }
 };
 
@@ -986,11 +1001,13 @@ public:
         {
             v.osc.phase = wrap1(double(params[pOscPhase]) / 360.0);
             v.osc.subPhase = 0.5 * v.osc.phase;
+            v.osc.subPhase2 = 0.25 * v.osc.phase;
         }
         else
         {
             v.osc.phase = fFree.phase;
             v.osc.subPhase = fFree.subPhase;
+            v.osc.subPhase2 = fFree.subPhase2;
         }
         v.osc.resetFilters();
         fFreeHz = baseHz(note);
@@ -1076,6 +1093,7 @@ public:
         const float oscSign = params[pOscPolarity] > 0.5f ? -1.0f : 1.0f;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
+        const double duty = std::clamp(double(params[pPulseWidth]) * 0.01, 0.05, 0.5);
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
         const double chokeStep = 1.0 / (0.003 * osSr);
@@ -1126,7 +1144,7 @@ public:
                                       + params[pTune] + double(pitE) * params[pPitchDepth];
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
-                    double o = fOsc.main(v.osc, wave, dt, hz, osSr) * sOsc;
+                    double o = fOsc.main(v.osc, wave, dt, hz, osSr, duty) * sOsc;
                     if (sSub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * sSub;
                     osc = float(o) * oscSign;
                     Oscillator::advance(v.osc, dt);

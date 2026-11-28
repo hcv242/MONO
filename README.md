@@ -26,7 +26,8 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | Juno-60 Saw / Juno-60 Square | Roland Juno-60 (DCO): formas limpas e exactas |
 | SH-101 Saw / SH-101 Square | Roland SH-101 (VCO): rampa ascendente com o reset do integrador ligeiramente arredondado; o quadrado sai de um comparador sobre a mesma rampa; ambos com o acoplamento AC do VCO. Estrutura do `Vco101` do [palmereta/audio_tools](https://github.com/palmereta/audio_tools) at101v (AGPL-3.0) |
 
-* **Sub**: uma oitava abaixo, quadrado ou seno (`Sub Wave`), com o seu próprio nível (`Sub Level`, desligado por defeito).
+* **Sub**: como no SH-101, quadrado uma oitava abaixo, quadrado duas oitavas abaixo ou pulso de 25 % duas oitavas abaixo, mais um seno uma oitava abaixo (`Sub Wave`, botão que alterna SQR -1 / SINE -1 / SQR -2 / PLS -2), com o seu próprio nível (`Sub Level`, desligado por defeito).
+* **Pulse Width** (caixa PW): largura das ondas quadradas, de 50 % (quadrado) a 5 % (pulso fino), como o PW do SH-101; o DC é removido, por isso o nível médio não muda.
   Está sempre em fase com o oscilador principal.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
@@ -57,10 +58,11 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Osc Level | −60 … +6 dB | |
 | | Osc Polarity | on/off | inverte a fase (Ø) |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
-| | Sub Wave | Square / Sine | uma oitava abaixo |
+| | Sub Wave | Square -1 / Sine -1 / Square -2 / Pulse -2 | oitavas abaixo do oscilador; por defeito Sine -1 |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
 | | Glide | 0 … 2000 **ms** | só nas notas legato |
+| | Pulse Width | 5 … 50 % | todas as ondas quadradas; 50 % = quadrado (por defeito) |
 | | Tune | ±24 st | |
 | | Velocity Sens | 0 … 100 % | |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |

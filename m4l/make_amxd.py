@@ -329,7 +329,7 @@ def numbox(vst_name, short, mn, mx, init, rect, units):
              "fontname": FONT, "fontsize": 9.0, "textjustification": 1,
              "bgcolor": DARKBTN, "activebgcolor": DARKBTN, "textcolor": TITLE, "activetextcolor": ORANGE,
              "tricolor": TITLE, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
-             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, 5)})
+             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, 9 if units else 5, units)})
     wire_param(n, vst_name, mn, mx, 0, x, y)
     return n, x, y
 
@@ -475,11 +475,39 @@ def _restyle(bid, **kw):
     for bx_ in boxes:
         if bx_["box"]["id"] == bid:
             bx_["box"].update(kw)
-sw = toggle("Sub Wave", "SubWave", "SQR", 1, [O0, KEY_Y, 39, 12], size=8.0, oncolor=SLATE, offcolor=SLATE)
-_restyle(sw, texton="SINE", textoffcolor=INK)
-for bx_ in boxes:
-    if bx_["box"]["id"] == sw:
-        bx_["box"]["saved_attribute_attributes"]["valueof"]["parameter_enum"] = ["Square", "Sine"]
+def cycle_box(vst_name, short, items, shown, init, rect, px_, py_):
+    """click-to-cycle box: a hidden live.menu holds the parameter, a live.text takes the clicks, a label shows it"""
+    m = menu(vst_name, short, items, init, [0, 0, 60, 16], fontsize=8.0)
+    for bx_ in boxes:
+        if bx_["box"]["id"] == m:
+            bx_["box"]["presentation"] = 0
+            del bx_["box"]["presentation_rect"]
+    n = len(items)
+    hit = add({"maxclass": "live.text", "mode": 1, "text": "", "texton": "",
+               "patching_rect": [px_, py_, 20, 60], "presentation": 1, "presentation_rect": rect,
+               "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
+               "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE,
+               "bgoncolor": SLATE, "activebgoncolor": SLATE, "bordercolor": BORDER, "rounded": 0})
+    tb = newobj("t b", px_, py_ + 70, 30, ins=1, outs=1, outtype=["bang"])
+    st = newobj("i", px_, py_ + 100, 40, ins=2, outs=1, outtype=["int"])
+    ex = newobj("expr ($i1 + 1) %% %d" % n, px_, py_ + 130, 110)
+    connect(m, 0, st, 1); connect(hit, 0, tb, 0); connect(tb, 0, st, 0)
+    connect(st, 0, ex, 0); connect(ex, 0, m, 0)
+    lab = label(shown[init], [rect[0], rect[1] - 2, rect[2], 14], size=8.0)
+    sel = newobj("sel " + " ".join(str(i) for i in range(n)), px_ + 150, py_ + 70, 90, ins=1, outs=n + 1,
+                 outtype=["bang"] * n + [""])
+    connect(m, 0, sel, 0)
+    for i in range(n):
+        mm = message("set %s" % shown[i], px_ + 150, py_ + 100 + i * 25, 80)
+        connect(sel, i, mm, 0); connect(mm, 0, lab, 0)
+    return m
+
+# sub wave (SH-101 style modes + sine), cycling: SQR -1 / SINE -1 / SQR -2 / PLS -2
+cycle_box("Sub Wave", "SubWave", ["Square -1", "Sine -1", "Square -2", "Pulse -2"],
+          ["SQR -1", "SINE -1", "SQR -2", "PLS -2"], 1, [O0, KEY_Y, 39, 12], 3400, 700)
+# pulse width of the square waves (50 % = square), in the third bottom slot
+pwn, _, _ = numbox("Pulse Width", "PW", 5, 50, 50, [O2, KEY_Y, 39, 12], "PW %.0f")
+_restyle(pwn, fontsize=8.0, bgcolor=SLATE, activebgcolor=SLATE, textcolor=INK, activetextcolor=INK, tricolor=INK)
 toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 phase_button("Osc Polarity", "OPol", x + w - 24, 9.5)
 
