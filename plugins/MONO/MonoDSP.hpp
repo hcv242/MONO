@@ -547,24 +547,32 @@ struct Juno106Filter {
 // MS-20: the Korg 35 low pass of the MS-10 and early MS-20 (a Sallen-Key with its resonance loop through a
 // high pass): two one-pole low passes and a one-pole high pass in the feedback, K up to ~2 for self-oscillation.
 // Zero-delay (TPT) solution after Will Pirkle, "Virtual Analog (VA) Korg35 Lowpass Filter", App Note AN-5
-// (2013); written for MONO from that description. The MS-20's diode clipping in the loop is a tanh on the
-// summing node, which is what gives the filter its bite when it is driven or the peak is up.
+// (2013); written for MONO from that description. The MS-20's diodes limit the resonance loop (not the input),
+// and a tanh input stage gives the bite when driven.
 struct MS20Filter {
+    static constexpr double kClip = 5.0;                  // level where the loop's diodes start to limit
     double z1 = 0, z2 = 0, z3 = 0;                        // LPF1, LPF2, feedback HPF states
-    void reset() { z1 = z2 = z3 = 0; }
+    double fbPrev = 0;                                    // last sample's loop signal (for the diode linearisation)
+    void reset() { z1 = z2 = z3 = 0; fbPrev = 0; }
+    static double T(double x) { return std::fabs(x) < 1e-6 ? 1.0 : std::tanh(x) / x; }   // tanh(x) / x
     double process(double x, double fc, double res, double sr)
     {
         const double g = std::tan(kPi * std::min(fc, sr * 0.45) / sr);
         const double G = g / (1.0 + g);
-        const double K = 2.2 * std::clamp(res, 0.0, 1.0); // 2 is the edge of self-oscillation; a little past it so it sings
-        // LPF1
+        // resonance knob -> loop gain: the Korg 35's peak only rises near K = 2, so the knob is bent so that the
+        // squelch grows steadily over its travel; 2.1 at the top self-oscillates
+        const double r = std::clamp(res, 0.0, 1.0);
+        const double K = 2.05 * (1.0 - std::pow(1.0 - r, 2));
+        // the diodes sit in the loop, not on the input: they limit the resonance, not the signal, so a driven
+        // input still squelches. Linearised around last sample's loop level so the loop is solved zero-delay.
+        const double Kt = K * T(fbPrev / kClip);
+        x = std::tanh(x);                                  // input stage overdrive
         const double v1 = (x - z1) * G, y1 = v1 + z1; z1 = y1 + v1;
-        // the loop (LPF2 -> K -> HPF back to the summing node), solved for this sample
-        const double S = z2 * (K - K * G) / (1.0 + g) - z3 / (1.0 + g);
-        double u = (y1 + S) / (1.0 - K * G + K * G * G);
-        u = std::tanh(u);                                  // diode clipping in the loop
+        const double S = z2 * (Kt - Kt * G) / (1.0 + g) - z3 / (1.0 + g);
+        const double u = (y1 + S) / (1.0 - Kt * G + Kt * G * G);
         const double v2 = (u - z2) * G, y2 = v2 + z2; z2 = y2 + v2;
-        const double fb = K * y2;
+        const double fb = Kt * y2;
+        fbPrev = K * y2;
         const double v3 = (fb - z3) * G, y3 = v3 + z3; z3 = y3 + v3;
         return y2;
     }
