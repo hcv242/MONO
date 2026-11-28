@@ -36,7 +36,7 @@ FONT = "Ableton Sans Bold"
 # ------------------------------------------------------------------ MONO parameters
 DX = -52           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
-WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
+WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "MS-20 Tri"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 ROUTES = ["Pre Filter", "Post Filter"]
 
 # ------------------------------------------------------------------ patch building
@@ -512,7 +512,7 @@ C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OS
 section("FILTER", x, w)
 
 # filter models: Juno-60 = IR3109 OTA, Fat = Moog-style ladder, Acid = 303-style diode ladder
-FTYPES = ["Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101"]   # grouped by machine; same order as the plugin
+FTYPES = ["Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101", "MS-20"]   # grouped by machine; same order as the plugin
 ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("Moog 12"), [x + 6, 29, w - 42, 17])
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
@@ -523,6 +523,7 @@ CUTOFF_HZ = ("expr min(20000.\\, "
     "($i2 == %d || $i2 == %d) * 20. * pow(1000.\\, $f1 * 0.01)" % (_FI["Moog 12"], _FI["Moog 24"]) +   # Moog
     " + ($i2 == %d || $i2 == %d) * 28. * exp(7.262 * $f1 * 0.01)" % (_FI["Juno-60 12"], _FI["Juno-60 24"]) +                 # Juno-60
     " + ($i2 == %d || $i2 == %d) * 120. * pow(19.95\\, $f1 * 0.01)" % (_FI["TB-303"], _FI["TB-303 JC"]) +                 # TB-303
+    " + ($i2 == %d) * 50. * pow(300.\\, $f1 * 0.01)" % _FI["MS-20"] +                                                      # MS-20
     " + ($i2 == %d) * max(7.\\, min(11550.\\, 268.4 * pow(2.\\, 12.464 * $f1 * 0.01 - 6.232)))" % _FI["SH-101"] +        # SH-101
     " + ($i2 == %d) * pow(2.\\, ((((-20.02725 * $f1 * 0.01 + 37.656787) * $f1 * 0.01 - 24.540399) * $f1 * 0.01" % _FI["Juno-106"] +
     " + 6.543372) * $f1 * 0.01 + 13.452711) * $f1 * 0.01 + 2.534583))")              # Juno-106

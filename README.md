@@ -25,6 +25,7 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | TB-303 Saw / TB-303 Square | Roland TB-303: rampa curva (carga de condensador); o quadrado tem arestas suaves e topos que descaem |
 | Juno-60 Saw / Juno-60 Square | Roland Juno-60 (DCO): formas limpas e exactas |
 | SH-101 Saw / SH-101 Square | Roland SH-101 (VCO): rampa ascendente com o reset do integrador ligeiramente arredondado; o quadrado sai de um comparador sobre a mesma rampa; ambos com o acoplamento AC do VCO. Estrutura do `Vco101` do [palmereta/audio_tools](https://github.com/palmereta/audio_tools) at101v (AGPL-3.0) |
+| MS-20 Saw / MS-20 Square / MS-20 Triangle | Korg MS-20 (VCO): rampa com um reset um pouco mais lento que o do SH-101; quadrado de um comparador sobre a rampa; triângulo dobrado da rampa por um rectificador (pontas ligeiramente arredondadas), como no VCO-1 do MS-20. Acoplamento AC a 25 Hz, que inclina o topo do quadrado nas notas graves. Escrito para o MONO |
 
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
@@ -53,7 +54,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 
 | Grupo | Parâmetro | Intervalo | Notas |
 |---|---|---|---|
-| Osc | Wave | Moog / TB-303 / Juno-60 / SH-101, Saw / Square | |
+| Osc | Wave | Moog / TB-303 / Juno-60 / SH-101, Saw / Square; MS-20 Saw / Square / Triangle | |
 | | Osc Level | −60 … +6 dB | |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
@@ -65,7 +66,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101 (agrupados por máquina, pela ordem dos osciladores) | ver "Filtros"; por defeito Moog 12 |
+| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20 (agrupados por máquina, pela ordem dos osciladores) | ver "Filtros"; por defeito Moog 12 |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12) |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
@@ -94,6 +95,7 @@ Todos são passa-baixo modelados de circuitos analógicos e correm a 4x:
 | **Moog 12 / 24** | Moog (transistor ladder) com tanh à entrada e em cada andar, resolvido sem atraso (zero-delay) para a ressonância ficar afinada com o cutoff e auto-oscilar só no fim do knob, em toda a gama. Mais quente, satura mais. | segue o ladder "cheap non-linear zero-delay" de Teemu Voipio (mystran), fórum KVR Audio, 2012 |
 | **TB-303** | TB-303 (diode ladder) com passa-alto de 150 Hz no feedback, como no original: a ressonância não auto-oscila e corta menos os graves. O mais "sujo". | adaptado do modo TB_303 de [RobinSchmidt/Open303](https://github.com/RobinSchmidt/Open303) `rosic_TeeBeeFilter`, © 2009 Robin Schmidt, licença MIT |
 | **SH-101** | SH-101 (IR3109 com a ressonância limitada pelos díodos D30/D31 e a compensação de nível do 101). Os níveis, o joelho dos díodos e a curva da ressonância foram ajustados por optimização a capturas medidas. Acima de ~72 % de ressonância "canta" alto. | portado de [bk40-home/sh101-vcf](https://github.com/bk40-home/sh101-vcf) `sh101_vcf.h`, © 2026 Kris Bishop, GPL-3.0-only |
+| **MS-20** | Korg MS-20 (Korg 35, o low pass do MS-10 e dos primeiros MS-20): Sallen-Key com a ressonância a voltar por um high pass, e o recorte dos díodos no laço (tanh). Resolvido sem atraso (zero-delay): afinado e a auto-oscilar a partir de ~91 % de ressonância em toda a gama. Agressivo com DRIVE. | escrito para o MONO a partir da descrição de Will Pirkle, "Virtual Analog (VA) Korg35 Lowpass Filter", App Note AN-5 |
 | **Juno-106** | Juno-106 (IR3109 + BA662), calibrado com medições de um Juno-6/Juno-106 real: curva da ressonância, compensação do cutoff, níveis de entrada e de auto-oscilação. Auto-oscila afinado a partir de ~80 % de ressonância, com o feedback ajustado para esse ponto não descer com o cutoff alto. | portado de [Ultramaster KR-106](https://github.com/kayrockscreenprinting/ultramaster_kr106) `Source/DSP/KR106VCF.h`, GPL-3.0 |
 | **TB-303 JC** | TB-303 (diode ladder) calibrado contra um modelo SPICE do VCF do 303: rede de acoplamento do feedback de Stinchcombe, lei do potenciómetro de ressonância, cada par de díodos com o seu tanh resolvido amostra a amostra, e a rede de saída do 303 a seguir. Como no original, não auto-oscila. O cutoff desce até 120 Hz (no JC303 original o mínimo era 200 Hz). O DRIVE usa a saturação do próprio modelo. | portado de [midilab/jc303](https://github.com/midilab/jc303) `src/dsp/open303/dfl_DiodeLadderFilter`, © 2026 David Lowenfels, AGPL-3.0-or-later (em `plugins/MONO/jc303/`) |
 
@@ -146,6 +148,7 @@ Cada filtro usa a gama e a curva exponencial do knob/slider do original, por iss
 | Juno-106 | 5,8 Hz | 753 Hz | 20 kHz | tabela medida do slider do Juno-106 do KR-106 (curva ajustada, erro < 0,3 semitom) |
 | TB-303 / TB-303 JC | 120 Hz | 536 Hz | 2,39 kHz | topo do knob do Open303 / JC303, mínimo 120 Hz |
 | SH-101 | 7 Hz | 268 Hz | 11,5 kHz | slider FREQ do SH-101 do sh101-vcf (1,2464 oitavas por divisão) |
+| MS-20 | 50 Hz | 866 Hz | 15 kHz | gama do LPF do MS-20 mini (50 Hz – 15 kHz, especificação da Korg), exponencial |
 
 O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (até 20 kHz).
 

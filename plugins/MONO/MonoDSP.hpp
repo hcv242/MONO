@@ -43,7 +43,7 @@ enum Route { kRoutePreFilter = 0, kRoutePostFilter, kRouteCount };
 // Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
     // grouped by machine: Moog, TB-303, Juno-60, Juno-106, SH-101
-    kFiltFat12 = 0, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101,
+    kFiltFat12 = 0, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101, kFiltMS20,
     kFiltModeCount,
     kFiltBypass = kFiltModeCount          // not a menu entry: the offline tests use it to hear the raw oscillator
 };
@@ -57,7 +57,7 @@ struct ParamInfo {
 
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
-    { "osc_wave",     "Wave",              "",   0, 7, 0,        0, true  },   // kWaveCount - 1
+    { "osc_wave",     "Wave",              "",   0, 10, 0,        0, true  },   // kWaveCount - 1
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
     { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
@@ -111,6 +111,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
 //             of log2(Hz) within 0.3 semitone; 5.7 Hz .. 20 kHz, centre 756 Hz
 //   TB-303 (TB-303, TB-303 JC): 120 .. 2394 Hz, centre 536 Hz (top of the Open303 / JC303 knob, floor 120 Hz)
 //   SH-101:   268.4 Hz at the centre, 1.2464 octaves per slider unit (0..10), 7 Hz .. 11.55 kHz (bk40 sh101-vcf)
+//   MS-20:    50 Hz .. 15 kHz, centre 866 Hz (MS-20 mini spec: LPF cutoff 50 Hz - 15 kHz), exponential
 //   Moog: 20 Hz .. 20 kHz, centre 632 Hz
 static inline double cutoffKnobHz(int mode, double p)
 {
@@ -123,6 +124,7 @@ static inline double cutoffKnobHz(int mode, double p)
         hz = std::exp2(((((-20.02725 * p + 37.656787) * p - 24.540399) * p + 6.543372) * p + 13.452711) * p + 2.534583);
         break;
     case kFiltAcid: case kFiltSpicy: hz = 120.0 * std::pow(2394.0 / 120.0, p); break;
+    case kFiltMS20: hz = 50.0 * std::pow(300.0, p); break;
     case kFiltSH101: hz = std::clamp(268.4 * std::exp2(1.2464 * (10.0 * p - 5.0)), 7.0, 11550.0); break;
     default: hz = 20.0 * std::pow(1000.0, p); break;
     }
@@ -131,15 +133,16 @@ static inline double cutoffKnobHz(int mode, double p)
 
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101"
+    "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101", "MS-20"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
-enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveCount };
-static_assert(kWaveCount == 8, "update the osc_wave range in kParamInfo");
+enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWaveMSTri, kWaveCount };
+static_assert(kWaveCount == 11, "update the osc_wave range in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
-    "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square"
+    "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
+    "MS-20 Saw", "MS-20 Square", "MS-20 Triangle"
 };
 enum SubWave { kSubSquare = 0, kSubSine, kSubWaveCount };
 static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };
@@ -541,6 +544,32 @@ struct Juno106Filter {
     }
 };
 
+// MS-20: the Korg 35 low pass of the MS-10 and early MS-20 (a Sallen-Key with its resonance loop through a
+// high pass): two one-pole low passes and a one-pole high pass in the feedback, K up to ~2 for self-oscillation.
+// Zero-delay (TPT) solution after Will Pirkle, "Virtual Analog (VA) Korg35 Lowpass Filter", App Note AN-5
+// (2013); written for MONO from that description. The MS-20's diode clipping in the loop is a tanh on the
+// summing node, which is what gives the filter its bite when it is driven or the peak is up.
+struct MS20Filter {
+    double z1 = 0, z2 = 0, z3 = 0;                        // LPF1, LPF2, feedback HPF states
+    void reset() { z1 = z2 = z3 = 0; }
+    double process(double x, double fc, double res, double sr)
+    {
+        const double g = std::tan(kPi * std::min(fc, sr * 0.45) / sr);
+        const double G = g / (1.0 + g);
+        const double K = 2.2 * std::clamp(res, 0.0, 1.0); // 2 is the edge of self-oscillation; a little past it so it sings
+        // LPF1
+        const double v1 = (x - z1) * G, y1 = v1 + z1; z1 = y1 + v1;
+        // the loop (LPF2 -> K -> HPF back to the summing node), solved for this sample
+        const double S = z2 * (K - K * G) / (1.0 + g) - z3 / (1.0 + g);
+        double u = (y1 + S) / (1.0 - K * G + K * G * G);
+        u = std::tanh(u);                                  // diode clipping in the loop
+        const double v2 = (u - z2) * G, y2 = v2 + z2; z2 = y2 + v2;
+        const double fb = K * y2;
+        const double v3 = (fb - z3) * G, y3 = v3 + z3; z3 = y3 + v3;
+        return y2;
+    }
+};
+
 // Spicy 303: David Lowenfels' TB-303 diode ladder from JC303 (AGPL-3.0-or-later, jc303/), calibrated to a
 // SPICE model of the TB-303 VCF: Stinchcombe's feedback coupling network, the resonance pot law, every diode
 // pair's tanh solved per sample (Hi-Fi), and the 303's output network after it.
@@ -578,11 +607,12 @@ struct MultiFilter {
     FatFilter fat;
     AcidFilter acid;
     SH101Filter sh101;
+    MS20Filter ms20;
     Juno106Filter j106;
     SpicyFilter spicy;
     int lastMode = -1;
 
-    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); spicy.reset(); }
+    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); spicy.reset(); ms20.reset(); }
 
     // driveDb: filter drive, 0..24 dB. Pushes the signal harder into the model's own non-linearities.
     double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
@@ -607,6 +637,10 @@ struct MultiFilter {
         case kFiltAcid:
             y = acid.process(0.7 * x * dg, fc, res, sr) / 0.7;
             comp = std::pow(dg, -0.35);
+            break;
+        case kFiltMS20:
+            y = ms20.process(0.7 * x * dg, fc, res, sr) / 0.7;
+            comp = std::pow(dg, -0.25);
             break;
         case kFiltSH101:
             y = sh101.process(x * dg, fc, res, sr);
@@ -677,6 +711,7 @@ struct Oscillator {
     double acidNorm, acidDc;
     double gFat = 0, gFatSq = 0, gAcidRound = 0;   // fixed shaping filters (set per sample rate)
     double gSHReset = 0, gSHEdge = 0, gSHCouple = 0;
+    double gMSReset = 0, gMSEdge = 0, gMSCouple = 0, gMSTri = 0;
 
     Oscillator()
     {
@@ -693,6 +728,10 @@ struct Oscillator {
         gSHReset = coefG(14000.0, osSr);
         gSHEdge = coefG(20000.0, osSr);
         gSHCouple = coefG(8.0, osSr);
+        gMSReset = coefG(11000.0, osSr);
+        gMSEdge = coefG(16000.0, osSr);
+        gMSCouple = coefG(25.0, osSr);
+        gMSTri = coefG(9000.0, osSr);
     }
 
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
@@ -742,6 +781,25 @@ struct Oscillator {
         {
             const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gSHEdge);
             return y - onePoleTPT(o.hp, y, gSHCouple);
+        }
+        // MS-20 VCO: a ramp core with a slower reset than the SH-101's, the square from a comparator on it,
+        // and the triangle folded from the ramp by a rectifier (so its tips are a little rounded). All leave
+        // through a higher AC-coupling corner (25 Hz), which makes the square's tops tilt on low notes.
+        case kWaveMSSaw:
+        {
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gMSReset);
+            return y - onePoleTPT(o.hp, y, gMSCouple);
+        }
+        case kWaveMSSquare:
+        {
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gMSEdge);
+            return y - onePoleTPT(o.hp, y, gMSCouple);
+        }
+        case kWaveMSTri:
+        {
+            const double tri = 1.0 - 4.0 * std::fabs(wrap1(p + 0.25) - 0.5);   // corners only bend the slope: no BLEP needed at 4x
+            const double y = onePoleTPT(o.lp, tri, gMSTri);
+            return y - onePoleTPT(o.hp, y, gMSCouple);
         }
         }
     }
