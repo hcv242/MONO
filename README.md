@@ -24,6 +24,7 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | Moog Saw / Moog Square | Moog (Minimoog): arestas ligeiramente arredondadas e um pouco de saturação |
 | TB-303 Saw / TB-303 Square | Roland TB-303: rampa curva (carga de condensador); o quadrado tem arestas suaves e topos que descaem |
 | Juno-60 Saw / Juno-60 Square | Roland Juno-60 (DCO): formas limpas e exactas |
+| SH-101 Saw / SH-101 Square | Roland SH-101 (VCO): rampa ascendente com o reset do integrador ligeiramente arredondado; o quadrado sai de um comparador sobre a mesma rampa; ambos com o acoplamento AC do VCO. Estrutura do `Vco101` do [palmereta/audio_tools](https://github.com/palmereta/audio_tools) at101v (AGPL-3.0) |
 
 * **Sub**: uma oitava abaixo, quadrado ou seno (`Sub Wave`), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
@@ -52,7 +53,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 
 | Grupo | Parâmetro | Intervalo | Notas |
 |---|---|---|---|
-| Osc | Wave | Moog / TB-303 / Juno-60, Saw / Square | |
+| Osc | Wave | Moog / TB-303 / Juno-60 / SH-101, Saw / Square | |
 | | Osc Level | −60 … +6 dB | |
 | | Osc Polarity | on/off | inverte a fase (Ø) |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
@@ -65,8 +66,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Fat 12, Fat 24, Acid, SH-101, Juno-106, Spicy 303 | ver "Filtros"; por defeito Spicy 303 |
-| | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (522 Hz no Spicy 303) |
+| Filtro | Filter Mode | Off, Juno-60 12, Juno-60 24, Moog 12, Moog 24, TB-303, SH-101, Juno-106, TB-303 JC | ver "Filtros"; por defeito TB-303 JC |
+| | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (522 Hz no TB-303 JC) |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
 | | Drive Position | Pre Filter / Post Filter | por defeito Pre Filter |
@@ -91,14 +92,14 @@ Todos são passa-baixo modelados de circuitos analógicos e correm a 4x:
 | Filtro | Modelo | Origem do código |
 |---|---|---|
 | **Juno-60 12 / 24** | Juno-60 (IR3109): quatro andares OTA em cascata, cada um com saturação tanh à entrada e um pouco de ruído analógico; ressonância a partir do 4.º andar. Auto-oscila. | portado do VCF de [jpcima/Hera](https://github.com/jpcima/Hera) `Source/VCF/JpcVCF.dsp`, de Jean Pierre Cimalando, licença ISC (o resto do Hera é GPL e não foi usado) |
-| **Fat 12 / 24** | estilo Moog (transistor ladder), modelo "Improved" de D'Angelo & Välimäki (ICASSP 2013). Mais quente, satura mais. | adaptado de [ddiakopoulos/MoogLadders](https://github.com/ddiakopoulos/MoogLadders) `ImprovedModel.h`, © 2012 Stefano D'Angelo, licença ISC |
-| **Acid** | estilo TB-303 (diode ladder) com passa-alto de 150 Hz no feedback, como no original: a ressonância não auto-oscila e corta menos os graves. O mais "sujo". | adaptado do modo TB_303 de [RobinSchmidt/Open303](https://github.com/RobinSchmidt/Open303) `rosic_TeeBeeFilter`, © 2009 Robin Schmidt, licença MIT |
+| **Moog 12 / 24** | Moog (transistor ladder), modelo "Improved" de D'Angelo & Välimäki (ICASSP 2013). Mais quente, satura mais. | adaptado de [ddiakopoulos/MoogLadders](https://github.com/ddiakopoulos/MoogLadders) `ImprovedModel.h`, © 2012 Stefano D'Angelo, licença ISC |
+| **TB-303** | TB-303 (diode ladder) com passa-alto de 150 Hz no feedback, como no original: a ressonância não auto-oscila e corta menos os graves. O mais "sujo". | adaptado do modo TB_303 de [RobinSchmidt/Open303](https://github.com/RobinSchmidt/Open303) `rosic_TeeBeeFilter`, © 2009 Robin Schmidt, licença MIT |
 | **SH-101** | SH-101 (IR3109 com a ressonância limitada pelos díodos D30/D31 e a compensação de nível do 101). Os níveis, o joelho dos díodos e a curva da ressonância foram ajustados por optimização a capturas medidas. Acima de ~72 % de ressonância "canta" alto. | portado de [bk40-home/sh101-vcf](https://github.com/bk40-home/sh101-vcf) `sh101_vcf.h`, © 2026 Kris Bishop, GPL-3.0-only |
 | **Juno-106** | Juno-106 (IR3109 + BA662), calibrado com medições de um Juno-6/Juno-106 real: curva da ressonância, compensação do cutoff, níveis de entrada e de auto-oscilação. Auto-oscila afinado a partir de ~90 % de ressonância. | portado de [Ultramaster KR-106](https://github.com/kayrockscreenprinting/ultramaster_kr106) `Source/DSP/KR106VCF.h`, GPL-3.0 |
-| **Spicy 303** | TB-303 (diode ladder) calibrado contra um modelo SPICE do VCF do 303: rede de acoplamento do feedback de Stinchcombe, lei do potenciómetro de ressonância, cada par de díodos com o seu tanh resolvido amostra a amostra, e a rede de saída do 303 a seguir. Como no original, não auto-oscila. O cutoff fica entre 200 Hz e 20 kHz, a gama do 303. O DRIVE usa a saturação do próprio modelo. | portado de [midilab/jc303](https://github.com/midilab/jc303) `src/dsp/open303/dfl_DiodeLadderFilter`, © 2026 David Lowenfels, AGPL-3.0-or-later (em `plugins/MONO/jc303/`) |
+| **TB-303 JC** | TB-303 (diode ladder) calibrado contra um modelo SPICE do VCF do 303: rede de acoplamento do feedback de Stinchcombe, lei do potenciómetro de ressonância, cada par de díodos com o seu tanh resolvido amostra a amostra, e a rede de saída do 303 a seguir. Como no original, não auto-oscila. O cutoff fica entre 200 Hz e 20 kHz, a gama do 303. O DRIVE usa a saturação do próprio modelo. | portado de [midilab/jc303](https://github.com/midilab/jc303) `src/dsp/open303/dfl_DiodeLadderFilter`, © 2026 David Lowenfels, AGPL-3.0-or-later (em `plugins/MONO/jc303/`) |
 
 Nos 12 dB a saída vem do 2.º andar e o feedback continua a vir do 4.º.
-Como no hardware, nos Juno-60 e Fat a ressonância alta tira graves (cerca de −13 dB a 90 %).
+Como no hardware, nos Juno-60 e Moog a ressonância alta tira graves (cerca de −13 dB a 90 %).
 `Filter Drive` empurra o sinal para dentro das não-linearidades do próprio modelo.
 
 ## Presets (.fxp / .vstpreset)
@@ -141,14 +142,14 @@ Cada filtro usa a gama e a curva exponencial do knob/slider do original, por iss
 
 | Filtro | 0 % | 50 % (centro) | 100 % | Fonte |
 |---|---|---|---|---|
-| Fat 12 / 24 (Moog) | 20 Hz | 632 Hz | 20 kHz | sem dados medidos do Minimoog: varrimento exponencial clássico 20 Hz–20 kHz |
+| Moog 12 / 24 | 20 Hz | 632 Hz | 20 kHz | sem dados medidos do Minimoog: varrimento exponencial clássico 20 Hz–20 kHz |
 | Juno-60 12 / 24 | 28 Hz | 1,06 kHz | 20 kHz | ajuste do slider do Juno-60 do Ultramaster KR-106 |
 | Juno-106 | 5,8 Hz | 753 Hz | 20 kHz | tabela medida do slider do Juno-106 do KR-106 (curva ajustada, erro < 0,3 semitom) |
-| Acid / Spicy 303 | 314 Hz | 867 Hz | 2,39 kHz | knob do TB-303 do Open303 / JC303 |
+| TB-303 / TB-303 JC | 314 Hz | 867 Hz | 2,39 kHz | knob do TB-303 do Open303 / JC303 |
 | SH-101 | 7 Hz | 268 Hz | 11,5 kHz | slider FREQ do SH-101 do sh101-vcf (1,2464 oitavas por divisão) |
 
 O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (até 20 kHz).
 
 ## Licença
-O MONO é distribuído sob a **AGPL-3.0** (ver `LICENSE`), porque o filtro Spicy 303 vem de código AGPL-3.0. Os ficheiros com código GPL-3.0 (filtros SH-101 e Juno-106, em `MonoDSP.hpp`) mantêm a GPL-3.0-only (texto em `LICENSE-GPL-3.0`) e são combinados com o código AGPL ao abrigo da secção 13 da GPL-3.0. Na prática: quem distribuir o MONO, ou o oferecer a utilizadores através de uma rede, tem de disponibilizar o código fonte.
+O MONO é distribuído sob a **AGPL-3.0** (ver `LICENSE`), porque o filtro TB-303 JC e o oscilador SH-101 vêm de código AGPL-3.0. Os ficheiros com código GPL-3.0 (filtros SH-101 e Juno-106, em `MonoDSP.hpp`) mantêm a GPL-3.0-only (texto em `LICENSE-GPL-3.0`) e são combinados com o código AGPL ao abrigo da secção 13 da GPL-3.0. Na prática: quem distribuir o MONO, ou o oferecer a utilizadores através de uma rede, tem de disponibilizar o código fonte.
 O código de terceiros com licenças permissivas (ISC, MIT) mantém os avisos em `THIRD_PARTY_NOTICES.md`.

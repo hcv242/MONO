@@ -1,8 +1,14 @@
 # Third-party notices
 
-MONO as a whole is distributed under AGPL-3.0 (see `LICENSE`), because it includes AGPL-3.0 code (Spicy 303). The files that hold GPL-3.0 code (`plugins/MONO/MonoDSP.hpp`, `plugins/MONO/MonoPlugin.cpp`) stay GPL-3.0-only (full text in `LICENSE-GPL-3.0`) and are combined with the AGPL code under section 13 of the GPL-3.0. It includes code adapted from the following projects.
+MONO as a whole is distributed under AGPL-3.0 (see `LICENSE`), because it includes AGPL-3.0 code (the TB-303 JC filter). The files that hold GPL-3.0 code (`plugins/MONO/MonoDSP.hpp`, `plugins/MONO/MonoPlugin.cpp`) stay GPL-3.0-only (full text in `LICENSE-GPL-3.0`) and are combined with the AGPL code under section 13 of the GPL-3.0. It includes code adapted from the following projects.
 
-## Spicy 303 filter: JC303 diode ladder (David Lowenfels)
+## SH-101 oscillator: at101v Vco101 (palmereta/audio_tools)
+
+The SH-101 Saw / Square waves in `plugins/MONO/MonoDSP.hpp` (`Oscillator`) follow the structure of
+`plugins/at101v/Source/dsp/Vco101.h` from https://github.com/palmereta/audio_tools, AGPL-3.0
+(the full text is MONO's `LICENSE`): one rising ramp core, the pulse from a comparator on that ramp, AC coupled.
+
+## TB-303 JC filter (was "Spicy 303"): JC303 diode ladder (David Lowenfels)
 
 `plugins/MONO/jc303/dfl_DiodeLadderFilter.h`, `dfl_DiodeLadderFilter.cpp` and `dfl_TB303OutputNetwork.h`, from
 https://github.com/midilab/jc303 (`src/dsp/open303/`), Copyright (C) 2026 David Lowenfels, AGPL-3.0-or-later
@@ -41,7 +47,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## Fat filter: Moog ladder "Improved" model
+## Moog filter (was "Fat"): Moog ladder "Improved" model
 From https://github.com/ddiakopoulos/MoogLadders, `src/ImprovedModel.h`, used in `plugins/MONO/MonoDSP.hpp` (`FatFilter`).
 
 ```
@@ -60,7 +66,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## Acid filter: Open303 TeeBeeFilter (TB_303 mode)
+## TB-303 filter (was "Acid"): Open303 TeeBeeFilter (TB_303 mode)
 From https://github.com/RobinSchmidt/Open303, `Source/DSPCode/rosic_TeeBeeFilter.h/.cpp`, used in `plugins/MONO/MonoDSP.hpp` (`AcidFilter`).
 
 ```

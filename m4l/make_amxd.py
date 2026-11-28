@@ -36,7 +36,7 @@ FONT = "Ableton Sans Bold"
 # ------------------------------------------------------------------ MONO parameters
 DX = -52           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
-WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
+WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 ROUTES = ["Pre Filter", "Post Filter"]
 
 # ------------------------------------------------------------------ patch building
@@ -489,8 +489,8 @@ C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OS
 section("FILTER", x, w)
 
 # filter models: Juno-60 = IR3109 OTA, Fat = Moog-style ladder, Acid = 303-style diode ladder
-FTYPES = ["Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106", "Spicy 303"]
-ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("Spicy 303"), [x + 6, 29, w - 42, 17])
+FTYPES = ["Off", "Juno-60 12", "Juno-60 24", "Moog 12", "Moog 24", "TB-303", "SH-101", "Juno-106", "TB-303 JC"]
+ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("TB-303 JC"), [x + 6, 29, w - 42, 17])
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
 # cutoff: the knob is a position (0..100 %, sent linearly); the plugin turns it into Hz with the selected

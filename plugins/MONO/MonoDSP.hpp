@@ -55,7 +55,7 @@ struct ParamInfo {
 
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
-    { "osc_wave",     "Wave",              "",   0, 5, 0,        0, true  },
+    { "osc_wave",     "Wave",              "",   0, 7, 0,        0, true  },   // kWaveCount - 1
     { "osc_polarity",   "Osc Polarity",      "",   0, 1, 0,        0, true  },
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
@@ -108,9 +108,9 @@ static const ParamInfo kParamInfo[kParamCount] = {
 //   Juno-60:  28 Hz * e^(7.262 p), centre 1.06 kHz (Ultramaster KR-106's fit of the Juno-60 slider, GPL-3.0)
 //   Juno-106: the KR-106's table of the Juno-106 slider (firmware DAC -> Hz, measured), as a 5th-order fit
 //             of log2(Hz) within 0.3 semitone; 5.7 Hz .. 20 kHz, centre 756 Hz
-//   TB-303 (Acid, Spicy 303): 314 .. 2394 Hz, centre 867 Hz (Open303 / JC303 cutoff knob)
+//   TB-303 (TB-303, TB-303 JC): 314 .. 2394 Hz, centre 867 Hz (Open303 / JC303 cutoff knob)
 //   SH-101:   268.4 Hz at the centre, 1.2464 octaves per slider unit (0..10), 7 Hz .. 11.55 kHz (bk40 sh101-vcf)
-//   Moog (Fat, and Off): 20 Hz .. 20 kHz, centre 632 Hz
+//   Moog (and Off): 20 Hz .. 20 kHz, centre 632 Hz
 static inline double cutoffKnobHz(int mode, double p)
 {
     p = std::clamp(p, 0.0, 1.0);
@@ -130,14 +130,15 @@ static inline double cutoffKnobHz(int mode, double p)
 
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106", "Spicy 303"
+    "Off", "Juno-60 12", "Juno-60 24", "Moog 12", "Moog 24", "TB-303", "SH-101", "Juno-106", "TB-303 JC"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
-enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveCount };
+enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveCount };
+static_assert(kWaveCount == 8, "update the osc_wave range in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
-    "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square"
+    "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square"
 };
 enum SubWave { kSubSquare = 0, kSubSine, kSubWaveCount };
 static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };
@@ -637,6 +638,7 @@ struct Oscillator {
     static constexpr double kAcidK = 1.6;
     double acidNorm, acidDc;
     double gFat = 0, gFatSq = 0, gAcidRound = 0;   // fixed shaping filters (set per sample rate)
+    double gSHReset = 0, gSHEdge = 0, gSHCouple = 0;
 
     Oscillator()
     {
@@ -650,6 +652,9 @@ struct Oscillator {
         gFat = coefG(9000.0, osSr);
         gFatSq = coefG(5000.0, osSr);
         gAcidRound = coefG(3500.0, osSr);
+        gSHReset = coefG(14000.0, osSr);
+        gSHEdge = coefG(20000.0, osSr);
+        gSHCouple = coefG(8.0, osSr);
     }
 
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
@@ -685,6 +690,20 @@ struct Oscillator {
             return blepSaw(p, dt);
         case kWavePolySquare:
             return blepSquare(p, dt, 0.5);
+        // SH-101 VCO, after the structure of palmereta's at101v Vco101 (AGPL-3.0): one rising ramp core;
+        // the pulse is a comparator on that same ramp, and both leave through the VCO's AC coupling.
+        // Added here: the integrator's reset is not instant (a ~0.6 us discharge, a one-pole at 14 kHz on
+        // the ramp), and the comparator edges slew a little (a one-pole at 20 kHz).
+        case kWaveSHSaw:
+        {
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gSHReset);
+            return y - onePoleTPT(o.hp, y, gSHCouple);
+        }
+        case kWaveSHSquare:
+        {
+            const double y = onePoleTPT(o.lp, blepSquare(p, dt, 0.5), gSHEdge);
+            return y - onePoleTPT(o.hp, y, gSHCouple);
+        }
         }
     }
 

@@ -36,9 +36,9 @@ int main(int argc, char** argv)
     const int sr = 48000;
     const int step = sr / 2;   // one hit every 500 ms
     std::vector<Test> tests = {
-        {"01_all_6_waves", {}, {}, true},
-        {"01b_all_6_waves_sub_sine", {{pSubLevel, -6}, {pSubWave, kSubSine}}, {}, true},
-        {"01c_all_6_waves_sub_square_reset90", {{pSubLevel, -6}, {pSubWave, kSubSquare}, {pPhaseReset, 1}, {pOscPhase, 90}}, {}, true},
+        {"01_all_waves", {}, {}, true},
+        {"01b_all_waves_sub_sine", {{pSubLevel, -6}, {pSubWave, kSubSine}}, {}, true},
+        {"01c_all_waves_sub_square_reset90", {{pSubLevel, -6}, {pSubWave, kSubSquare}, {pPhaseReset, 1}, {pOscPhase, 90}}, {}, true},
         {"02_pitch_env_+24st", {{pPitchDepth, 24}, {pPDecay, 40}, {pPDecayCurve, 70}}, {}, false},
         {"03_amp_short_decay", {{pAmpDecay, 120}, {pAmpDecayCurve, -80}}, {}, false},
         {"04_juno24_env_sweep", {{pFilterMode, kFiltJuno24}, {pCutoff, 80}, {pResonance, 60}, {pFilterEnvAmt, 72}, {pFDecay, 150}}, {}, false},
@@ -120,7 +120,7 @@ int main(int argc, char** argv)
 
     // filter envelope: at high Env Amount every filter must open well past its set cutoff on the attack
     {
-        const char* const fn[kFiltModeCount] = { "Off", "Juno-60 12", "Juno-60 24", "Fat 12", "Fat 24", "Acid", "SH-101", "Juno-106", "Spicy 303" };
+        const char* const fn[kFiltModeCount] = { "Off", "Juno-60 12", "Juno-60 24", "Moog 12", "Moog 24", "TB-303", "SH-101", "Juno-106", "TB-303 JC" };
         auto bright = [](const std::vector<float>& x, size_t a, size_t n) {
             double d = 0, r = 0;
             for (size_t i = a + 1; i < a + n; ++i) { d += double(x[i] - x[i - 1]) * (x[i] - x[i - 1]); r += double(x[i]) * x[i]; }
