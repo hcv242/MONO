@@ -9,7 +9,7 @@ dpf/Makefile.plugins.mk:
 
 test:
 	mkdir -p build/renders
-	$(CXX) -O2 -std=c++17 tools/render_test.cpp -o build/render_test
+	$(CXX) -O2 -std=c++17 tools/render_test.cpp plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/render_test
 	./build/render_test build/renders
 
 clean:
