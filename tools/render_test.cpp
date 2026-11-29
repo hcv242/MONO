@@ -398,6 +398,95 @@ int main(int argc, char** argv)
         }
         writeWav(dir + "/osc2_reese_140bpm_quarter.wav", x, sr);
     }
+    // MPE pitch bend: member channels bend +-48 st, the master channel +-2 st; it follows legato glides
+    // and osc 2 (the beat stays the same), and a new note on a fresh channel starts unbent
+    {
+        auto setup = [&](Engine& e) {
+            e.setSampleRate(sr);
+            e.params[pWave] = kWavePolySquare; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0;
+            e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pPhaseReset] = 1;
+        };
+        auto hz = [&](const std::vector<float>& x, size_t a, size_t b) {
+            size_t first = 0, last = 0; int c = 0;
+            for (size_t i = a + 1; i < b; ++i) if (x[i - 1] <= 0 && x[i] > 0) { if (!c) first = i; last = i; ++c; }
+            return c > 1 ? double(sr) * (c - 1) / double(last - first) : 0.0;
+        };
+        auto bend14 = [](double st, double range) { return int(8192 + st / range * 8192); };
+        struct Case { const char* name; int ch; double st; double range; };
+        const Case cases[] = { {"mpe_member_bend_+12", 1, 12, 48}, {"mpe_member_bend_-24", 5, -24, 48},
+                               {"mpe_master_bend_+2", 0, 2, 2} };
+        for (const Case& c : cases)
+        {
+            Engine e; setup(e);
+            std::vector<float> x(size_t(sr / 2));
+            e.pitchBend(c.ch, bend14(0, c.range));
+            e.noteOn(45, 127, c.ch);                       // 110 Hz
+            e.render(x.data(), uint32_t(sr / 10));
+            e.pitchBend(c.ch, bend14(c.st, c.range));
+            e.render(x.data() + sr / 10, uint32_t(x.size() - sr / 10));
+            const double h0 = hz(x, sr / 50, sr / 10), h1 = hz(x, size_t(sr * 0.2), x.size());
+            const double want = 110.0 * std::exp2(c.st / 12.0);
+            const bool ok = std::fabs(h0 - 110) < 1 && std::fabs(h1 / want - 1) < 0.01;
+            if (!ok) ++failures;
+            printf("%-30s %.1f Hz -> %.1f Hz (want %.1f)  %s\n", c.name, h0, h1, want, ok ? "ok" : "FAIL");
+        }
+        {   // a bend on another member channel must not move the note
+            Engine e; setup(e);
+            std::vector<float> x(size_t(sr / 2));
+            e.noteOn(45, 127, 2); e.pitchBend(3, bend14(12, 48));
+            e.render(x.data(), uint32_t(x.size()));
+            const double h = hz(x, sr / 10, x.size());
+            const bool ok = std::fabs(h - 110) < 1;
+            if (!ok) ++failures;
+            printf("%-30s %.1f Hz (want 110.0)  %s\n", "mpe_other_channel_ignored", h, ok ? "ok" : "FAIL");
+        }
+        {   // legato glide from a bent note (ch 2, +5 st) to a new note on ch 3: ends on the new note, unbent,
+            // and never jumps at the start of the glide
+            Engine e; setup(e); e.params[pGlide] = 100;
+            std::vector<float> x(static_cast<size_t>(sr));
+            e.pitchBend(1, bend14(5, 48)); e.noteOn(45, 127, 1);
+            e.render(x.data(), uint32_t(sr / 5));
+            e.pitchBend(2, bend14(0, 48)); e.noteOn(57, 127, 2);  // 220 Hz
+            e.render(x.data() + sr / 5, uint32_t(x.size() - sr / 5));
+            const double hBent = hz(x, sr / 20, sr / 5), hStart = hz(x, sr / 5, sr / 5 + sr / 40), hEnd = hz(x, size_t(sr * 0.5), x.size());
+            const double wantBent = 110.0 * std::exp2(5 / 12.0);
+            const bool ok = std::fabs(hBent / wantBent - 1) < 0.01 && std::fabs(hEnd - 220) < 1.5
+                         && hStart > wantBent * 0.97 && hStart < 220;
+            if (!ok) ++failures;
+            printf("%-30s %.1f Hz, glide starts %.1f Hz, ends %.1f Hz (want %.1f / 220)  %s\n", "mpe_bend_legato_glide", hBent, hStart, hEnd, wantBent, ok ? "ok" : "FAIL");
+        }
+        {   // osc 2 detune: a bent note (+7 st, ch 2) still beats once per 1/4 at 120 bpm (osc 2 follows the bend)
+            Engine e; setup(e); e.params[pWave] = kWave808Sine; e.params[pOsc2Level] = 0; e.params[pOsc2Detune] = 8;
+            std::vector<float> x(static_cast<size_t>(sr * 2));
+            e.setTransport(false, 0, 120);
+            e.pitchBend(1, bend14(7, 48)); e.noteOn(31, 127, 1);
+            e.render(x.data(), uint32_t(x.size()));
+            const int W = sr / 100;
+            std::vector<double> env;
+            for (size_t i = size_t(0.3 * sr); i + W <= x.size(); i += W)
+            { double a = 0; for (int k = 0; k < W; ++k) a += double(x[i + k]) * x[i + k]; env.push_back(std::sqrt(a / W)); }
+            std::vector<double> peaks;
+            for (size_t i = 2; i + 2 < env.size(); ++i)
+                if (env[i] >= env[i - 1] && env[i] > env[i + 1] && env[i] >= env[i - 2] && env[i] > env[i + 2]) peaks.push_back(0.3 + (i + 0.5) * 0.01);
+            const double period = peaks.size() >= 2 ? (peaks.back() - peaks.front()) / (peaks.size() - 1) : 0;
+            const double h = hz(x, size_t(0.4 * sr), size_t(0.6 * sr));
+            const double want = noteHz(31 + 7.0);
+            const bool ok = std::fabs(period - 0.5) < 0.02 && std::fabs(h / want - 1) < 0.02;
+            if (!ok) ++failures;
+            printf("%-30s %.1f Hz (want %.1f), beat %.3f s (want 0.5)  %s\n", "mpe_bend_osc2_beat", h, want, period, ok ? "ok" : "FAIL");
+        }
+        {   // RPN 0 sets the member range: 12 st range, full bend = +12 st
+            Engine e; setup(e);
+            std::vector<float> x(size_t(sr / 2));
+            e.controlChange(1, 101, 0); e.controlChange(1, 100, 0); e.controlChange(1, 6, 12);
+            e.noteOn(45, 127, 1); e.pitchBend(1, 16383);
+            e.render(x.data(), uint32_t(x.size()));
+            const double h = hz(x, sr / 10, x.size());
+            const bool ok = std::fabs(h / 220.0 - 1) < 0.01;
+            if (!ok) ++failures;
+            printf("%-30s %.1f Hz (want ~220)  %s\n", "mpe_rpn_bend_range", h, ok ? "ok" : "FAIL");
+        }
+    }
     printf(failures ? "FAILURES: %d\n" : "all ok\n", failures);
     return failures;
 }

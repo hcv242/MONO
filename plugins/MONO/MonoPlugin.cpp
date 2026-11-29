@@ -102,12 +102,15 @@ protected:
             const MidiEvent& ev = midi[m];
             if (ev.size < 1 || ev.size > MidiEvent::kDataSize) continue;
             const uint8_t status = ev.data[0] & 0xF0;
+            const int ch = ev.data[0] & 0x0F;          // MPE: each note on its own channel, with its own bend
             if (status == 0x90 && ev.size >= 3 && ev.data[2] > 0)
-                fEngine.noteOn(ev.data[1], ev.data[2]);
+                fEngine.noteOn(ev.data[1], ev.data[2], ch);
             else if ((status == 0x80 && ev.size >= 3) || (status == 0x90 && ev.size >= 3 && ev.data[2] == 0))
-                fEngine.noteOff(ev.data[1]);
-            else if (status == 0xB0 && ev.size >= 3 && (ev.data[1] == 120 || ev.data[1] == 123))
-                fEngine.allNotesOff();
+                fEngine.noteOff(ev.data[1], ch);
+            else if (status == 0xE0 && ev.size >= 3)
+                fEngine.pitchBend(ch, (ev.data[2] & 0x7F) << 7 | (ev.data[1] & 0x7F));
+            else if (status == 0xB0 && ev.size >= 3)
+                fEngine.controlChange(ch, ev.data[1], ev.data[2]);
         }
         std::memcpy(R, L, sizeof(float) * frames);
     }

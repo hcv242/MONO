@@ -22,7 +22,9 @@ if vst[0] not in seen:
     sys.exit("FAIL: no patch-cord path from midiin to vst~")
 pipes = [b["text"] for i, b in box.items() if i in seen and b.get("text", "").startswith("pipe")]
 for t in pipes:
-    m = re.match(r"pipe 0 0 (\d+(\.\d+)?)$", t)
+    m = re.match(r"pipe 0 0 0 (\d+(\.\d+)?)$", t)
     if not m or float(m.group(1)) <= 0:
         sys.exit("FAIL: note pipe '%s' must delay notes by more than 0 ms" % t)
+if p.get("is_mpe") != 1:
+    sys.exit("FAIL: the device must be MPE-enabled (is_mpe 1) so Live sends per-note pitch bend")
 print("midiin -> vst~ path ok (%d objects on the way, note pipe: %s)" % (len(seen), ", ".join(pipes) or "none"))

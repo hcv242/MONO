@@ -92,20 +92,25 @@ connect(VST, 1, OUTL, 1)
 MIDIIN = newobj("midiin", 950, 760, 60, ins=1, outs=1, outtype=["int"])
 MPARSE = newobj("midiparse", 950, 790, 90, ins=1, outs=8,
                 outtype=["", "", "", "int", "int", "", "int", ""])
-MEVT = newobj("prepend midievent 144", 950, 830, 150)
-# notes wait NOTE_DELAY ms before reaching the plugin, so automation that Live sends
+# MPE (on by default, the patcher's is_mpe below): Live sends each note on its own MIDI channel (2-16) with its
+# own pitch bend (per-note pitch expression, +-48 st), plus channel 1 for bends that move every note. So the
+# device passes whole MIDI events through, channel included: midiparse's last outlet gives each message as
+# "midievent b1 b2 b3" (notes, pitch bend, CCs), the plugin picks the sounding note's channel bend.
+MEVT = newobj("route midievent", 950, 830, 100, ins=2, outs=2)
+# events wait NOTE_DELAY ms before reaching the plugin, so automation that Live sends
 # at the same moment as a note (e.g. the Osc Phase for that note) is always applied first. Even at 0 ms the
-# pipe moves the note to the next scheduler tick, after any parameter change of the same tick.
+# pipe moves the note to the next scheduler tick, after any parameter change of the same tick. Bends and CCs
+# take the same pipe, so they stay in order with the notes.
 NOTE_DELAY = 3                     # ms; 0 failed in bounces and larger audio buffers needed more than 1
-NPIPE = newobj("pipe 0 0 %d" % NOTE_DELAY, 1110, 790, 80, ins=3, outs=2, outtype=["int", "int"])
-NPACK = newobj("pack 0 0", 1110, 815, 60, ins=2, outs=1)
-NUNP = newobj("unpack 0 0", 950, 812, 70, ins=1, outs=2, outtype=["int", "int"])
+NPIPE = newobj("pipe 0 0 0 %d" % NOTE_DELAY, 1110, 790, 90, ins=4, outs=3, outtype=["int", "int", "int"])
+NPACK = newobj("pack 0 0 0", 1110, 815, 70, ins=3, outs=1)
+NPRE = newobj("prepend midievent", 1110, 840, 110)
 connect(MIDIIN, 0, MPARSE, 0)
-connect(MPARSE, 0, NUNP, 0)
-connect(NUNP, 0, NPIPE, 0); connect(NUNP, 1, NPIPE, 1)
-connect(NPIPE, 0, NPACK, 0); connect(NPIPE, 1, NPACK, 1)
-connect(NPACK, 0, MEVT, 0)
-connect(MEVT, 0, VST, 0)
+connect(MPARSE, 7, MEVT, 0)
+connect(MEVT, 0, NPIPE, 0)
+connect(NPIPE, 0, NPACK, 0); connect(NPIPE, 1, NPACK, 1); connect(NPIPE, 2, NPACK, 2)
+connect(NPACK, 0, NPRE, 0)
+connect(NPRE, 0, VST, 0)
 
 # refresh: push every control value to the plugin when the device loads
 THIS = newobj("live.thisdevice", 20, 760, 100, ins=1, outs=3, outtype=["bang", "int", "int"])
@@ -532,7 +537,7 @@ _nd = add({"maxclass": "live.numbox", "varname": "Note Delay",
            "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
            "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
            "saved_attribute_attributes": saved("Note Delay", "NoteDly", 0, 0, 20, NOTE_DELAY, 9, "DLY %.0f")})
-connect(_nd, 0, NPIPE, 2)
+connect(_nd, 0, NPIPE, 3)
 connect(TRIG, 0, _nd, 0)                     # re-send the saved delay on load
 # report the delay to Live as the device's latency (in samples) so Delay Compensation lines MONO up with the
 # other tracks: Note Delay ms x sample rate -> "latency N" -> thispatcher (deferred, as on device load the
@@ -697,7 +702,7 @@ patcher = {
         "digest": "", "tags": "", "style": "", "subpatcher_template": "",
         "assistshowspatchername": 0,
         "boxes": list(reversed(boxes)), "lines": lines,
-        "dependency_cache": [], "is_mpe": 0,
+        "dependency_cache": [], "is_mpe": 1,   # MPE on: Live sends per-note pitch bend (clip pitch expression)
         "latency": int(NOTE_DELAY * 48),   # Defined Latency (samples) at 48 kHz; the device resets it for the current rate on load
         "minimum_live_version": "", "minimum_max_version": "", "platform_compatibility": 0,
         "autosave": 0,

@@ -45,6 +45,13 @@ Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
   Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide.
   Ao largar a última tecla com outras ainda em baixo, volta (com glide) à anterior.
+* **MPE e pitch bend**: o device Max for Live vem com MPE ligado, por isso os envelopes de pitch por nota
+  do Live (Note Expression > Pitch Bend nos clips) e os controladores MPE dobram a nota que está a tocar.
+  Os canais MIDI 2–16 (um por nota) dobram ±48 meios-tons (o padrão MPE); o canal 1 (canal mestre) dobra
+  ±2 meios-tons e mexe em todas as notas. O RPN 0 muda estas gamas. O bend segue o glide (uma nota legato
+  desliza a partir do pitch que se ouve, com o bend da nota anterior), o osc 2 (o batimento mantém-se) e o
+  key tracking do filtro, e passa pelo mesmo atraso de 3 ms das notas, por isso fica alinhado com elas.
+  No plugin VST3 sozinho, liga "MPE" no menu de contexto do plugin no Live.
 * **Monofónico, sem release**: só soa uma nota de cada vez (a última tocada). Ao largar a última tecla a nota acaba logo (fade de 3 ms para não dar clique); enquanto a tecla está em baixo, o som segue o envelope de amplitude (attack + decay).
 * **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas.
 

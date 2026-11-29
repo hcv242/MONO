@@ -1053,6 +1053,8 @@ struct Decimator {
 struct Voice {
     bool active = false;
     int note = 0;
+    double lastBend = 0;       // bend (st) applied to this voice on the last sample
+    int channel = 0;           // MIDI channel of the note (0..15): its pitch bend bends this voice (MPE)
     double glideFrom = 0;      // legato glide: pitch moves from glideFrom to note (in semitones)
     double glidePos = 1.0;     // 0..1, 1 = arrived
     float vel = 1.0f;
@@ -1089,17 +1091,61 @@ public:
         fDec.reset();
         fBell.reset();
         fSmoothInit = false;
+        for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; }
+        fBendS = 0.0;
+        fRpnMsb = fRpnLsb = 127;
     }
 
-    void noteOn(int note, int velocity)
+    // ---- pitch bend / MPE
+    // MIDI channel 1 (index 0) is the MPE master channel: its bend (default +-2 st) moves every note.
+    // Channels 2-16 are MPE member channels: one note per channel, their bend (default +-48 st, the MPE
+    // standard and what Live sends for per-note pitch expression) moves only the note on that channel.
+    // MONO is monophonic, so the sounding note's channel bend + the master bend is added to its pitch.
+    // RPN 0 (pitch bend sensitivity) changes the range: on channel 1 the master range, on 2-16 the member range.
+    void pitchBend(int channel, int value14)          // value14: 0..16383, 8192 = centre
     {
+        channel &= 15;
+        fBendRaw[channel] = value14;
+        fBend[channel] = bendSt(channel, value14);
+    }
+
+    void controlChange(int channel, int cc, int value)
+    {
+        channel &= 15;
+        if (cc == 101) fRpnMsb = value;
+        else if (cc == 100) fRpnLsb = value;
+        else if (cc == 6 && fRpnMsb == 0 && fRpnLsb == 0)   // RPN 0: pitch bend sensitivity in semitones
+        {
+            if (channel == 0) fMasterRange = double(value);
+            else fMemberRange = double(value);
+            for (int c = 0; c < 16; ++c) fBend[c] = bendSt(c, fBendRaw[c]);
+        }
+        else if (cc == 120 || cc == 123) allNotesOff();
+        else if (cc == 121)                               // reset all controllers: bend back to centre
+        {
+            fBendRaw[channel] = 8192; fBend[channel] = 0.0;
+        }
+    }
+
+    double bendSt(int channel, int value14) const
+    {
+        const double x = std::clamp((value14 - 8192) / 8192.0, -1.0, 1.0);
+        return x * (channel == 0 ? fMasterRange : fMemberRange);
+    }
+
+    // bend (semitones) the note on this channel gets: its own channel + the master channel
+    double bendFor(int channel) const { return (channel != 0 ? fBend[channel & 15] : 0.0) + fBend[0]; }
+
+    void noteOn(int note, int velocity, int channel = 0)
+    {
+        channel &= 15;
         // legato (always on): a note played while another key is still held doesn't restart
         // the envelopes or the oscillator; the pitch glides to the new note over the Glide time
         const bool keyHeld = fHeldCount > 0;
-        pushHeld(note);
+        pushHeld(note, channel);
         if (keyHeld)
         {
-            if (Voice* cur = currentVoice()) { glideTo(*cur, note); return; }
+            if (Voice* cur = currentVoice()) { glideTo(*cur, note, channel); return; }
         }
 
         // choke voices that are still sounding (mono, but with a click-free fade)
@@ -1117,7 +1163,11 @@ public:
         Voice& v = *slot;
         v.active = true;
         v.note = note;
+        v.channel = channel;
+        fLastNoteCh = channel;
+        fBendS = bendFor(channel);         // a new note starts at its channel's bend (no slide from the last one)
         v.glidePos = 1.0; v.glideFrom = note;
+        v.lastBend = fBendS;
         const float sens = params[pVelSens] * 0.01f;
         v.vel = 1.0f - sens + sens * (velocity / 127.0f);
         v.velNorm = velocity / 127.0f;
@@ -1160,20 +1210,32 @@ public:
 
     static double gliding(const Voice& v) { return v.glideFrom + (v.note - v.glideFrom) * v.glidePos; }
 
-    void glideTo(Voice& v, int note)
+    void glideTo(Voice& v, int note, int channel)
     {
-        v.glideFrom = gliding(v);
+        // the glide starts from the pitch heard now (note + bend of the old channel) and ends on the new
+        // note, which from then on follows its own channel's bend
+        const double newBend = bendFor(channel);
+        v.glideFrom = gliding(v) + fBendS - newBend;
+        fBendS = newBend;
         v.note = note;
+        v.channel = channel;
+        fLastNoteCh = channel;
         v.glidePos = 0.0;
         fFreeHz = baseHz(note);
     }
 
-    void pushHeld(int note)
+    void pushHeld(int note, int channel)
+    {
+        removeHeld(note, channel);
+        if (fHeldCount < 128) { fHeld[fHeldCount] = note; fHeldCh[fHeldCount] = channel; ++fHeldCount; }
+    }
+
+    void removeHeld(int note, int channel)
     {
         int n = 0;
-        for (int i = 0; i < fHeldCount; ++i) if (fHeld[i] != note) fHeld[n++] = fHeld[i];
+        for (int i = 0; i < fHeldCount; ++i)
+            if (fHeld[i] != note || fHeldCh[i] != channel) { fHeld[n] = fHeld[i]; fHeldCh[n] = fHeldCh[i]; ++n; }
         fHeldCount = n;
-        if (fHeldCount < 128) fHeld[fHeldCount++] = note;
     }
 
     // pitch of a note before the pitch envelope
@@ -1182,17 +1244,16 @@ public:
         return noteHz(note + double(params[pTune]));
     }
 
-    void noteOff(int note)
+    void noteOff(int note, int channel = 0)
     {
-        const bool wasTop = fHeldCount > 0 && fHeld[fHeldCount - 1] == note;
-        int n = 0;
-        for (int i = 0; i < fHeldCount; ++i) if (fHeld[i] != note) fHeld[n++] = fHeld[i];
-        fHeldCount = n;
+        channel &= 15;
+        const bool wasTop = fHeldCount > 0 && fHeld[fHeldCount - 1] == note && fHeldCh[fHeldCount - 1] == channel;
+        removeHeld(note, channel);
         // Ignore Note Off: key releases change nothing; the amp envelope's decay ends the note
         if (params[pIgnoreNoteOff] > 0.5f) return;
         // releasing the newest key while older ones are still down glides back to the last of them
         if (wasTop && fHeldCount > 0)
-            if (Voice* cur = currentVoice()) glideTo(*cur, fHeld[fHeldCount - 1]);
+            if (Voice* cur = currentVoice()) glideTo(*cur, fHeld[fHeldCount - 1], fHeldCh[fHeldCount - 1]);
         // no release: letting go of the last key ends the note (a 3 ms fade, so it doesn't click)
         if (fHeldCount == 0)
             for (auto& v : fVoices) if (v.active) v.choking = true;
@@ -1261,6 +1322,9 @@ public:
         const int driveType = std::clamp(int(params[pDriveType] + 0.5f), 0, kDrvTypeCount - 1);
         const double toneGc = std::tan(kPi * 1500.0 / osSr);
         const double toneG = toneGc / (1.0 + toneGc);
+        Voice* bendVoice = currentVoice();
+        const double bendTarget = bendFor(bendVoice ? bendVoice->channel : fLastChannel());
+        const double bendA = 1.0 - std::exp(-1.0 / (0.002 * fSr));   // 2 ms: smooths stepped bend messages
 
         for (uint32_t n = 0; n < frames; ++n)
         {
@@ -1276,6 +1340,7 @@ public:
                 const double g = std::tan(kPi * std::min(hz, osSr * 0.45) / osSr);
                 toneLpG = g / (1.0 + g);
             }
+            fBendS += (bendTarget - fBendS) * bendA;
             sBellF += (params[pBellFreq] - sBellF) * a; sBellG += (params[pBellGain] - sBellG) * a; sBellQ += (params[pBellQ] - sBellQ) * a;
             const bool bellOn = std::fabs(sBellG) > 0.01f;
             if (bellOn) fBell.set(sBellF, sBellG, sBellQ, osSr);
@@ -1302,7 +1367,10 @@ public:
                 {
                     if (v.glidePos < 1.0)
                         v.glidePos = std::min(1.0, v.glidePos + glideStep);
-                    double note = gliding(v)
+                    // pitch bend follows the sounding note; a voice fading out after a retrigger keeps its pitch
+                    const double bend = v.choking ? v.lastBend : fBendS;
+                    v.lastBend = bend;
+                    double note = gliding(v) + bend
                                 + params[pTune] + double(pitE) * params[pPitchDepth];
                     if (wave == kWave808Sine) { note += drop808(v.t808Ms); v.t808Ms += msPerOs; }
                     const double hz = noteHz(note);
@@ -1326,7 +1394,7 @@ public:
                 if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
                 const double keyOct = params[pFilterKeyTrack] * 0.01
-                                    * (gliding(v) - kRootNote) / 12.0;
+                                    * (gliding(v) + v.lastBend - kRootNote) / 12.0;
                 const double envOct = double(filE) * std::max(0.0f, params[pFilterEnvAmt]) / 12.0;
                 // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
                 const double velOct = (double(v.velNorm) - 1.0) * params[pFilterVel] * 0.01 * 4.0;
@@ -1367,6 +1435,15 @@ private:
     OscState fFree;                 // free-running oscillator phase (used when Phase Reset is off)
     double fFreeHz = noteHz(kRootNote);
     int fHeld[128];                 // keys held down, oldest first (for legato)
+    int fHeldCh[128];               // their MIDI channels (MPE: each note has its own)
+    double fBend[16] = {};          // pitch bend per MIDI channel, semitones
+    int fBendRaw[16] = {8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192};
+    double fMasterRange = 2.0;      // MPE master channel (MIDI ch 1) bend range, semitones
+    double fMemberRange = 48.0;     // MPE member channels (2-16) bend range, semitones (MPE default)
+    double fBendS = 0.0;            // smoothed bend of the sounding note
+    int fRpnMsb = 127, fRpnLsb = 127;
+    int fLastChannel() const { return fHeldCount > 0 ? fHeldCh[fHeldCount - 1] : fLastNoteCh; }
+    int fLastNoteCh = 0;
     int fHeldCount = 0;
     Decimator fDec;
     Bell fBell;
