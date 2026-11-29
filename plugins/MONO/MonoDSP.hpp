@@ -660,9 +660,18 @@ struct MultiFilter {
             comp = std::pow(dg, -0.35);
             break;
         case kFiltMS20:
+        {
             y = ms20.process(0.7 * x * dg, fc, res, sr) / 0.7;
-            comp = std::pow(dg, -0.25);
+            // the Korg 35 keeps its bass as resonance rises (the ladders lose 7..9 dB of it), and its input stage
+            // lifts the quiet parts when driven: trim both so it sits with the other models at the same settings.
+            // Output level only: the squelch and self-oscillation are unchanged.
+            const double r = std::clamp(res, 0.0, 1.0);
+            const double fd = std::max(driveDb, 0.0);
+            const double resDb = -10.0 * (1.0 - (1.0 - r) * (1.0 - r)) * (1.0 - 0.5 * fd / 24.0);
+            const double drvDb = -3.5 * (1.0 - std::exp(-fd / 6.0));
+            comp = std::pow(dg, -0.25) * std::pow(10.0, (resDb + drvDb) / 20.0);
             break;
+        }
         case kFiltSH101:
             y = sh101.process(x * dg, fc, res, sr);
             comp = std::pow(dg, -0.95);
