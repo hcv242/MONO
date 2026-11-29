@@ -30,12 +30,16 @@ Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
-* **Osc 2 (Reese)**: uma cópia da forma de onda escolhida, com duas caixas no cabeçalho do OSC: o nível (`Osc 2 Level`, −60 dB = desligado, por defeito)
-  e o desafino (`Osc 2 Detune`). O desafino não é em cents: o osc 2 fica um número fixo de Hz acima do osc 1, por isso os dois batem
+* **Osc 2 (Reese)**: uma cópia da forma de onda escolhida, no módulo OSC DET, ao lado do OSC: o knob LEVEL (`Osc 2 Level`, −60 dB = desligado, por defeito),
+  o menu de desafino (`Osc 2 Detune`), o knob BEAT (`Osc 2 Beat`) e o botão +1 OCT (`Osc 2 Octave`). O desafino não é em cents: o osc 2 fica um número fixo de Hz acima do osc 1, por isso os dois batem
   (e a onda combinada repete-se) sempre ao mesmo ritmo, em qualquer nota. Esse ritmo é uma divisão do tempo do projecto
   (4 Bars … 1/32, com pontuadas D e tercinas T; 1/4 = bpm / 60 Hz), lido do host (no Live, através do vst~, que segue o transporte do Live).
   Com o transporte a tocar, o batimento fica preso à posição da música: os dois osciladores estão em fase (o ponto mais forte) em cada divisão da grelha.
   Parado, corre livre ao mesmo ritmo; com RESET ligado cada nota começa com os dois em fase. `Off` = sem desafino (o osc 2 só reforça o osc 1).
+  `Osc 2 Beat` (0–100 % da divisão) move o ponto mais forte do batimento dentro de cada divisão: 0 % = em cima da linha da grelha,
+  50 % = a meio (com RESET e o transporte parado, conta a partir do início da nota). Com `Off` não faz nada.
+  `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
+  (nas ondas sem 2.º harmónico, os quadrados e o 808 Sine, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
   O osc 2 segue o glide, o envelope de pitch e a queda do 808 Sine (o batimento mantém-se durante o glide e a queda); o sub segue só o osc 1.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
@@ -76,6 +80,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
 | | Osc 2 Level | −60 … +6 dB | cópia da onda do osc; −60 = desligado (por defeito) |
 | | Osc 2 Detune | Off, 4 Bars … 1/32 | batimento osc 1 / osc 2 sincronizado com o tempo do host |
+| | Osc 2 Beat | 0 … 100 % | onde cai o ponto mais forte do batimento dentro da divisão |
+| | Osc 2 Octave | on/off | on = osc 2 uma oitava acima |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |

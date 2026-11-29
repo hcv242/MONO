@@ -352,7 +352,7 @@ int main(int argc, char** argv)
     }
     // Osc 2 Detune: two 808 sines (after the drop) beat at the tempo division on every note; with the host
     // playing, the loudest point (both oscillators in phase) lands on the grid
-    for (int test = 0; test < 3; ++test)
+    for (int test = 0; test < 5; ++test)
     {
         const int note = test == 1 ? 55 : 31;
         Engine e;
@@ -360,6 +360,8 @@ int main(int argc, char** argv)
         e.params[pWave] = kWave808Sine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0;
         e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pPhaseReset] = 1;
         e.params[pOsc2Level] = 0; e.params[pOsc2Detune] = 8;                 // 1/4 at 120 bpm = 2 Hz
+        if (test == 3) e.params[pOsc2Beat] = 25;                               // loudest a quarter into each beat
+        if (test == 4) { e.params[pWave] = kWavePolySaw; e.params[pOsc2Octave] = 1; }   // beats against harmonic 2
         const double ppq0 = 0.3;
         std::vector<float> x(sr * 2);
         size_t pos = 0;
@@ -367,7 +369,7 @@ int main(int argc, char** argv)
         while (pos < x.size())
         {
             const uint32_t blk = uint32_t(std::min<size_t>(256, x.size() - pos));
-            e.setTransport(test == 2, ppq0 + double(pos) / sr * 2.0, 120.0);
+            e.setTransport(test == 2 || test == 3, ppq0 + double(pos) / sr * 2.0, 120.0);
             if (first) { e.noteOn(note, 127); first = false; }
             e.render(&x[pos], blk); pos += blk;
         }
@@ -387,9 +389,11 @@ int main(int argc, char** argv)
         ok = ok && std::fabs(period - 0.5) < 0.02;
         double where = peaks.empty() ? -1 : peaks[0];
         if (test == 2) ok = ok && std::fabs(std::fmod(where - 0.35, 0.5)) < 0.02;   // ppq 1.0 at t = 0.35 s
+        if (test == 3) ok = ok && std::fabs(std::fmod(where - 0.475, 0.5)) < 0.02;  // ppq 1.25 at t = 0.475 s
+        if (test == 4) { const double m = std::fmod(where, 0.5); ok = ok && std::min(m, 0.5 - m) < 0.02; }   // RESET: loudest on the note start
         if (!ok) ++failures;
         printf("osc2_beat_%-20s period %.3f s (want 0.5), first peak %.3f s  %s\n",
-               test == 0 ? "G1" : test == 1 ? "G3" : "G1_grid", period, where, ok ? "ok" : "FAIL");
+               test == 0 ? "G1" : test == 1 ? "G3" : test == 2 ? "G1_grid" : test == 3 ? "G1_grid_beat25" : "G1_saw_octave", period, where, ok ? "ok" : "FAIL");
     }
     {   // Off: osc 2 doubles osc 1 exactly (+6 dB)
         double rms[2];

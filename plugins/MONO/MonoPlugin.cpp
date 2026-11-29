@@ -74,6 +74,7 @@ protected:
         case pPhaseReset:
         case pOutPhase:
         case pIgnoreNoteOff:
+        case pOsc2Octave:
             p.hints |= kParameterIsBoolean;
             break;
         default: break;

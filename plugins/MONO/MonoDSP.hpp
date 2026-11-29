@@ -39,6 +39,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pIgnoreNoteOff,    // OSC: on = key releases are ignored, the amp envelope's decay ends each note
     pOsc2Level,        // OSC: second oscillator (a copy of the selected wave), -60 = off
     pOsc2Detune,       // OSC: osc 2 sits this many Hz above osc 1 so the two beat at a tempo-synced rate
+    pOsc2Beat,         // OSC DET: where in the division the beating is loudest (0..100 %, 0 = on the grid line)
+    pOsc2Octave,       // OSC DET: on = osc 2 one octave up
     kParamCount
 };
 
@@ -112,6 +114,8 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "ignore_noteoff", "Ignore Off",      "",   0, 1, 0,        0, true  },   // on = notes ring until the amp decay ends
     { "osc2_level",   "Osc 2 Level",       "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
     { "osc2_detune",  "Osc 2 Detune",      "",   0, 16, 0,       0, true  },   // kDetuneCount - 1; 0 = no detune
+    { "osc2_beat",    "Osc 2 Beat",        "%",  0, 100, 0,      0, false },   // loudest point, as a share of the division
+    { "osc2_octave",  "Osc 2 Octave",      "",   0, 1, 0,        0, true  },   // on = one octave up
 };
 
 // Osc 2 detune: osc 2 runs a fixed number of Hz above osc 1, so the two beat (and the whole combined wave
@@ -1302,8 +1306,11 @@ public:
         const float tOsc = dbToGain(params[pOscLevel]);
         const float tSub = dbToGain(params[pSubLevel]);
         const float tOsc2 = dbToGain(params[pOsc2Level]);
+        const bool osc2Up = params[pOsc2Octave] > 0.5f;
         const double beatInc = beatHz() / (fSr * kOversample);   // beat phase per oversampled sample
         if (beatInc == 0.0) fBeatPhase = 0.0;                    // Off: osc 2 doubles osc 1 exactly
+        // Beat: the beating's loudest point (both oscillators in phase) moves this far into each division
+        const float tBeat = beatInc == 0.0 ? 0.0f : params[pOsc2Beat] * 0.01f;
         const float tOut = dbToGain(params[pOutput]);
         const float tCut = float(std::log2(cutoffKnobHz(int(params[pFilterMode] + 0.5f), params[pCutoff] * 0.01)));
         const float tRes = params[pResonance] * 0.01f;
@@ -1312,7 +1319,7 @@ public:
         const float tTone = params[pDriveTone];   // -100 darker .. 0 flat .. +100 brighter
         if (!fSmoothInit)
         {
-            sOsc = tOsc; sSub = tSub; sOsc2 = tOsc2; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
+            sOsc = tOsc; sSub = tSub; sOsc2 = tOsc2; sBeat = tBeat; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
             fSmoothInit = true;
         }
         const float a = 1.0f - std::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
@@ -1321,6 +1328,10 @@ public:
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
+        // a saw's 2nd harmonic is inverted against its fundamental: one octave up, osc 2 starts half a cycle
+        // later so the loudest point of the beating stays where Beat puts it
+        const bool sawWave = wave == kWaveFatSaw || wave == kWaveAcidSaw || wave == kWavePolySaw || wave == kWaveSHSaw || wave == kWaveMSSaw;
+        const double octFlip = (osc2Up && sawWave) ? 0.5 : 0.0;
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
@@ -1335,7 +1346,7 @@ public:
 
         for (uint32_t n = 0; n < frames; ++n)
         {
-            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOsc2 += (tOsc2 - sOsc2) * a; sOut += (tOut - sOut) * a;
+            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOsc2 += (tOsc2 - sOsc2) * a; sBeat += (tBeat - sBeat) * a; sOut += (tOut - sOut) * a;
             sCut += (tCut - sCut) * a; sRes += (tRes - sRes) * a; sDrive += (tDrive - sDrive) * a; sFDrive += (tFDrive - sFDrive) * a; sTone += (tTone - sTone) * a;
             // brighter: shelf +0..+12 dB at 1.5 kHz / darker: low pass 20 kHz .. 400 Hz (exponential)
             const double toneBoost = sTone > 0.0f ? std::pow(10.0, 0.12 * double(sTone) / 20.0) : 1.0;
@@ -1383,11 +1394,13 @@ public:
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
                     double o = fOsc.main(v.osc, wave, dt, hz, osSr) * sOsc;
-                    // osc 2: the same wave, beatHz above osc 1 (follows glide, pitch envelope and the 808 drop)
+                    // osc 2: the same wave, beatHz above osc 1 (follows glide, pitch envelope and the 808 drop).
+                    // One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at the same rate.
                     if (sOsc2 > 0.00001f)
                     {
-                        v.osc2.phase = wrap1(v.osc.phase + fBeatPhase);
-                        const double hz2 = hz + beatInc * osSr;
+                        const double mul = osc2Up ? 2.0 : 1.0;
+                        v.osc2.phase = wrap1(mul * v.osc.phase + fBeatPhase - double(sBeat) + octFlip);
+                        const double hz2 = mul * hz + beatInc * osSr;
                         o += fOsc.main(v.osc2, wave, std::min(hz2 / osSr, 0.5), hz2, osSr) * sOsc2;
                     }
                     if (sSub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * sSub;
@@ -1461,7 +1474,7 @@ private:
     double fBpm = 120.0, fPpqBlock = 0;
     bool fTransport = false;
     uint64_t fSampInBlock = 0;
-    float sOsc2 = 0;
+    float sOsc2 = 0, sBeat = 0;
     float sOsc = 1, sSub = 0, sOut = 1, sCut = 14, sRes = 0, sDrive = 0, sFDrive = 0, sTone = 0;
 };
 

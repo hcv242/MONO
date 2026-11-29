@@ -34,7 +34,7 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = -52           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module)
+DX = 38            # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC DET added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 ROUTES = ["Pre Filter", "Post Filter"]
@@ -565,24 +565,18 @@ toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcol
 # 1-SHOT (orange = key releases are ignored: the amp envelope's decay ends each note)
 toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 
-# osc 2 (a copy of the selected wave) in the OSC header, the only free space: LEVEL in dB (-60 = off) and
-# DETUNE, osc 2's offset in Hz chosen so the two oscillators beat once per note division at the host tempo
-def header_box(vst_name, short, rect, ptype, mn, mx, init, units=None, enum=None, taper=0, exponent=1.0):
-    x_, y_ = pslot()
-    b = add({"maxclass": "live.numbox", "varname": vst_name,
-             "patching_rect": [x_, y_, 44, 15], "presentation": 1, "presentation_rect": rect,
-             "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
-             "fontname": FONT, "fontsize": 8.5, "textjustification": 1,
-             "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
-             "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
-             "saved_attribute_attributes": saved(vst_name, short, ptype, mn, mx, init, 9 if units else 0, units,
-                                                 exponent, enum=enum)})
-    wire_param(b, vst_name, mn, mx, taper, x_, y_)
-    return b
+# 1b ── OSC DET: osc 2, a copy of the selected wave. DETUNE puts osc 2 a fixed number of Hz above osc 1 so the
+# two beat once per note division at the host tempo; BEAT sets where in that division the beating is loudest
+# (0 % = on the grid line); +1 OCT raises osc 2 an octave (it then beats against osc 1's 2nd harmonic).
+x = 140; w = 86
+section("OSC DET", x, w)
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
-header_box("Osc 2 Level", "Osc2 Lvl", [52, 8, 38, 15], 0, -60, 6.0206, -60, units="%.0f dB", taper="db")
-header_box("Osc 2 Detune", "Osc2 Det", [93, 8, 38, 15], 2, 0, len(DETUNES) - 1, 0, enum=DETUNES)
+dd = menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(dd, len(DETUNES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
+knob_at(x + (w - K) / 2.0, ROW1_Y, "Osc 2 Level", "Osc2 Lvl", 0, 2, 0, "gain", "LEVEL", 99, vrange=(-60, 6.0206))   # off by default
+knob_at(x + (w - K) / 2.0, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
+toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + (w - 52) / 2.0, CAP2 + 12, 52, 12], size=8.0, offcolor=SLATE)
 
 # 2 ── FILTER: type+slope in one menu
 x = 192 + DX; w = 132
