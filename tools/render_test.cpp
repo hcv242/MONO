@@ -188,6 +188,43 @@ int main(int argc, char** argv)
         printf("%-30s level 10 ms after key up %.6f, max step %.3f  %s\n", "key_up_ends_note", tail, jump, ok ? "ok" : "FAIL");
     }
 
+    // Ignore Note Off: the key release changes nothing, the amp decay (300 ms here) ends the note
+    {
+        Engine e;
+        e.setSampleRate(sr);
+        e.params[pWave] = kWaveFatSaw; e.params[pAmpDecay] = 300; e.params[pIgnoreNoteOff] = 1;
+        std::vector<float> x(size_t(sr / 2));
+        e.noteOn(31, 127);
+        e.render(x.data(), uint32_t(sr / 20));
+        e.noteOff(31);
+        e.render(x.data() + sr / 20, uint32_t(x.size() - sr / 20));
+        double after = 0, tail = 0;
+        for (size_t i = size_t(sr / 10); i < size_t(sr / 10 + sr / 20); ++i) after = std::max(after, double(std::fabs(x[i])));   // 50..100 ms after key up
+        for (size_t i = size_t(sr * 0.40); i < x.size(); ++i) tail = std::max(tail, double(std::fabs(x[i])));                     // 100 ms past the decay (filter tail gone)
+        const bool ok = after > 0.1 && tail < 1e-4;
+        if (!ok) ++failures;
+        printf("%-30s level after key up %.3f, after the decay %.6f  %s\n", "ignore_note_off", after, tail, ok ? "ok" : "FAIL");
+    }
+
+    // 808 Sine: each note starts an octave high and falls to its pitch within ~160 ms
+    {
+        Engine e;
+        e.setSampleRate(sr);
+        e.params[pWave] = kWave808Sine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0;
+        e.params[pAmpDecay] = 2000; e.params[pAmpDecayCurve] = 0; e.params[pPhaseReset] = 1;
+        std::vector<float> x(size_t(sr / 2));
+        e.noteOn(45, 127);   // 110 Hz
+        e.render(x.data(), uint32_t(x.size()));
+        auto crossings = [&](size_t a, size_t b) { int c = 0; for (size_t i = a + 1; i < b; ++i) if (x[i - 1] < 0 && x[i] >= 0) ++c; return c; };
+        size_t c0 = 0, c1 = 0;   // the first full cycle after the first 1 ms
+        for (size_t i = size_t(sr / 1000); i < x.size() && !c1; ++i) if (x[i - 1] < 0 && x[i] >= 0) { if (c0) c1 = i; else c0 = i; }
+        const double early = double(sr) / double(c1 - c0);
+        const double late = crossings(size_t(sr * 0.25), size_t(sr * 0.45)) / 0.2;
+        const bool ok = early > 160 && std::fabs(late - 110) < 10;
+        if (!ok) ++failures;
+        printf("%-30s %.0f Hz at the start, %.0f Hz later (note 110 Hz)  %s\n", "808_sine_pitch_drop", early, late, ok ? "ok" : "FAIL");
+    }
+
     // legato: a note played while another key is held keeps the envelope going and glides the pitch;
     // the same notes played detached retrigger the envelope
     for (int legato = 0; legato < 2; ++legato)

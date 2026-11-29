@@ -35,6 +35,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pPAttack, pPDecay, pPAttackCurve, pPDecayCurve, pPitchDepth,
     // hidden (fixed in the device)
     pBellFreq, pBellQ,
+    // added later, kept at the end so the existing parameter indices don't move
+    pIgnoreNoteOff,    // OSC: on = key releases are ignored, the amp envelope's decay ends each note
     kParamCount
 };
 
@@ -102,6 +104,8 @@ static const ParamInfo kParamInfo[kParamCount] = {
     // hidden (fixed in the device)
     { "bell_freq",    "Bell Freq",         "Hz", 20, 20000, 300, 1, false },
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
+    // added later
+    { "ignore_noteoff", "Ignore Off",      "",   0, 1, 0,        0, true  },   // on = notes ring until the amp decay ends
 };
 
 // Cutoff knob: each filter sweeps the range of the original's panel knob, exponential like the hardware.
@@ -138,12 +142,21 @@ static const char* const kFilterModeNames[kFiltModeCount] = {
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
-enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWaveMSTri, kWaveCount };
+enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWave808Sine, kWaveCount };
 static_assert(kWaveCount == 11, "update the osc_wave range in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
     "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
-    "MS-20 Saw", "MS-20 Square", "MS-20 Triangle"
+    "MS-20 Saw", "MS-20 Square", "808 Sine"
 };
+// 808 Sine: a TR-808 bass drum style sine. Each note starts k808Drop semitones high and falls to its pitch
+// (exponential, time constant k808Tau, reaching the note exactly after k808Len). Legato notes don't restart it.
+static constexpr double k808Drop = 12.0, k808TauMs = 20.0, k808LenMs = 160.0;
+static inline double drop808(double tMs)
+{
+    if (tMs >= k808LenMs) return 0.0;
+    const double end = std::exp(-k808LenMs / k808TauMs);
+    return k808Drop * (std::exp(-tMs / k808TauMs) - end) / (1.0 - end);
+}
 enum SubWave { kSubSquare = 0, kSubSine, kSubWaveCount };
 static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };
 
@@ -719,7 +732,7 @@ struct Oscillator {
     double acidNorm, acidDc;
     double gFat = 0, gFatSq = 0, gAcidRound = 0;   // fixed shaping filters (set per sample rate)
     double gSHReset = 0, gSHEdge = 0, gSHCouple = 0;
-    double gMSReset = 0, gMSEdge = 0, gMSCouple = 0, gMSTri = 0;
+    double gMSReset = 0, gMSEdge = 0, gMSCouple = 0;
 
     Oscillator()
     {
@@ -739,7 +752,6 @@ struct Oscillator {
         gMSReset = coefG(11000.0, osSr);
         gMSEdge = coefG(16000.0, osSr);
         gMSCouple = coefG(25.0, osSr);
-        gMSTri = coefG(9000.0, osSr);
     }
 
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
@@ -791,8 +803,7 @@ struct Oscillator {
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         // MS-20 VCO: a ramp core with a slower reset than the SH-101's, the square from a comparator on it,
-        // and the triangle folded from the ramp by a rectifier (so its tips are a little rounded). All leave
-        // through a higher AC-coupling corner (25 Hz), which makes the square's tops tilt on low notes.
+        // both leave through a higher AC-coupling corner (25 Hz), which makes the square's tops tilt on low notes.
         case kWaveMSSaw:
         {
             const double y = onePoleTPT(o.lp, blepSaw(p, dt), gMSReset);
@@ -803,12 +814,8 @@ struct Oscillator {
             const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gMSEdge);
             return y - onePoleTPT(o.hp, y, gMSCouple);
         }
-        case kWaveMSTri:
-        {
-            const double tri = 1.0 - 4.0 * std::fabs(wrap1(p + 0.25) - 0.5);   // corners only bend the slope: no BLEP needed at 4x
-            const double y = onePoleTPT(o.lp, tri, gMSTri);
-            return y - onePoleTPT(o.hp, y, gMSCouple);
-        }
+        case kWave808Sine:        // TR-808 bass drum style: a sine, gently rounded at the peaks (the pitch drop is in render)
+            return std::tanh(0.8 * std::sin(2.0 * kPi * p)) / std::tanh(0.8);
         }
     }
 
@@ -1030,6 +1037,7 @@ struct Voice {
     bool choking = false;
     int silentCount = 0;
     uint64_t age = 0;
+    double t808Ms = 0;         // time since the note started, for the 808 Sine pitch drop
     Saturator sat;
     ToneShelf tone;
 };
@@ -1100,6 +1108,7 @@ public:
         v.osc.resetFilters();
         fFreeHz = baseHz(note);
         v.amp.trigger(); v.fenv.trigger(); v.penv.trigger();
+        v.t808Ms = 0;
         v.filter.reset();
         v.sat.reset();
         v.tone.reset();
@@ -1146,6 +1155,8 @@ public:
         int n = 0;
         for (int i = 0; i < fHeldCount; ++i) if (fHeld[i] != note) fHeld[n++] = fHeld[i];
         fHeldCount = n;
+        // Ignore Note Off: key releases change nothing; the amp envelope's decay ends the note
+        if (params[pIgnoreNoteOff] > 0.5f) return;
         // releasing the newest key while older ones are still down glides back to the last of them
         if (wasTop && fHeldCount > 0)
             if (Voice* cur = currentVoice()) glideTo(*cur, fHeld[fHeldCount - 1]);
@@ -1183,6 +1194,7 @@ public:
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
         const double chokeStep = 1.0 / (0.003 * osSr);
+        const double msPerOs = 1000.0 / osSr;
         const int driveType = std::clamp(int(params[pDriveType] + 0.5f), 0, kDrvTypeCount - 1);
         const double toneGc = std::tan(kPi * 1500.0 / osSr);
         const double toneG = toneGc / (1.0 + toneGc);
@@ -1226,8 +1238,9 @@ public:
                 {
                     if (v.glidePos < 1.0)
                         v.glidePos = std::min(1.0, v.glidePos + glideStep);
-                    const double note = gliding(v)
-                                      + params[pTune] + double(pitE) * params[pPitchDepth];
+                    double note = gliding(v)
+                                + params[pTune] + double(pitE) * params[pPitchDepth];
+                    if (wave == kWave808Sine) { note += drop808(v.t808Ms); v.t808Ms += msPerOs; }
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
                     double o = fOsc.main(v.osc, wave, dt, hz, osSr) * sOsc;

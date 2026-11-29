@@ -19,7 +19,7 @@ public:
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Kick synth: oscillator (6 waveforms + sub), amp/filter/pitch envelopes, multimode filter, drive."; }
+    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (11 waveforms + sub), amp/filter/pitch envelopes, multimode filter, drive."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(1, 0, 0); }
@@ -64,6 +64,7 @@ protected:
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
         case pPhaseReset:
         case pOutPhase:
+        case pIgnoreNoteOff:
             p.hints |= kParameterIsBoolean;
             break;
         default: break;

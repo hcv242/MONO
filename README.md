@@ -17,7 +17,7 @@ Todo o processamento (oscilador, envelopes, filtros e drive) corre a **4x** a ta
 e é decimado com um FIR de 127 coeficientes (Kaiser). Latência: ~15 samples (0,3 ms a 44,1 kHz).
 
 ## Oscilador
-Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
+Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
 
 | Onda | Carácter |
 |---|---|
@@ -25,7 +25,8 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | TB-303 Saw / TB-303 Square | Roland TB-303: rampa curva (carga de condensador); o quadrado tem arestas suaves e topos que descaem |
 | Juno-60 Saw / Juno-60 Square | Roland Juno-60 (DCO): formas limpas e exactas |
 | SH-101 Saw / SH-101 Square | Roland SH-101 (VCO): rampa ascendente com o reset do integrador ligeiramente arredondado; o quadrado sai de um comparador sobre a mesma rampa; ambos com o acoplamento AC do VCO. Estrutura do `Vco101` do [palmereta/audio_tools](https://github.com/palmereta/audio_tools) at101v (AGPL-3.0) |
-| MS-20 Saw / MS-20 Square / MS-20 Triangle | Korg MS-20 (VCO): rampa com um reset um pouco mais lento que o do SH-101; quadrado de um comparador sobre a rampa; triângulo dobrado da rampa por um rectificador (pontas ligeiramente arredondadas), como no VCO-1 do MS-20. Acoplamento AC a 25 Hz, que inclina o topo do quadrado nas notas graves. Escrito para o MONO |
+| MS-20 Saw / MS-20 Square | Korg MS-20 (VCO): rampa com um reset um pouco mais lento que o do SH-101; quadrado de um comparador sobre a rampa. Acoplamento AC a 25 Hz, que inclina o topo do quadrado nas notas graves. Escrito para o MONO |
+| 808 Sine | Seno ao estilo do bombo da TR-808: cada nota começa uma oitava acima e cai até à nota (exponencial, constante de tempo de 20 ms, chega à nota aos 160 ms). Picos ligeiramente arredondados. As notas legato não reiniciam a queda. Escrito para o MONO |
 
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
@@ -38,6 +39,7 @@ Seis formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide.
   Ao largar a última tecla com outras ainda em baixo, volta (com glide) à anterior.
 * **Monofónico, sem release**: só soa uma nota de cada vez (a última tocada). Ao largar a última tecla a nota acaba logo (fade de 3 ms para não dar clique); enquanto a tecla está em baixo, o som segue o envelope de amplitude (attack + decay).
+* **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas.
 
 `Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
 
@@ -55,11 +57,12 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 
 | Grupo | Parâmetro | Intervalo | Notas |
 |---|---|---|---|
-| Osc | Wave | Moog / TB-303 / Juno-60 / SH-101, Saw / Square; MS-20 Saw / Square / Triangle | |
+| Osc | Wave | Moog / TB-303 / Juno-60 / SH-101 / MS-20, Saw / Square; 808 Sine | |
 | | Osc Level | −60 … +6 dB | |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
+| | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |
 | | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
 | | Glide | 0 … 2000 **ms** | só nas notas legato |
 | | Tune | ±24 st | |
