@@ -30,6 +30,13 @@ Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
+* **Osc 2 (Reese)**: uma cópia da forma de onda escolhida, com duas caixas no cabeçalho do OSC: o nível (`Osc 2 Level`, −60 dB = desligado, por defeito)
+  e o desafino (`Osc 2 Detune`). O desafino não é em cents: o osc 2 fica um número fixo de Hz acima do osc 1, por isso os dois batem
+  (e a onda combinada repete-se) sempre ao mesmo ritmo, em qualquer nota. Esse ritmo é uma divisão do tempo do projecto
+  (4 Bars … 1/32, com pontuadas D e tercinas T; 1/4 = bpm / 60 Hz), lido do host (no Live, através do vst~, que segue o transporte do Live).
+  Com o transporte a tocar, o batimento fica preso à posição da música: os dois osciladores estão em fase (o ponto mais forte) em cada divisão da grelha.
+  Parado, corre livre ao mesmo ritmo; com RESET ligado cada nota começa com os dois em fase. `Off` = sem desafino (o osc 2 só reforça o osc 1).
+  O osc 2 segue o glide, o envelope de pitch e a queda do 808 Sine (o batimento mantém-se durante o glide e a queda); o sub segue só o osc 1.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
   Para automatizar a fase nota a nota: no plugin VST3, uma mudança de parâmetro no mesmo bloco de áudio da nota (ou antes) é sempre aplicada antes da nota. No device Max for Live, as notas esperam 3 ms antes de chegar ao plugin, para que a automação enviada pelo Live ao mesmo tempo chegue primeiro (0 ms falhava, e buffers de áudio maiores precisavam de mais de 1 ms); o device declara esse atraso ao Live como latência (Defined Latency, em amostras), por isso a Delay Compensation do Live alinha o MONO com as outras pistas automaticamente.
@@ -60,6 +67,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Osc | Wave | Moog / TB-303 / Juno-60 / SH-101 / MS-20, Saw / Square; 808 Sine | |
 | | Osc Level | −60 … +6 dB | |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
+| | Osc 2 Level | −60 … +6 dB | cópia da onda do osc; −60 = desligado (por defeito) |
+| | Osc 2 Detune | Off, 4 Bars … 1/32 | batimento osc 1 / osc 2 sincronizado com o tempo do host |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |

@@ -19,7 +19,7 @@ public:
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (11 waveforms + sub), amp/filter/pitch envelopes, multimode filter, drive."; }
+    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (11 waveforms + sub + tempo-synced detuned copy), amp/filter/pitch envelopes, multimode filter, drive."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(1, 0, 0); }
@@ -61,6 +61,7 @@ protected:
         case pSubWave:     setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); }); break;
         case pDriveRoute:  setEnum(kRouteCount, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
+        case pOsc2Detune:  setEnum(kDetuneCount, [](int i) { return String(kDetuneNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
         case pPhaseReset:
         case pOutPhase:
@@ -83,6 +84,14 @@ protected:
         float* const L = outputs[0];
         float* const R = outputs[1];
         uint32_t pos = 0;
+
+        // host tempo and song position (quarter notes) for the Osc 2 Detune beat sync
+        const TimePosition& tp = getTimePosition();
+        double ppq = 0.0;
+        if (tp.bbt.valid && tp.bbt.ticksPerBeat > 0.0 && tp.bbt.beatType > 0.0f)
+            ppq = (tp.bbt.barStartTick / tp.bbt.ticksPerBeat + (tp.bbt.beat - 1) + tp.bbt.tick / tp.bbt.ticksPerBeat)
+                * 4.0 / tp.bbt.beatType;
+        fEngine.setTransport(tp.playing && tp.bbt.valid, ppq, tp.bbt.beatsPerMinute);
 
         for (uint32_t m = 0; m <= midiCount; ++m)
         {

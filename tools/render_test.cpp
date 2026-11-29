@@ -325,6 +325,79 @@ int main(int argc, char** argv)
         if (!ok) ++failures;
         printf("moog_selfosc_%-17.0f res 90 %.4f / res 100 %.3f at %.0f Hz  %s\n", fc, amp[0], amp[1], hz, ok ? "ok" : "FAIL");
     }
+    // Osc 2 Detune: two 808 sines (after the drop) beat at the tempo division on every note; with the host
+    // playing, the loudest point (both oscillators in phase) lands on the grid
+    for (int test = 0; test < 3; ++test)
+    {
+        const int note = test == 1 ? 55 : 31;
+        Engine e;
+        e.setSampleRate(sr);
+        e.params[pWave] = kWave808Sine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0;
+        e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pPhaseReset] = 1;
+        e.params[pOsc2Level] = 0; e.params[pOsc2Detune] = 8;                 // 1/4 at 120 bpm = 2 Hz
+        const double ppq0 = 0.3;
+        std::vector<float> x(sr * 2);
+        size_t pos = 0;
+        bool first = true;
+        while (pos < x.size())
+        {
+            const uint32_t blk = uint32_t(std::min<size_t>(256, x.size() - pos));
+            e.setTransport(test == 2, ppq0 + double(pos) / sr * 2.0, 120.0);
+            if (first) { e.noteOn(note, 127); first = false; }
+            e.render(&x[pos], blk); pos += blk;
+        }
+        // RMS over 10 ms windows from 0.3 s; amplitude peaks of the beating
+        const int W = sr / 100;
+        std::vector<double> env;
+        for (size_t i = size_t(0.3 * sr); i + W <= x.size(); i += W)
+        {
+            double a = 0; for (int k = 0; k < W; ++k) a += double(x[i + k]) * x[i + k];
+            env.push_back(std::sqrt(a / W));
+        }
+        std::vector<double> peaks;
+        for (size_t i = 2; i + 2 < env.size(); ++i)
+            if (env[i] >= env[i - 1] && env[i] > env[i + 1] && env[i] >= env[i - 2] && env[i] > env[i + 2]) peaks.push_back(0.3 + (i + 0.5) * 0.01);
+        bool ok = peaks.size() >= 2;
+        double period = ok ? (peaks.back() - peaks.front()) / (peaks.size() - 1) : 0;
+        ok = ok && std::fabs(period - 0.5) < 0.02;
+        double where = peaks.empty() ? -1 : peaks[0];
+        if (test == 2) ok = ok && std::fabs(std::fmod(where - 0.35, 0.5)) < 0.02;   // ppq 1.0 at t = 0.35 s
+        if (!ok) ++failures;
+        printf("osc2_beat_%-20s period %.3f s (want 0.5), first peak %.3f s  %s\n",
+               test == 0 ? "G1" : test == 1 ? "G3" : "G1_grid", period, where, ok ? "ok" : "FAIL");
+    }
+    {   // Off: osc 2 doubles osc 1 exactly (+6 dB)
+        double rms[2];
+        for (int k = 0; k < 2; ++k)
+        {
+            Engine e; e.setSampleRate(sr);
+            e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pPhaseReset] = 1;
+            e.params[pOsc2Level] = k ? 0.f : -60.f; e.params[pOsc2Detune] = 0;
+            std::vector<float> x(sr / 2); e.noteOn(40, 127); e.render(x.data(), uint32_t(x.size()));
+            double a = 0; for (float v : x) a += double(v) * v; rms[k] = std::sqrt(a / x.size());
+        }
+        const double db = 20 * std::log10(rms[1] / rms[0]);
+        const bool ok = std::fabs(db - 6.02) < 0.1;
+        if (!ok) ++failures;
+        printf("osc2_off_doubles               %+.2f dB (want +6.02)  %s\n", db, ok ? "ok" : "FAIL");
+    }
+    {   // demo: Reese, Moog saw + osc 2 at 1/4, 140 bpm, Moog 24
+        Engine e; e.setSampleRate(sr);
+        e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltFat24; e.params[pCutoff] = knobFor(kFiltFat24, 900);
+        e.params[pResonance] = 20; e.params[pFilterEnvAmt] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
+        e.params[pOsc2Level] = 0; e.params[pOsc2Detune] = 8; e.params[pGlide] = 80;
+        const int notes[4] = {31, 31, 34, 29};
+        std::vector<float> x(size_t(sr * 60.0 / 140.0 * 16));
+        size_t pos = 0; const size_t bar = size_t(sr * 60.0 / 140.0 * 4);
+        while (pos < x.size())
+        {
+            const uint32_t blk = uint32_t(std::min<size_t>({256, x.size() - pos, bar - pos % bar}));
+            e.setTransport(true, double(pos) / sr * 140.0 / 60.0, 140.0);
+            if (pos % bar == 0) { const int nn = notes[(pos / bar) % 4]; if (pos) e.noteOff(notes[(pos / bar - 1) % 4]); e.noteOn(nn, 110); }
+            e.render(&x[pos], blk); pos += blk;
+        }
+        writeWav(dir + "/osc2_reese_140bpm_quarter.wav", x, sr);
+    }
     printf(failures ? "FAILURES: %d\n" : "all ok\n", failures);
     return failures;
 }

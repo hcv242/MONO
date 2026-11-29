@@ -19,6 +19,7 @@
 #define DISTRHO_PLUGIN_WANT_MIDI_INPUT 1
 #define DISTRHO_PLUGIN_WANT_PROGRAMS   0
 #define DISTRHO_PLUGIN_WANT_STATE      0
+#define DISTRHO_PLUGIN_WANT_TIMEPOS    1   // host tempo + song position for the Osc 2 Detune beat sync
 
 #define DISTRHO_PLUGIN_VST3_CATEGORIES "Instrument|Drum"
 #define DISTRHO_PLUGIN_CLAP_FEATURES   "instrument", "drum-machine", "synthesizer", "mono"

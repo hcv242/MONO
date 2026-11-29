@@ -37,6 +37,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pBellFreq, pBellQ,
     // added later, kept at the end so the existing parameter indices don't move
     pIgnoreNoteOff,    // OSC: on = key releases are ignored, the amp envelope's decay ends each note
+    pOsc2Level,        // OSC: second oscillator (a copy of the selected wave), -60 = off
+    pOsc2Detune,       // OSC: osc 2 sits this many Hz above osc 1 so the two beat at a tempo-synced rate
     kParamCount
 };
 
@@ -106,6 +108,22 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
     // added later
     { "ignore_noteoff", "Ignore Off",      "",   0, 1, 0,        0, true  },   // on = notes ring until the amp decay ends
+    { "osc2_level",   "Osc 2 Level",       "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
+    { "osc2_detune",  "Osc 2 Detune",      "",   0, 16, 0,       0, true  },   // kDetuneCount - 1; 0 = no detune
+};
+
+// Osc 2 detune: osc 2 runs a fixed number of Hz above osc 1, so the two beat (and the whole combined wave
+// repeats) at that rate on every note. The rate is one cycle per note division at the host tempo:
+// 1/4 = bpm / 60 Hz. While the host plays, the beating is locked to the song position (a beat peak on
+// the grid); stopped, it free-runs at the same rate.
+static constexpr int kDetuneCount = 17;
+static const char* const kDetuneNames[kDetuneCount] = {
+    "Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
+    "1/16", "1/16T", "1/32"
+};
+// length of one beating cycle in quarter notes (0 = off), slowest to fastest
+static const double kDetuneQuarters[kDetuneCount] = {
+    0, 16, 8, 4, 3, 2, 1.5, 4.0 / 3.0, 1, 0.75, 2.0 / 3.0, 0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125
 };
 
 // Cutoff knob: each filter sweeps the range of the original's panel knob, exponential like the hardware.
@@ -1040,6 +1058,7 @@ struct Voice {
     float vel = 1.0f;
     float velNorm = 1.0f;      // raw MIDI velocity 0..1
     OscState osc;
+    OscState osc2;             // second oscillator: its phase is osc's plus the engine's beat phase
     Envelope amp, fenv, penv;
     MultiFilter filter;
     float choke = 1.0f;        // fades to 0 when stolen
@@ -1115,6 +1134,11 @@ public:
             v.osc.subPhase = fFree.subPhase;
         }
         v.osc.resetFilters();
+        v.osc2.resetFilters();
+        // osc 2: while the host plays, the beating restarts from the song position (locked to the grid);
+        // stopped, a phase-reset note starts both oscillators together, a free-running one keeps the beat going
+        if (fTransport) fBeatPhase = beatPhaseAtNow();
+        else if (params[pPhaseReset] > 0.5f) fBeatPhase = 0.0;
         fFreeHz = baseHz(note);
         v.amp.trigger(); v.fenv.trigger(); v.penv.trigger();
         v.t808Ms = 0;
@@ -1174,6 +1198,33 @@ public:
             for (auto& v : fVoices) if (v.active) v.choking = true;
     }
 
+    // host transport, once per audio block, before render(): playing + song position in quarter notes
+    void setTransport(bool playing, double ppq, double bpm)
+    {
+        fBpm = (bpm > 1.0 && bpm < 1000.0) ? bpm : 120.0;
+        fTransport = playing;
+        fPpqBlock = ppq;
+        fSampInBlock = 0;
+        if (!playing) return;
+        const double target = beatPhaseAtNow();
+        double err = target - fBeatPhase;
+        err -= std::floor(err + 0.5);
+        // keep the beat phase on the grid: the rates match, so the error is tiny unless the song position
+        // jumped (loop, locate). A jump is applied now only when no note sounds; otherwise at the next note.
+        bool sounding = false;
+        for (auto& v : fVoices) if (v.active) sounding = true;
+        if (std::fabs(err) < 0.01 || !sounding) fBeatPhase = target;
+    }
+
+    double detuneQuarters() const { return kDetuneQuarters[std::clamp(int(params[pOsc2Detune] + 0.5f), 0, kDetuneCount - 1)]; }
+    double beatHz() const { const double q = detuneQuarters(); return q > 0.0 ? fBpm / 60.0 / q : 0.0; }
+    double beatPhaseAtNow() const
+    {
+        const double q = detuneQuarters();
+        if (q <= 0.0) return 0.0;
+        return wrap1((fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q);
+    }
+
     void allNotesOff() { fHeldCount = 0; for (auto& v : fVoices) if (v.active) v.choking = true; }
 
     // renders mono into out (adds nothing; overwrites)
@@ -1182,6 +1233,9 @@ public:
         // smoothed targets
         const float tOsc = dbToGain(params[pOscLevel]);
         const float tSub = dbToGain(params[pSubLevel]);
+        const float tOsc2 = dbToGain(params[pOsc2Level]);
+        const double beatInc = beatHz() / (fSr * kOversample);   // beat phase per oversampled sample
+        if (beatInc == 0.0) fBeatPhase = 0.0;                    // Off: osc 2 doubles osc 1 exactly
         const float tOut = dbToGain(params[pOutput]);
         const float tCut = float(std::log2(cutoffKnobHz(int(params[pFilterMode] + 0.5f), params[pCutoff] * 0.01)));
         const float tRes = params[pResonance] * 0.01f;
@@ -1190,7 +1244,7 @@ public:
         const float tTone = params[pDriveTone];   // -100 darker .. 0 flat .. +100 brighter
         if (!fSmoothInit)
         {
-            sOsc = tOsc; sSub = tSub; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
+            sOsc = tOsc; sSub = tSub; sOsc2 = tOsc2; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
             fSmoothInit = true;
         }
         const float a = 1.0f - std::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
@@ -1210,7 +1264,7 @@ public:
 
         for (uint32_t n = 0; n < frames; ++n)
         {
-            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOut += (tOut - sOut) * a;
+            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOsc2 += (tOsc2 - sOsc2) * a; sOut += (tOut - sOut) * a;
             sCut += (tCut - sCut) * a; sRes += (tRes - sRes) * a; sDrive += (tDrive - sDrive) * a; sFDrive += (tFDrive - sFDrive) * a; sTone += (tTone - sTone) * a;
             // brighter: shelf +0..+12 dB at 1.5 kHz / darker: low pass 20 kHz .. 400 Hz (exponential)
             const double toneBoost = sTone > 0.0f ? std::pow(10.0, 0.12 * double(sTone) / 20.0) : 1.0;
@@ -1230,6 +1284,7 @@ public:
             {
             // the free-running oscillator keeps turning between notes, at the last note's pitch
             Oscillator::advance(fFree, std::min(fFreeHz / osSr, 0.5));
+            fBeatPhase += beatInc; if (fBeatPhase >= 1.0) fBeatPhase -= 1.0;
             float mix = 0.0f;
             for (auto& v : fVoices)
             {
@@ -1253,6 +1308,13 @@ public:
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
                     double o = fOsc.main(v.osc, wave, dt, hz, osSr) * sOsc;
+                    // osc 2: the same wave, beatHz above osc 1 (follows glide, pitch envelope and the 808 drop)
+                    if (sOsc2 > 0.00001f)
+                    {
+                        v.osc2.phase = wrap1(v.osc.phase + fBeatPhase);
+                        const double hz2 = hz + beatInc * osSr;
+                        o += fOsc.main(v.osc2, wave, std::min(hz2 / osSr, 0.5), hz2, osSr) * sOsc2;
+                    }
                     if (sSub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * sSub;
                     osc = float(o);
                     Oscillator::advance(v.osc, dt);
@@ -1295,6 +1357,7 @@ public:
             }
             out[n] = float(fDec.output()) * sOut * outSign;
         }
+        fSampInBlock += frames;
     }
 
 private:
@@ -1310,6 +1373,11 @@ private:
     float sBellF = 300, sBellG = 0, sBellQ = 1;
     uint64_t fAgeCounter = 0;
     bool fSmoothInit = false;
+    double fBeatPhase = 0;          // osc 2's phase lead over osc 1, in cycles (the beating)
+    double fBpm = 120.0, fPpqBlock = 0;
+    bool fTransport = false;
+    uint64_t fSampInBlock = 0;
+    float sOsc2 = 0;
     float sOsc = 1, sSub = 0, sOut = 1, sCut = 14, sRes = 0, sDrive = 0, sFDrive = 0, sTone = 0;
 };
 

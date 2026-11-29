@@ -146,7 +146,10 @@ def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
     """ui value (plain) -> normalized -> 'Name value' -> vst~"""
     vst_name = VST_NAMES.get(vst_name, vst_name)
     rng = mx - mn
-    if taper == "gain":                       # plugin uses the amplitude taper: normalized = linear gain
+    if taper == "db":                         # value in dB, plugin's amplitude taper: normalized = linear gain
+        g0 = 10 ** (mn / 20.0); g1 = 10 ** (mx / 20.0)
+        expr = "expr (pow(10.\\, max($f1\\, %g) / 20.) - %g) / %g" % (mn, g0, g1 - g0)
+    elif taper == "gain":                       # plugin uses the amplitude taper: normalized = linear gain
         g0 = 10 ** (mn / 20.0); g1 = 10 ** (mx / 20.0)
         expr = "expr (max($f1\\, %g) - %g) / %g" % (g0, g0, g1 - g0)
     elif taper == "amp":
@@ -548,6 +551,25 @@ cycle_box("Sub Wave", "SubWave", ["Square", "Sine"], ["SQR", "SINE"], 1, [O0, KE
 toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 # 1-SHOT (orange = key releases are ignored: the amp envelope's decay ends each note)
 toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
+
+# osc 2 (a copy of the selected wave) in the OSC header, the only free space: LEVEL in dB (-60 = off) and
+# DETUNE, osc 2's offset in Hz chosen so the two oscillators beat once per note division at the host tempo
+def header_box(vst_name, short, rect, ptype, mn, mx, init, units=None, enum=None, taper=0, exponent=1.0):
+    x_, y_ = pslot()
+    b = add({"maxclass": "live.numbox", "varname": vst_name,
+             "patching_rect": [x_, y_, 44, 15], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+             "fontname": FONT, "fontsize": 8.5, "textjustification": 1,
+             "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
+             "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
+             "saved_attribute_attributes": saved(vst_name, short, ptype, mn, mx, init, 9 if units else 0, units,
+                                                 exponent, enum=enum)})
+    wire_param(b, vst_name, mn, mx, taper, x_, y_)
+    return b
+DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
+           "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
+header_box("Osc 2 Level", "Osc2 Lvl", [52, 8, 38, 15], 0, -60, 6.0206, -60, units="%.0f dB", taper="db")
+header_box("Osc 2 Detune", "Osc2 Det", [93, 8, 38, 15], 2, 0, len(DETUNES) - 1, 0, enum=DETUNES)
 
 # 2 ── FILTER: type+slope in one menu
 x = 192 + DX; w = 132
