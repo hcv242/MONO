@@ -52,6 +52,8 @@ enum FilterMode {
     kFiltBypass = kFiltModeCount          // not a menu entry: the offline tests use it to hear the raw oscillator
 };
 
+static constexpr float kAmpDecayInf = 10000.0f;   // ms: Amp Decay here = inf
+
 struct ParamInfo {
     const char* symbol; const char* name; const char* unit;
     float min, max, def;
@@ -89,7 +91,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "bell_gain",    "Bell Gain",         "dB", -24, 0, 0,      0, false },
     // ENVELOPES: amp
     { "amp_attack",   "Amp Attack",        "ms", 0, 2000, 0.5f,  3, false },
-    { "amp_decay",    "Amp Decay",         "ms", 1, 10000, 2000, 3, false },
+    { "amp_decay",    "Amp Decay",         "ms", 1, kAmpDecayInf, 2000, 3, false },   // top of the range = inf (holds)
     { "amp_a_curve",  "Amp A Curve",  "%",  -100, 100, 0,   0, false },
     { "amp_d_curve",  "Amp D Curve",   "%",  -100, 100, -50, 0, false },
     // ENVELOPES: filter
@@ -203,6 +205,10 @@ static inline float curveShape(float x, float c)
     return (1.0f - std::exp(-k * x)) / (1.0f - std::exp(-k));
 }
 
+// Amp Decay at the top of its range is "inf": the amp envelope holds at full level like a sustain,
+// until note off (or, with Ignore Note Off on, until the next note)
+static inline bool decayIsInf(float decayMs) { return decayMs >= kAmpDecayInf - 0.5f; }
+
 struct Envelope {
     enum Stage { kIdle, kAttack, kDecay } stage = kIdle;
     float x = 0.0f;        // progress inside current stage (0..1)
@@ -211,8 +217,8 @@ struct Envelope {
     void trigger() { stage = kAttack; x = 0.0f; value = 0.0f; }
     bool done() const { return stage == kIdle; }
 
-    // times in ms, curves in -1..1
-    float process(double sr, float attackMs, float decayMs, float aCurve, float dCurve)
+    // times in ms, curves in -1..1; holdAtInf: a decay of kAmpDecayInf never ends (amp envelope only)
+    float process(double sr, float attackMs, float decayMs, float aCurve, float dCurve, bool holdAtInf = false)
     {
         switch (stage)
         {
@@ -226,6 +232,7 @@ struct Envelope {
             value = curveShape(x, aCurve);
             break;
         case kDecay:
+            if (holdAtInf && decayIsInf(decayMs)) { value = 1.0f - curveShape(x, dCurve); break; }   // hold where it is
             x += float(1000.0 / (std::max(decayMs, 0.01f) * sr));
             if (x >= 1.0f) { stage = kIdle; value = 0.0f; break; }
             value = 1.0f - curveShape(x, dCurve);
@@ -1356,7 +1363,7 @@ public:
                 if (!v.active) continue;
 
                 const float ampE = v.amp.process(osSr, params[pAmpAttack], params[pAmpDecay],
-                                                 params[pAmpAttackCurve] * 0.01f, params[pAmpDecayCurve] * 0.01f);
+                                                 params[pAmpAttackCurve] * 0.01f, params[pAmpDecayCurve] * 0.01f, true);
                 const float filE = v.fenv.process(osSr, params[pFAttack], params[pFDecay],
                                                   params[pFAttackCurve] * 0.01f, params[pFDecayCurve] * 0.01f);
                 const float pitE = v.penv.process(osSr, params[pPAttack], params[pPDecay],

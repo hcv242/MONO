@@ -191,7 +191,7 @@ def saved(longname, shortname, ptype, mn, mx, init, unitstyle=1, units=None, exp
 
 DISC = 29          # black knob disc drawn behind the (transparent) live.dial arc
 
-def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None):
+def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None):
     rx, ry, rw, rh = rect
     cx, cy = rx + rw / 2.0, ry + 12.5 * rw / 39.0
     dsz = DISC * rw / 39.0
@@ -213,10 +213,10 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
              "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent)})
     vmn, vmx = vrange if vrange else (mn, mx)
     wire_param(d, vst_name, vmn, vmx, taper, x, y + 52)
-    value_label(label_src(d, x + 130, y) if label_src else d, rx, ry, rw, unitstyle, units, x + 130, y)
+    value_label(label_src(d, x + 130, y) if label_src else d, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
     return d
 
-def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_):
+def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
     """value text under a knob, placed by us (Live's own number sits ~2 px too close to the disc).
     Max's sprintf ignores %.1f precision and has no %%, so numbers are built from integers."""
     lab = label("", [rx - 10, ry + 25.2, rw + 20, 13], size=9.0)
@@ -300,7 +300,14 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_):
         dec1_pos(s1, "ms")
         connect(s1, 1, s2, 0)
         integer(s2, "ms")
-        connect(s2, 1, sec, 0)
+        if inf_at:                             # top of the range = inf (the plugin holds the note there)
+            s3 = o("split 999.5 %g" % (inf_at - 0.5001), outs=2, ins=3)
+            inf = o("t b"); msg = message("set inf", P[0] + 120, P[1], 60)
+            connect(s2, 1, s3, 0)
+            connect(s3, 1, inf, 0); connect(inf, 0, msg, 0); connect(msg, 0, lab, 0)
+            connect(s3, 0, sec, 0)
+        else:
+            connect(s2, 1, sec, 0)
         dec1_pos(sec, "s")
     else:                                      # samples etc.
         integer(dial, (units or "").replace("%.0f", "").strip())
@@ -468,11 +475,12 @@ MS = "%.1f ms"
 LEVEL_EXP = 0.26303          # -60..+12 dB level knob with 0 dB at the centre
 PCT = None
 
-def env_column(x, title, prefix, a_def, d_def, ac_def, dc_def, d_max, depth=False):
+def env_column(x, title, prefix, a_def, d_def, ac_def, dc_def, d_max, depth=False, d_inf=False):
     label(title, [x + 5, 34, 80, 13], size=10.0, just=0)
     panel([x + 50, 40, (2 * STEP - 4) - 50 if not depth else (3 * STEP - 2) - 50, 1], BORDER)
     knob_at(x + 2, 50, prefix + " Attack", "Attack", 0, 2000, a_def, 3, "ATTACK", 9, MS, 3.0)
-    knob_at(x + 2 + STEP, 50, prefix + " Decay",  "Decay", 1, d_max, d_def, 3, "DECAY", 9, MS, 3.0)
+    knob_at(x + 2 + STEP, 50, prefix + " Decay",  "Decay", 1, d_max, d_def, 3, "DECAY", 9, MS, 3.0,
+            inf_at=d_max if d_inf else None)
     curve_box(prefix + " Attack Curve", "A Crv", ac_def, [x + 6, 113, 30, 22], False)
     curve_box(prefix + " Decay Curve",  "D Crv", dc_def, [x + 6 + STEP, 113, 30, 22], True)
 
@@ -676,7 +684,7 @@ vletters("ENV", 418 + DX + 51, 91 - vbar_height(3) / 2.0, vbar_height(3))
 # 4 ── ENVELOPES (amp / filter / pitch)
 x = 490 + DX; w = 310
 section("ENVELOPES", x, w)
-env_column(x + 6,                "AMP",    "Amp",    0.5, 2000, 0, -50, 10000)
+env_column(x + 6,                "AMP",    "Amp",    0.5, 2000, 0, -50, 10000, d_inf=True)   # 10 s = inf (holds)
 env_column(x + 6 + 2 * STEP,     "FILTER", "Filter", 0.5, 200, 0, 50, 10000)
 env_column(x + 6 + 4 * STEP,     "PITCH",  "Pitch",  0,   60,   0, 60, 5000, depth=True)
 knob_at(x + 8 + 6 * STEP, 50, "Pitch Env Depth", "Depth", -48, 48, 0, 0, "DEPTH", 7)

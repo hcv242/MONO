@@ -63,6 +63,14 @@ protected:
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
         case pOsc2Detune:  setEnum(kDetuneCount, [](int i) { return String(kDetuneNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
+        case pAmpDecay: {   // the top of the range holds forever: show it as "inf" (any other value stays a number)
+            ParameterEnumerationValue* const v = new ParameterEnumerationValue[1];
+            v[0].value = kAmpDecayInf; v[0].label = "inf";
+            p.enumValues.count = 1;
+            p.enumValues.restrictedMode = false;
+            p.enumValues.values = v;
+            break;
+        }
         case pPhaseReset:
         case pOutPhase:
         case pIgnoreNoteOff:

@@ -206,6 +206,31 @@ int main(int argc, char** argv)
         printf("%-30s level after key up %.3f, after the decay %.6f  %s\n", "ignore_note_off", after, tail, ok ? "ok" : "FAIL");
     }
 
+    // Amp Decay at the top (inf): the note holds at full level, 12 s in it is as loud as at 1 s;
+    // with Ignore Note Off on it keeps holding after the key up, until the next note
+    for (int oneShot = 0; oneShot < 2; ++oneShot)
+    {
+        Engine e;
+        e.setSampleRate(sr);
+        e.params[pWave] = kWaveFatSaw; e.params[pAmpDecay] = kAmpDecayInf; e.params[pAmpDecayCurve] = 0;
+        e.params[pIgnoreNoteOff] = float(oneShot);
+        std::vector<float> x(size_t(sr * 13));
+        e.noteOn(31, 127);
+        e.render(x.data(), uint32_t(sr * 12));
+        if (oneShot) e.noteOff(31);
+        e.render(x.data() + size_t(sr * 12), uint32_t(sr));
+        if (!oneShot) e.noteOff(31);
+        std::vector<float> y(size_t(sr / 10));
+        e.render(y.data(), uint32_t(y.size()));
+        auto peak = [&](double t0, double t1) { double m = 0; for (size_t i = size_t(sr * t0); i < size_t(sr * t1); ++i) m = std::max(m, double(std::fabs(x[i]))); return m; };
+        const double early = peak(1.0, 1.2), late = peak(12.5, 12.7);
+        double tail = 0; for (size_t i = size_t(sr / 20); i < y.size(); ++i) tail = std::max(tail, double(std::fabs(y[i])));
+        const bool ok = early > 0.1 && late > 0.9 * early && (oneShot ? tail > 0.1 : tail < 1e-4);
+        if (!ok) ++failures;
+        printf("%-30s 1 s %.3f, 12.5 s %.3f, after key up %.4f  %s\n", oneShot ? "amp_decay_inf_1shot" : "amp_decay_inf",
+               early, late, tail, ok ? "ok" : "FAIL");
+    }
+
     // 808 Sine: each note starts an octave high and falls to its pitch within ~160 ms
     {
         Engine e;
