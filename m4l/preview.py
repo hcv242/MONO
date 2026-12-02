@@ -42,6 +42,11 @@ for b in bx:
     elif mc == 'live.numbox':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
         ptext((v['parameter_units'] % v['parameter_initial'][0]) if v.get('parameter_unitstyle') == 9 else '%g %%' % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
+    elif mc in ('umenu', 'textedit'):
+        dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
+        t = b.get('text', '') if mc == 'textedit' else (b['items'][0] if b.get('items') else '01 Init')
+        ptext(t, x + 3 * S, y + 2 * S, w, 8.5, col(b['textcolor']), 0)
+        if mc == 'umenu': dr.polygon([x + w - 9 * S, y + 6 * S, x + w - 3 * S, y + 6 * S, x + w - 6 * S, y + 10 * S], fill=(30, 30, 30))
     elif mc == 'lcd':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
     elif mc == 'live.menu':

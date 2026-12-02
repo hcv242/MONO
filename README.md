@@ -136,10 +136,16 @@ O MONO tem **32 slots de preset guardados dentro dele** (no device e no plugin).
 guarda o som actual em qualquer slot. Um **Program Change MIDI 0–31 chama o slot 1–32**, por isso um sequenciador
 (ou o Pgm de um clip) pode mudar de som. Program Changes acima de 31 são ignorados.
 
-* **Device Max for Live**: na fila de baixo do módulo OUT. A caixa do número escolhe o slot (não muda o som),
-  **LOAD** carrega esse slot e **SAVE** guarda lá o som actual. Um Program Change carrega o slot e mostra-o na caixa,
-  por isso um SAVE a seguir grava nesse slot. O Program Change é aplicado no thread principal do Max (como o LOAD); as notas que chegam logo a seguir esperam (alguns ms) até o preset estar carregado, por isso um Program Change no início de um clip muda o som antes da primeira nota. Os slots ficam guardados com o Live Set (e nos presets `.adv` do device);
-  o abrir/fechar do ENV, o Note Delay e a própria caixa do slot não fazem parte dos presets.
+* **Device Max for Live**: módulo **PRESET**, entre o DRIVE e o OUT.
+  * o menu de cima lista os 32 presets (`01 Init` … `32 Init`); escolher um carrega-o;
+  * **NAME**: o nome com que o próximo SAVE grava (mostra o nome do preset carregado);
+  * **SAVE TO**: escolher um preset nesse menu guarda lá o som actual, com o nome do campo NAME;
+  * uma linha de estado confirma cada LOADED / SAVED durante um momento.
+
+  Um Program Change carrega o preset e mostra-o no menu. O preset é carregado no thread principal do Max (como um
+  clique); as notas que chegam logo a seguir esperam (alguns ms) até ele estar carregado, por isso um Program Change
+  no início de um clip muda o som antes da primeira nota. Os presets ficam guardados com o Live Set (e nos presets
+  `.adv` do device); o abrir/fechar do ENV e o Note Delay não fazem parte deles.
   Os Program Changes não chegam ao plugin dentro do device (é o device que muda os seus controlos).
 * **Plugin VST3**: os slots são os programas do plugin (`Slot 01` … `Slot 32`, parâmetro `Current Program`).
   Para guardar: escolhe o slot em `Save Slot` (1–32) e liga `Save Preset` (volta sozinho a off). Os slots gravados

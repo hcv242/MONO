@@ -502,7 +502,8 @@ def env_column(x, title, prefix, a_def, d_def, ac_def, dc_def, d_max, depth=Fals
     curve_box(prefix + " Decay Curve",  "D Crv", dc_def, [x + 6 + STEP, 113, 30, 22], True)
 
 # background
-OX = 26           # extra OUT width for the preset row (slot / LOAD / SAVE)
+PW = 100          # PRESET module width (between DRIVE and OUT)
+OX = PW + 4       # OUT, the ENV fold and ENVELOPES move right by the PRESET module
 WIDTH = 804 + DX + OX
 ROW1_Y, ROW2_Y = 50, 105
 CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
@@ -664,11 +665,11 @@ for opt in range(2):
     connect(dsl, opt, mm, 0); connect(mm, 0, dlab, 0)
 
 # 5 ── OUT module: VOL over REMOVE MUD, phase next to VOL, ENV fold in the header
-x = 418 + DX; w = 68 + OX
-OK_ = x + 8 + OX / 2.0                        # knob column
+x = 418 + DX + OX; w = 68
+OK_ = x + 8                                   # knob column
 section("OUT", x, w)
 knob_at(OK_, ROW1_Y, "Output", "Vol", -24, 12, 0, 0, "VOL", 4)
-phase_button("Output Phase", "OPhase", x + 45 + OX, 9.5)
+phase_button("Output Phase", "OPhase", x + 45, 9.5)
 # bell fixed at the plugin defaults (300 Hz, Q 1); only the cut depth is exposed
 knob_at(OK_, ROW2_Y, "Bell Gain", "Mud", -24, 0, 0, 0, "MUD", 4)
 
@@ -704,63 +705,272 @@ for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
     panel([sx, 28, 1, 132], hexc("8A8A85"))
 
 
-# 6 ── PRESETS: 32 slots kept in the device (pattrstorage in parameter mode: saved with the Live set and in
-# device presets). Every slot starts as the default sound. The slot box picks a slot (no sound change),
-# LOAD recalls it, SAVE stores the current sound in it. MIDI program change 0..31 recalls slot 1..32 (and shows
-# it in the slot box), so a sequencer or clip can switch sounds. Same slots and numbering as the plugin's programs.
+# 6 ── PRESET module (between DRIVE and OUT): 32 named presets kept inside the device.
+#   * the top menu lists them ("01 Init" … "32 Init"); choosing one loads it
+#   * NAME: the name the next save uses (shows the loaded preset's name)
+#   * SAVE TO menu: choosing a preset stores the current sound there under NAME
+#   * a status line confirms each load / save for a moment
+#   * MIDI program change 0..31 loads preset 1..32 (notes right after it wait until it has loaded, NGATE)
+# Storage is explicit (no pattrstorage/autopattr binding): a coll holds the 32 presets as
+# "name v1 … vN" (one value per sound control, fixed order), and a pattr in parameter mode (blob) keeps a flat
+# copy of the coll, so the presets are saved with the Live Set and in device presets. All 32 start as "Init" (the
+# default sound). Loading sends each value straight into its control on Max's main thread, exactly like a click.
 PRESET_SLOTS = 32
-NOT_IN_PRESETS = ["Envelopes Open", "Note Delay", "Preset Slot", "presets"]   # device controls (and the storage), not part of the sound
-PS = newobj("pattrstorage ---monopresets @savemode 0 @autorestore 0", 3300, 1000, 330, ins=1, outs=5)
-_restyle(PS, varname="presets", parameter_enable=1,
-         saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0,
-                                  "client_rect": [100, 100, 500, 400], "storage_rect": [200, 200, 800, 500]},
-         saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Slots Data", "parameter_shortname": "Presets",
+NOT_IN_PRESETS = ["Envelopes Open", "Note Delay", "Preset Slot"]   # device controls, not part of the sound
+INT_CLASSES = ("live.menu", "live.tab", "live.text")
+_ctrls = []                                    # (box id, default, is_int) of every sound control, in patch order
+for _b in boxes:
+    _bb = _b["box"]
+    _v = _bb.get("saved_attribute_attributes", {}).get("valueof", {})
+    if _bb.get("parameter_enable") and _bb.get("varname") and _bb["varname"] not in NOT_IN_PRESETS:
+        _ctrls.append((_bb["id"], _v["parameter_initial"][0], _bb["maxclass"] in INT_CLASSES))
+NV = len(_ctrls)
+SLOT_ATOMS = NV + 1                            # name + values
+def _fmt(v, is_int):
+    return "%d" % int(round(v)) if is_int else repr(float(v))
+DEFAULT_VALUES = " ".join(_fmt(v, i) for _, v, i in _ctrls)
+
+PX0, PY0 = 4200, 700                           # patcher-side area
+def pobj(text, dx, dy, w=110, ins=1, outs=1, outtype=None):
+    return newobj(text, PX0 + dx, PY0 + dy, w, ins=ins, outs=outs, outtype=outtype)
+def pmsg(text, dx, dy, w=110):
+    return message(text, PX0 + dx, PY0 + dy, w)
+
+# -- storage
+COLL = pobj("coll", 0, 0, 60, ins=1, outs=4, outtype=["", "", "", "bang"])
+PDATA = pobj("pattr presetdata", 0, 400, 120, ins=1, outs=3)
+_restyle(PDATA, parameter_enable=1,
+         saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0},
+         saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Data", "parameter_shortname": "Presets",
                                                  "parameter_type": 3, "parameter_invisible": 1,
                                                  "parameter_initial_enable": 0}})
-AP = newobj("autopattr @autoname 0", 3300, 940, 140, ins=1, outs=4)
-# keep the device controls out of the presets
-PSACT = message(", ".join('active "%s" 0' % n for n in NOT_IN_PRESETS), 3300, 970, 420)
-connect(THIS, 0, PSACT, 0); connect(PSACT, 0, PS, 0)
+# current values of every sound control (each control's output keeps its inlet up to date)
+PAKV = pobj("pak " + DEFAULT_VALUES, 0, 40, 600, ins=NV, outs=1)
+for k, (bid, _, _) in enumerate(_ctrls):
+    connect(bid, 0, PAKV, k)
+# values -> controls (recall)
+UNPV = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 0, 70, 600, ins=1, outs=NV)
+for k, (bid, _, _) in enumerate(_ctrls):
+    connect(UNPV, k, bid, 0)
 
-# UI: OUT module, bottom row (slot box, LOAD, SAVE)
-_ox = 418 + DX
-pslot_ = add({"maxclass": "live.numbox", "varname": "Preset Slot",
-              "patching_rect": [3300, 1060, 44, 15], "presentation": 1, "presentation_rect": [_ox + 5, KEY_Y, 24, 12],
-              "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
-              "fontname": FONT, "fontsize": 8.0, "textjustification": 1,
-              "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
-              "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
-              "saved_attribute_attributes": saved("Preset Slot", "Slot", 1, 1, PRESET_SLOTS, 1, 9, "%d")})
-SLOTI = newobj("i 1", 3300, 1090, 40, ins=2, outs=1, outtype=["int"])
-connect(pslot_, 0, SLOTI, 1)
-def preset_button(text, rect, px_, verb):
-    b = add({"maxclass": "live.text", "mode": 0, "text": text, "texton": text,
-             "patching_rect": [px_, 1120, 34, 15], "presentation": 1, "presentation_rect": rect,
-             "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
-             "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE,
-             "bgoncolor": ORANGE, "activebgoncolor": ORANGE, "textcolor": INK, "textoffcolor": INK,
-             "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})
-    r = newobj("route bang", px_, 1145, 70, ins=2, outs=2, outtype=["", ""])
-    sl = newobj("sel 1", px_ + 75, 1145, 40, ins=2, outs=2, outtype=["bang", ""])
-    st = newobj("i", px_, 1170, 40, ins=2, outs=1, outtype=["int"])
-    pre = newobj("prepend " + verb, px_, 1195, 90)
-    connect(b, 0, r, 0); connect(r, 0, st, 0); connect(r, 1, sl, 0); connect(sl, 0, st, 0)
-    connect(SLOTI, 0, st, 1)
-    connect(st, 0, pre, 0); connect(pre, 0, PS, 0)
-preset_button("LOAD", [_ox + 31, KEY_Y, 28, 12], 3400, "recall")
-preset_button("SAVE", [_ox + 61, KEY_Y, 28, 12], 3520, "store")
+# -- current preset number (1..32): a hidden Live parameter, so the menu shows it again when the set is reopened
+_cx, _cy = PX0 + 700, PY0
+CUR = add({"maxclass": "live.numbox", "varname": "Preset Slot",
+           "patching_rect": [_cx, _cy, 44, 15], "presentation": 0, "presentation_rect": [0, 0, 30, 12],
+           "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+           "fontname": FONT, "fontsize": 8.0,
+           "saved_attribute_attributes": saved("Preset Slot", "Preset", 1, 1, PRESET_SLOTS, 1, 0)})
+CURI = pobj("i 1", 700, 30, 40, ins=2, outs=1, outtype=["int"])
+connect(CUR, 0, CURI, 1)
 
-# MIDI program change, parsed from the raw MIDI bytes: status 0xC0..0xCF, then one data byte = program 0..127
-PCSPL = newobj("split 192 207", 3700, 1000, 90, ins=3, outs=2)
-PCDAT = newobj("split 0 127", 3800, 1030, 80, ins=3, outs=2)
-PCON = message("1", 3700, 1030, 30); PCOFF = message("0", 3880, 1060, 30)
-PCGATE = newobj("gate", 3700, 1090, 40, ins=2, outs=1)
-PCTB = newobj("t i b", 3700, 1115, 50, ins=1, outs=2, outtype=["int", "bang"])
-PCOFF2 = message("0", 3760, 1140, 30)
-PCRNG = newobj("split 0 %d" % (PRESET_SLOTS - 1), 3700, 1140, 80, ins=3, outs=2)
-PCADD = newobj("+ 1", 3700, 1165, 40, ins=2, outs=1)
-PCTI = newobj("t b i i", 3700, 1190, 60, ins=1, outs=3, outtype=["bang", "int", "int"])
-PCREC = newobj("prepend recall", 3700, 1215, 100)
+# -- UI
+x = 418 + DX; w = PW
+section("PRESET", x, w)
+MENU_STYLE = {"fontname": FONT, "fontsize": 9.0, "bgcolor": SLATE, "bgfillcolor_type": "color",
+              "bgfillcolor_color": SLATE, "textcolor": INK, "color": INK, "elementcolor": SLATE_HI,
+              "arrow": 1, "rounded": 0, "pattrmode": 0}
+PMENU = add(dict({"maxclass": "umenu", "patching_rect": [PX0 + 200, PY0 + 500, 120, 22], "presentation": 1,
+                  "presentation_rect": [x + 6, 29, w - 12, 17], "numinlets": 1, "numoutlets": 3,
+                  "outlettype": ["int", "", ""], "parameter_enable": 0, "items": []}, **MENU_STYLE))
+label("NAME", [x + 6, 49, w - 12, 13], size=8.0, just=0)
+NAMEF = add({"maxclass": "textedit", "patching_rect": [PX0 + 350, PY0 + 500, 120, 22], "presentation": 1,
+             "presentation_rect": [x + 6, 62, w - 12, 17], "numinlets": 1, "numoutlets": 4,
+             "outlettype": ["", "int", "", ""], "parameter_enable": 0, "lines": 1, "keymode": 1, "wordwrap": 0,
+             "fontname": FONT, "fontsize": 9.0, "bgcolor": TITLE, "textcolor": INK, "bordercolor": BORDER,
+             "border": 1, "rounded": 0, "text": "Init", "tabmode": 0})
+SAVEM = add(dict({"maxclass": "umenu", "patching_rect": [PX0 + 500, PY0 + 500, 120, 22], "presentation": 1,
+                  "presentation_rect": [x + 6, 88, w - 12, 17], "numinlets": 1, "numoutlets": 3,
+                  "outlettype": ["int", "", ""], "parameter_enable": 0, "items": []}, **MENU_STYLE))
+_restyle(SAVEM, bgcolor=ORANGE, bgfillcolor_color=ORANGE, elementcolor=ORANGE, items=["SAVE", "TO", "…"])
+STATUS = label("", [x + 4, 110, w - 8, 13], size=8.5)
+label("PRG CHG 0–31", [x + 4, 140, w - 8, 13], size=7.5, color=hexc("5A5A56"))
+
+# status line: "set …" then cleared after 1.5 s
+STDEL = pobj("delay 1500", 900, 100, 70, ins=2, outs=1, outtype=["bang"])
+STCLR = pmsg("set", 900, 125, 40)
+STT = pobj("t l b", 900, 75, 50, ins=1, outs=2, outtype=["", "bang"])
+connect(STT, 1, STDEL, 0); connect(STT, 0, STATUS, 0)
+connect(STDEL, 0, STCLR, 0); connect(STCLR, 0, STATUS, 0)
+
+# -- refresh both menus from the coll ("clear", then "append NN name" for 1..32), then show the current preset
+RF = pobj("t b b b", 0, 120, 60, ins=1, outs=3, outtype=["bang"] * 3)
+RFCLR = pmsg("clear", 80, 145, 40)
+RFUZI = pobj("uzi %d" % PRESET_SLOTS, 0, 145, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
+RFTI = pobj("t i i", 0, 170, 40, ins=1, outs=2, outtype=["int", "int"])
+RFCOLL = COLL
+RFSL = pobj("zl slice 1", 120, 195, 70, ins=2, outs=2)
+RFSYM = pobj("tosymbol", 120, 220, 60)
+RFPK = pobj("pack 0 s", 0, 245, 60, ins=2, outs=1)
+RFSP = pobj("sprintf append %02d %s", 0, 270, 150, ins=2, outs=1)
+RFCHK = pobj("t i", 0, 195, 30)                      # index into the coll (int -> that entry's data)
+SMHEAD = pmsg("clear, append SAVE TO …", 80, 120, 150)               # item 0 of the SAVE TO menu is its title
+connect(RF, 2, RFCLR, 0); connect(RFCLR, 0, PMENU, 0)
+connect(RF, 2, SMHEAD, 0); connect(SMHEAD, 0, SAVEM, 0)
+connect(RF, 1, RFUZI, 0)
+connect(RFUZI, 2, RFTI, 0)
+connect(RFTI, 1, RFCHK, 0)
+RFGATE = pobj("gate 1 0", 120, 170, 60, ins=2, outs=1)    # coll output goes to the menu builder only while refreshing
+RFON = pmsg("1", 200, 120, 30); RFOFF = pmsg("0", 240, 120, 30)
+connect(RF, 2, RFON, 0); connect(RFON, 0, RFGATE, 0)
+connect(RFCHK, 0, COLL, 0)
+connect(RFGATE, 0, RFSL, 0)
+connect(RFSL, 0, RFSYM, 0); connect(RFSYM, 0, RFPK, 1)
+connect(RFTI, 0, RFPK, 0)
+connect(RFPK, 0, RFSP, 0); connect(RFSP, 0, PMENU, 0); connect(RFSP, 0, SAVEM, 0)
+RFSHOW = pobj("t b b", 0, 300, 40, ins=1, outs=2, outtype=["bang", "bang"])
+connect(RF, 0, RFSHOW, 0)
+connect(RFSHOW, 1, RFOFF, 0); connect(RFOFF, 0, RFGATE, 0)
+# show the current preset in the top menu (no output); the SAVE TO menu shows its title (item 0)
+SHOWM = pobj("- 1", 60, 325, 40, ins=2, outs=1)
+SHOWS = pobj("prepend set", 60, 350, 80)
+SAVECLR = pmsg("set 0", 160, 325, 50)
+connect(RFSHOW, 0, CURI, 0); connect(CURI, 0, SHOWM, 0); connect(SHOWM, 0, SHOWS, 0); connect(SHOWS, 0, PMENU, 0)
+connect(RFSHOW, 0, SAVECLR, 0); connect(SAVECLR, 0, SAVEM, 0)
+
+# coll output (left outlet) feeds: the menu builder (RFGATE), the recall (RCGATE) and the persist builder (PSGATE);
+# each is opened only while its job runs, so one coll serves all three.
+connect(COLL, 0, RFGATE, 1)
+
+# -- persist: flat copy of the coll -> pattr (blob). The pattr's own output is gated off while we write it.
+PS = pobj("t b b b b", 300, 120, 70, ins=1, outs=4, outtype=["bang"] * 4)
+PSUZI = pobj("uzi %d" % PRESET_SLOTS, 300, 145, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
+PSGRP = pobj("zl group 256 @zlmaxsize %d" % (PRESET_SLOTS * SLOT_ATOMS + 64), 300, 195, 200, ins=2, outs=2)
+# the group size can only go above 256 once zlmaxsize is set, so it is sent after loading; one more than the data,
+# so it never outputs by itself: only the flush bang (after the last slot) outputs the whole list
+PSLB = pobj("loadbang", 520, 170, 60, ins=1, outs=1, outtype=["bang"])
+PSSZ = pmsg("%d" % (PRESET_SLOTS * SLOT_ATOMS + 1), 520, 195, 50)
+PSGATE = pobj("gate 1 0", 420, 170, 60, ins=2, outs=1)
+PSON = pmsg("1", 500, 120, 30); PSOFF = pmsg("0", 540, 120, 30)
+PSOUTOFF = pmsg("0", 580, 145, 30); PSOUTON = pmsg("1", 620, 145, 30)
+PSFLUSH = pobj("t b", 300, 170, 30, outtype=["bang"])
+connect(PS, 3, PSON, 0); connect(PSON, 0, PSGATE, 0)
+connect(PS, 3, PSOUTOFF, 0)
+connect(PS, 2, PSUZI, 0); connect(PSUZI, 2, COLL, 0)
+connect(COLL, 0, PSGATE, 1); connect(PSGATE, 0, PSGRP, 0)
+connect(PS, 1, PSFLUSH, 0); connect(PSFLUSH, 0, PSGRP, 0)           # bang: output what was collected
+connect(PSGRP, 0, PDATA, 0)
+connect(PSLB, 0, PSSZ, 0); connect(PSSZ, 0, PSGRP, 1)
+connect(PS, 0, PSOFF, 0); connect(PSOFF, 0, PSGATE, 0)
+connect(PS, 0, PSOUTON, 0)
+# the gate on the pattr's output (open except while we write)
+PDGATE = pobj("gate 1 1", 0, 430, 60, ins=2, outs=1)
+connect(PSOUTOFF, 0, PDGATE, 0); connect(PSOUTON, 0, PDGATE, 0)
+connect(PDATA, 0, PDGATE, 1)
+
+# -- restore: pattr blob (32 x SLOT_ATOMS atoms) -> coll. Anything of another length is ignored.
+RSFLAG = pobj("i 0", 200, 460, 40, ins=2, outs=1, outtype=["int"])
+RST = pobj("t l l", 0, 460, 50, ins=1, outs=2)
+RSLEN = pobj("zl len @zlmaxsize %d" % (PRESET_SLOTS * SLOT_ATOMS + 64), 60, 485, 150, ins=2, outs=2)
+RSOK = pobj("expr $i1 == %d" % (PRESET_SLOTS * SLOT_ATOMS), 60, 510, 120)
+RSG = pobj("gate", 0, 535, 40, ins=2, outs=1)
+RSGO = pobj("t b l b", 0, 560, 60, ins=1, outs=3, outtype=["bang", "", "bang"])
+RSONE = pmsg("1", 200, 585, 30)
+RSZERO = pmsg("0", 260, 585, 30)
+RSITER = pobj("zl iter %d @zlmaxsize %d" % (SLOT_ATOMS, PRESET_SLOTS * SLOT_ATOMS + 64), 60, 585, 160, ins=2, outs=2)
+RSCH = pobj("t b l", 60, 610, 50, ins=1, outs=2, outtype=["bang", ""])
+RSACC = pobj("i 0", 60, 635, 40, ins=2, outs=1, outtype=["int"])
+RSINC = pobj("+ 1", 60, 660, 40, ins=2, outs=1)
+RSJOIN = pobj("zl join", 60, 685, 60, ins=2, outs=2)
+connect(PDGATE, 0, RST, 0)
+connect(RST, 1, RSLEN, 0); connect(RSLEN, 0, RSOK, 0); connect(RSOK, 0, RSG, 0)
+connect(RST, 0, RSG, 1)
+connect(RSG, 0, RSGO, 0)
+connect(RSGO, 2, RSONE, 0); connect(RSONE, 0, RSFLAG, 1)             # restored: no defaults needed
+connect(RSGO, 2, RSZERO, 0); connect(RSZERO, 0, RSACC, 1)            # slot counter from 0
+connect(RSGO, 1, RSITER, 0)
+connect(RSITER, 0, RSCH, 0)
+connect(RSCH, 1, RSJOIN, 1)
+connect(RSCH, 0, RSACC, 0); connect(RSACC, 0, RSINC, 0); connect(RSINC, 0, RSACC, 1); connect(RSINC, 0, RSJOIN, 0)
+connect(RSJOIN, 0, COLL, 0)                                          # "n name v…" stores entry n
+connect(RSGO, 0, RF, 0)                                              # then rebuild the menus
+
+# -- on device load: ask the pattr for its data; if nothing valid came back, fill all 32 with the default sound
+LD = pobj("delay 300", 700, 400, 70, ins=2, outs=1, outtype=["bang"])
+LDT = pobj("t b b b", 700, 425, 60, ins=1, outs=3, outtype=["bang"] * 3)
+LDZ = pmsg("0", 780, 450, 30)
+LDSEL = pobj("sel 0", 700, 475, 40, ins=2, outs=2, outtype=["bang", ""])
+DEFU = pobj("uzi %d" % PRESET_SLOTS, 700, 500, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
+DEFM = pmsg("$1 Init " + DEFAULT_VALUES, 700, 525, 600)
+DEFT = pobj("t b b", 640, 500, 40, ins=1, outs=2, outtype=["bang", "bang"])
+connect(THIS, 0, LD, 0); connect(LD, 0, LDT, 0)
+connect(LDT, 2, LDZ, 0); connect(LDZ, 0, RSFLAG, 1)
+connect(LDT, 1, PDATA, 0)                                            # bang: the pattr outputs its data -> restore
+connect(LDT, 0, RSFLAG, 0); connect(RSFLAG, 0, LDSEL, 0)
+connect(LDSEL, 0, DEFT, 0)
+connect(DEFT, 1, DEFU, 0); connect(DEFU, 2, DEFM, 0); connect(DEFM, 0, COLL, 0)
+connect(DEFT, 0, PS, 0); connect(DEFT, 0, RF, 0)                     # keep them, show them
+
+# -- recall n (1..32), always on the main thread: coll entry -> name field + every control
+RC = pobj("t i i i b", 1000, 400, 80, ins=1, outs=4, outtype=["int", "int", "int", "bang"])
+RCON = pmsg("1", 1100, 425, 30); RCOFF = pmsg("0", 1140, 425, 30)
+RCGATE = pobj("gate 1 0", 1000, 450, 60, ins=2, outs=1)
+RCSL = pobj("zl slice 1", 1000, 475, 70, ins=2, outs=2)
+RCNAME = pobj("prepend set", 1000, 500, 80)
+RCPOST = pobj("t i i b", 1000, 550, 60, ins=1, outs=3, outtype=["int", "int", "bang"])
+RCSTAT = pobj("sprintf set LOADED %02d", 1000, 575, 140, ins=1, outs=1)
+connect(RC, 3, RCON, 0); connect(RCON, 0, RCGATE, 0)
+connect(RC, 2, COLL, 0)
+connect(COLL, 0, RCGATE, 1); connect(RCGATE, 0, RCSL, 0)
+connect(RCSL, 1, UNPV, 0)                                            # values -> controls
+connect(RCSL, 0, RCNAME, 0); connect(RCNAME, 0, NAMEF, 0)            # name -> NAME field
+connect(RC, 1, RCOFF, 0); connect(RCOFF, 0, RCGATE, 0)
+connect(RC, 0, RCPOST, 0)
+connect(RCPOST, 1, CUR, 0)                                           # current preset (also kept with the set)
+connect(RCPOST, 0, RCSTAT, 0); connect(RCSTAT, 0, STT, 0)
+RCSHOW = pobj("- 1", 1080, 575, 40, ins=2, outs=1)
+RCSHOWS = pobj("prepend set", 1080, 600, 80)
+connect(RCPOST, 1, RCSHOW, 0); connect(RCSHOW, 0, RCSHOWS, 0); connect(RCSHOWS, 0, PMENU, 0)
+
+# choosing in the top menu loads (menu index 0..31 -> preset 1..32)
+PMADD = pobj("+ 1", 200, 560, 40, ins=2, outs=1)
+connect(PMENU, 0, PMADD, 0); connect(PMADD, 0, RC, 0)
+
+# -- save to n: entry "n name v…" from NAME and the current control values
+SV = pobj("t i i i b b", 1300, 400, 100, ins=1, outs=5, outtype=["int", "int", "int", "bang", "bang"])
+SVJ0 = pobj("zl join", 1300, 450, 60, ins=2, outs=2)                 # name + values
+SVJ1 = pobj("zl join", 1300, 475, 60, ins=2, outs=2)                 # n + name + values
+SVTXT = pobj("route text", 1420, 425, 70, ins=2, outs=2)
+SVEMPTY = pobj("route bang", 1420, 450, 70, ins=2, outs=2)
+SVUNT = pmsg("symbol Untitled", 1500, 475, 100)
+SVSYM = pobj("tosymbol", 1420, 475, 60)
+connect(SV, 4, PAKV, 0)                                              # bang: current values
+connect(PAKV, 0, SVJ0, 1)
+connect(SV, 3, NAMEF, 0)                                             # bang: textedit outputs its text
+connect(NAMEF, 0, SVTXT, 0)
+connect(SVTXT, 0, SVEMPTY, 0); connect(SVTXT, 1, SVEMPTY, 0)
+connect(SVEMPTY, 0, SVUNT, 0); connect(SVUNT, 0, SVJ0, 0)
+connect(SVEMPTY, 1, SVSYM, 0); connect(SVSYM, 0, SVJ0, 0)
+connect(SVJ0, 0, SVJ1, 1)
+connect(SV, 2, SVJ1, 0); connect(SVJ1, 0, COLL, 0)
+SVDONE = pobj("t i b b", 1300, 525, 60, ins=1, outs=3, outtype=["int", "bang", "bang"])
+SVSTAT = pobj("sprintf set SAVED %02d", 1300, 575, 140, ins=1, outs=1)
+connect(SV, 1, SVDONE, 0)
+connect(SVDONE, 2, PS, 0)                                            # keep (pattr)
+connect(SVDONE, 1, RF, 0)                                            # menus show the new name
+SVCUR = pobj("t i i", 1300, 550, 40, ins=1, outs=2, outtype=["int", "int"])
+connect(SVDONE, 0, SVCUR, 0)
+connect(SVCUR, 1, CUR, 0)                                            # the saved preset becomes the current one
+connect(SVCUR, 0, SVSTAT, 0); connect(SVSTAT, 0, STT, 0)
+SVSHOW = pobj("- 1", 1400, 575, 40, ins=2, outs=1)
+SVSHOWS = pobj("prepend set", 1400, 600, 80)
+connect(SVCUR, 1, SVSHOW, 0); connect(SVSHOW, 0, SVSHOWS, 0); connect(SVSHOWS, 0, PMENU, 0)
+# SAVE TO menu: item 0 is the title, items 1..32 save to that preset; then the menu shows its title again
+SMADD = pobj("sel 0", 500, 560, 40, ins=2, outs=2, outtype=["bang", ""])
+SMT = pobj("t b i", 500, 585, 40, ins=1, outs=2, outtype=["bang", "int"])
+SMCLR = pmsg("set 0", 560, 610, 50)
+connect(SAVEM, 0, SMADD, 0); connect(SMADD, 1, SMT, 0)
+connect(SMT, 1, SV, 0)
+connect(SMT, 0, SMCLR, 0); connect(SMCLR, 0, SAVEM, 0)
+
+# -- MIDI program change, parsed from the raw MIDI bytes: status 0xC0..0xCF, then one data byte = program 0..127
+PCSPL = pobj("split 192 207", 1600, 400, 90, ins=3, outs=2)
+PCDAT = pobj("split 0 127", 1700, 430, 80, ins=3, outs=2)
+PCON = pmsg("1", 1600, 430, 30); PCOFF = pmsg("0", 1780, 460, 30)
+PCGATE = pobj("gate", 1600, 490, 40, ins=2, outs=1)
+PCTB = pobj("t i b", 1600, 515, 50, ins=1, outs=2, outtype=["int", "bang"])
+PCOFF2 = pmsg("0", 1660, 540, 30)
+PCRNG = pobj("split 0 %d" % (PRESET_SLOTS - 1), 1600, 540, 80, ins=3, outs=2)
+PCADD = pobj("+ 1", 1600, 565, 40, ins=2, outs=1)
 connect(MIDIIN, 0, PCSPL, 0)
 connect(PCSPL, 0, PCON, 0); connect(PCON, 0, PCGATE, 0)              # program change status: open for one byte
 connect(PCSPL, 1, PCDAT, 0)
@@ -768,52 +978,18 @@ connect(PCDAT, 1, PCOFF, 0); connect(PCOFF, 0, PCGATE, 0)            # any other
 connect(PCDAT, 0, PCGATE, 1)                                         # data bytes pass only after 0xCn
 connect(PCGATE, 0, PCTB, 0)
 connect(PCTB, 1, PCOFF2, 0); connect(PCOFF2, 0, PCGATE, 0)
-# MIDI arrives on Max's high-priority thread; a recall from there changed the menus and boxes but left the knobs
-# (live.dial) behind. LOAD (a click, on the main thread) worked, so program changes take the same thread.
-# Notes that come after the program change wait in the same main-thread queue until the recall is done (NGATE).
-PCDEF = newobj("deferlow", 3760, 1165, 60)
-PCHOLD = newobj("t i b", 3820, 1140, 50, ins=1, outs=2, outtype=["int", "bang"])
-PCHOLDM = message("2", 3880, 1165, 30)       # notes -> main-thread queue
-PCFREE = message("1", 3820, 1240, 30)        # notes -> straight to the plugin
+# MIDI arrives on Max's high-priority thread; the recall runs on the main thread (like a click), and the notes
+# that come after the program change wait in the same main-thread queue until it is done (NGATE).
+PCHOLD = pobj("t i b", 1600, 590, 50, ins=1, outs=2, outtype=["int", "bang"])
+PCHOLDM = pmsg("2", 1660, 615, 30)       # notes -> main-thread queue
+PCDEF = pobj("deferlow", 1600, 615, 60)
+PCT = pobj("t b i", 1600, 640, 50, ins=1, outs=2, outtype=["bang", "int"])
+PCFREE = pmsg("1", 1600, 665, 30)        # notes -> straight to the plugin
 connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCHOLD, 0)
 connect(PCHOLD, 1, PCHOLDM, 0); connect(PCHOLDM, 0, NGATE, 0)
-connect(PCHOLD, 0, PCDEF, 0); connect(PCDEF, 0, PCTI, 0)
-connect(PCTI, 2, pslot_, 0)                                          # show the slot (feeds SAVE / LOAD too)
-connect(PCTI, 1, PCREC, 0); connect(PCREC, 0, PS, 0)
-connect(PCTI, 0, PCFREE, 0); connect(PCFREE, 0, NGATE, 0)
-
-# all 32 slots start as the default sound: when the device's preset data is empty (a new device, or a set saved
-# before presets existed), keep the current sound in a spare slot, set every control to its default, store that
-# in slots 1..32, then bring the current sound back.
-_defaults = []
-for _b in boxes:
-    _bb = _b["box"]
-    _v = _bb.get("saved_attribute_attributes", {}).get("valueof", {})
-    if _bb.get("parameter_enable") and _bb.get("varname") and _bb["varname"] not in NOT_IN_PRESETS and _v.get("parameter_type") != 3:
-        _defaults.append((_bb["id"], _v["parameter_initial"][0]))
-PSDEL = newobj("delay 500", 3300, 1250, 70, ins=2, outs=1, outtype=["bang"])
-PSGET = message("getslotlist", 3300, 1275, 80)
-PSRT = newobj("route slotlist", 3300, 1300, 90, ins=2, outs=2)
-PSEMPTY = newobj("route bang", 3300, 1325, 70, ins=2, outs=2)
-PSINIT = newobj("t b b b b", 3300, 1350, 90, ins=1, outs=4, outtype=["bang"] * 4)
-PSKEEP = message("store %d" % (PRESET_SLOTS + 1), 3500, 1375, 70)
-PSDEF = newobj("t b", 3420, 1375, 30, ins=1, outs=1, outtype=["bang"])
-PSUZI = newobj("uzi %d" % PRESET_SLOTS, 3340, 1400, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
-PSSTO = newobj("prepend store", 3340, 1425, 90)
-PSBACK = message("recall %d, delete %d" % (PRESET_SLOTS + 1, PRESET_SLOTS + 1), 3300, 1450, 140)
-connect(THIS, 0, PSDEL, 0); connect(PSDEL, 0, PSGET, 0); connect(PSGET, 0, PS, 0)
-for _o in range(5):                                                  # slotlist arrives on one of the outlets
-    connect(PS, _o, PSRT, 0)
-connect(PSRT, 0, PSEMPTY, 0)
-connect(PSEMPTY, 0, PSINIT, 0)
-connect(PSINIT, 3, PSKEEP, 0); connect(PSKEEP, 0, PS, 0)
-connect(PSINIT, 2, PSDEF, 0)
-connect(PSINIT, 1, PSUZI, 0); connect(PSUZI, 2, PSSTO, 0); connect(PSSTO, 0, PS, 0)
-connect(PSINIT, 0, PSBACK, 0); connect(PSBACK, 0, PS, 0)
-for _k, (_bid, _init) in enumerate(_defaults):
-    _m = message("%g" % _init, 3600 + (_k % 8) * 60, 1400 + (_k // 8) * 25, 50)
-    connect(PSDEF, 0, _m, 0); connect(_m, 0, _bid, 0)
-
+connect(PCHOLD, 0, PCDEF, 0); connect(PCDEF, 0, PCT, 0)
+connect(PCT, 1, RC, 0)
+connect(PCT, 0, PCFREE, 0); connect(PCFREE, 0, NGATE, 0)
 
 patcher = {
     "patcher": {
