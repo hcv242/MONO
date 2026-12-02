@@ -138,7 +138,7 @@ guarda o som actual em qualquer slot. Um **Program Change MIDI 0–31 chama o sl
 
 * **Device Max for Live**: na fila de baixo do módulo OUT. A caixa do número escolhe o slot (não muda o som),
   **LOAD** carrega esse slot e **SAVE** guarda lá o som actual. Um Program Change carrega o slot e mostra-o na caixa,
-  por isso um SAVE a seguir grava nesse slot. Os slots ficam guardados com o Live Set (e nos presets `.adv` do device);
+  por isso um SAVE a seguir grava nesse slot. O Program Change é aplicado no thread principal do Max (como o LOAD), por isso pode chegar uns milissegundos depois de uma nota no mesmo instante: põe o Program Change um pouco antes da nota (e num momento sem som, para não dar clique). Os slots ficam guardados com o Live Set (e nos presets `.adv` do device);
   o abrir/fechar do ENV, o Note Delay e a própria caixa do slot não fazem parte dos presets.
   Os Program Changes não chegam ao plugin dentro do device (é o device que muda os seus controlos).
 * **Plugin VST3**: os slots são os programas do plugin (`Slot 01` … `Slot 32`, parâmetro `Current Program`).

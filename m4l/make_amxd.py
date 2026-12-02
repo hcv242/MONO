@@ -760,7 +760,10 @@ connect(PCDAT, 1, PCOFF, 0); connect(PCOFF, 0, PCGATE, 0)            # any other
 connect(PCDAT, 0, PCGATE, 1)                                         # data bytes pass only after 0xCn
 connect(PCGATE, 0, PCTB, 0)
 connect(PCTB, 1, PCOFF2, 0); connect(PCOFF2, 0, PCGATE, 0)
-connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCTI, 0)
+# MIDI arrives on Max's high-priority thread; a recall from there changed the menus and boxes but left the knobs
+# (live.dial) behind. LOAD (a click, on the main thread) worked, so program changes take the same thread.
+PCDEF = newobj("deferlow", 3760, 1165, 60)
+connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCDEF, 0); connect(PCDEF, 0, PCTI, 0)
 connect(PCTI, 1, pslot_, 0)                                          # show the slot (feeds SAVE / LOAD too)
 connect(PCTI, 0, PCREC, 0); connect(PCREC, 0, PS, 0)
 
