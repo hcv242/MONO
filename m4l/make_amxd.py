@@ -750,8 +750,13 @@ for k, (bid, _, _) in enumerate(_ctrls):
     connect(bid, 0, PAKV, k)
 # values -> controls (recall)
 UNPV = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 0, 70, 600, ins=1, outs=NV)
-for k, (bid, _, _) in enumerate(_ctrls):
-    connect(UNPV, k, bid, 0)
+# every value goes through a [change] that knows the control's current value, so loading a preset only touches
+# the controls that actually differ (each Live parameter change costs UI work, undo, redraws)
+for k, (bid, _, isint) in enumerate(_ctrls):
+    ch = pobj("change -99999" + ("" if isint else "."), 2000 + (k % 8) * 140, 900 + (k // 8) * 60, 100, ins=1, outs=3)
+    st = pobj("prepend set", 2000 + (k % 8) * 140, 925 + (k // 8) * 60, 80)
+    connect(UNPV, k, ch, 0); connect(ch, 0, bid, 0)
+    connect(bid, 0, st, 0); connect(st, 0, ch, 0)
 
 # -- current preset number (1..32): a hidden Live parameter, so the menu shows it again when the set is reopened
 _cx, _cy = PX0 + 700, PY0
@@ -988,9 +993,15 @@ HPSL = pobj("zl slice 1", 1700, 640, 70, ins=2, outs=2)
 HPUNP = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 1700, 665, 600, ins=1, outs=NV)
 connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCT, 0)
 connect(PCT, 1, HPCOLL, 0); connect(HPCOLL, 0, HPSL, 0); connect(HPSL, 1, HPUNP, 0)
-for k, (bid, _, _) in enumerate(_ctrls):
-    connect(HPUNP, k, CTRL_PATH[bid][1], 0)
-PCDEF = pobj("deferlow", 1600, 615, 60)
+# only values that differ from what the plugin has now are sent ([change] per control, kept in step with
+# everything that reaches the plugin through the control's gate)
+for k, (bid, _, isint) in enumerate(_ctrls):
+    g, e = CTRL_PATH[bid]
+    ch = pobj("change -99999" + ("" if isint else "."), 2000 + (k % 8) * 140, 1500 + (k // 8) * 60, 100, ins=1, outs=3)
+    st = pobj("prepend set", 2000 + (k % 8) * 140, 1525 + (k // 8) * 60, 80)
+    connect(HPUNP, k, ch, 0); connect(ch, 0, e, 0)
+    connect(g, 0, st, 0); connect(st, 0, ch, 0)
+PCDEF = pobj("qlim 40", 1600, 615, 60, ins=2, outs=1)   # main thread, at most every 40 ms, latest preset only
 UIT = pobj("t b i b", 1600, 700, 60, ins=1, outs=3, outtype=["bang", "int", "bang"])
 UICLOSE = pmsg("0", 1660, 725, 30); UIOPEN = pmsg("1", 1600, 725, 30)
 connect(PCT, 0, PCDEF, 0); connect(PCDEF, 0, UIT, 0)
