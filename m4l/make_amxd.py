@@ -119,7 +119,15 @@ connect(PCT, 0, PCG, 1)
 connect(PCG, 0, NPIPE, 0)
 connect(NPIPE, 0, NPACK, 0); connect(NPIPE, 1, NPACK, 1); connect(NPIPE, 2, NPACK, 2)
 connect(NPACK, 0, NPRE, 0)
-connect(NPRE, 0, VST, 0)
+# after a program change the device holds notes until the preset has loaded: the preset's controls (live.*)
+# change on Max's main thread, so notes are sent through the same main-thread queue (deferlow, first in first
+# out) until the recall is done, then go straight to the plugin again. Only notes right after a program change
+# wait (a few ms); see PRESETS below.
+NGATE = newobj("gate 2 1", 1110, 865, 60, ins=2, outs=2)
+NDEFER = newobj("deferlow", 1180, 890, 60)
+connect(NPRE, 0, NGATE, 1)
+connect(NGATE, 0, VST, 0)
+connect(NGATE, 1, NDEFER, 0); connect(NDEFER, 0, VST, 0)
 
 # refresh: push every control value to the plugin when the device loads
 THIS = newobj("live.thisdevice", 20, 760, 100, ins=1, outs=3, outtype=["bang", "int", "int"])
@@ -751,7 +759,7 @@ PCTB = newobj("t i b", 3700, 1115, 50, ins=1, outs=2, outtype=["int", "bang"])
 PCOFF2 = message("0", 3760, 1140, 30)
 PCRNG = newobj("split 0 %d" % (PRESET_SLOTS - 1), 3700, 1140, 80, ins=3, outs=2)
 PCADD = newobj("+ 1", 3700, 1165, 40, ins=2, outs=1)
-PCTI = newobj("t i i", 3700, 1190, 50, ins=1, outs=2, outtype=["int", "int"])
+PCTI = newobj("t b i i", 3700, 1190, 60, ins=1, outs=3, outtype=["bang", "int", "int"])
 PCREC = newobj("prepend recall", 3700, 1215, 100)
 connect(MIDIIN, 0, PCSPL, 0)
 connect(PCSPL, 0, PCON, 0); connect(PCON, 0, PCGATE, 0)              # program change status: open for one byte
@@ -762,10 +770,17 @@ connect(PCGATE, 0, PCTB, 0)
 connect(PCTB, 1, PCOFF2, 0); connect(PCOFF2, 0, PCGATE, 0)
 # MIDI arrives on Max's high-priority thread; a recall from there changed the menus and boxes but left the knobs
 # (live.dial) behind. LOAD (a click, on the main thread) worked, so program changes take the same thread.
+# Notes that come after the program change wait in the same main-thread queue until the recall is done (NGATE).
 PCDEF = newobj("deferlow", 3760, 1165, 60)
-connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCDEF, 0); connect(PCDEF, 0, PCTI, 0)
-connect(PCTI, 1, pslot_, 0)                                          # show the slot (feeds SAVE / LOAD too)
-connect(PCTI, 0, PCREC, 0); connect(PCREC, 0, PS, 0)
+PCHOLD = newobj("t i b", 3820, 1140, 50, ins=1, outs=2, outtype=["int", "bang"])
+PCHOLDM = message("2", 3880, 1165, 30)       # notes -> main-thread queue
+PCFREE = message("1", 3820, 1240, 30)        # notes -> straight to the plugin
+connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCHOLD, 0)
+connect(PCHOLD, 1, PCHOLDM, 0); connect(PCHOLDM, 0, NGATE, 0)
+connect(PCHOLD, 0, PCDEF, 0); connect(PCDEF, 0, PCTI, 0)
+connect(PCTI, 2, pslot_, 0)                                          # show the slot (feeds SAVE / LOAD too)
+connect(PCTI, 1, PCREC, 0); connect(PCREC, 0, PS, 0)
+connect(PCTI, 0, PCFREE, 0); connect(PCFREE, 0, NGATE, 0)
 
 # all 32 slots start as the default sound: when the device's preset data is empty (a new device, or a set saved
 # before presets existed), keep the current sound in a spare slot, set every control to its default, store that
