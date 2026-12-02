@@ -1,6 +1,7 @@
 #!/usr/bin/make -f
 # MONO top-level Makefile
 all: dpf/Makefile.plugins.mk
+	python3 tools/patch_dpf.py dpf   # idempotent: also patches a DPF checkout from an older build
 	$(MAKE) -C plugins/MONO
 
 dpf/Makefile.plugins.mk:

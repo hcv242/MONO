@@ -1,8 +1,76 @@
 #!/usr/bin/env python3
 """Adds an optional non-linear knob taper (log / power) to DPF's ParameterRanges.
 Default taper is linear, so plugins that don't use it behave exactly as before.
+Also maps MIDI program change to the plugin's programs in the VST3 wrapper (MONO_PROGRAM_PATCH below).
+Both patches are idempotent.
 Usage: python3 patch_dpf.py path/to/DPF"""
 import sys, pathlib
+
+# ---- MONO_PROGRAM_PATCH (VST3): MIDI program change -> the plugin's program (preset slot)
+# DPF's VST3 wrapper does not map program change (IMidiMapping kCtrlProgramChange = 130) and ignores the
+# program parameter when it arrives in process(). Map it, load the program on the audio thread and report the
+# new parameter values to the host. The program parameter is also made visible so hosts list it.
+v = pathlib.Path(sys.argv[1]) / "distrho" / "src" / "DistrhoPluginVST3.cpp"
+t = v.read_text()
+if "MONO_PROGRAM_PATCH" in t:
+    print("programs: already patched")
+else:
+    def rep(old, new):
+        global t
+        if t.count(old) != 1:
+            sys.exit("patch_dpf: DPF changed, can't find: " + old.strip().splitlines()[0])
+        t = t.replace(old, new, 1)
+    rep("""        DISTRHO_SAFE_ASSERT_INT_RETURN(channel >= 0 && channel < 16, channel, V3_FALSE);
+        DISTRHO_SAFE_ASSERT_INT_RETURN(cc >= 0 && cc < 130, cc, V3_FALSE);
+""", """        DISTRHO_SAFE_ASSERT_INT_RETURN(channel >= 0 && channel < 16, channel, V3_FALSE);
+       #if DISTRHO_PLUGIN_WANT_PROGRAMS
+        if (cc == 130) // MONO_PROGRAM_PATCH: kCtrlProgramChange -> current program
+        {
+            *id = kVst3InternalParameterProgram;
+            return V3_TRUE;
+        }
+       #endif
+        DISTRHO_SAFE_ASSERT_INT_RETURN(cc >= 0 && cc < 130, cc, V3_FALSE);
+""")
+    rep("""               #if DPF_VST3_HAS_INTERNAL_PARAMETERS
+                if (rindex < kVst3InternalParameterCount)
+                {
+""", """               #if DPF_VST3_HAS_INTERNAL_PARAMETERS
+                if (rindex < kVst3InternalParameterCount)
+                {
+                   #if DISTRHO_PLUGIN_WANT_PROGRAMS
+                    // MONO_PROGRAM_PATCH: program change from the host (e.g. MIDI program change)
+                    if (rindex == kVst3InternalParameterProgram)
+                    {
+                        const int32_t pcount = v3_cpp_obj(queue)->get_point_count(queue);
+                        if (pcount > 0 && v3_cpp_obj(queue)->get_point(queue, pcount - 1, &offset, &normalized) == V3_OK)
+                        {
+                            const uint32_t program = d_roundToIntPositive(normalized * fProgramCountMinusOne);
+                            fCurrentProgram = program;
+                            fCachedParameterValues[kVst3InternalParameterProgram] = program;
+                            fPlugin.loadProgram(program);
+                            for (uint32_t j=0; j<fParameterCount; ++j)
+                                if (! fPlugin.isParameterOutputOrTrigger(j))
+                                    fParameterValuesChangedDuringProcessing[kVst3InternalParameterBaseCount + j] = true;
+                        }
+                        continue;
+                    }
+                   #endif
+""")
+    rep("""            info->flags = V3_PARAM_CAN_AUTOMATE | V3_PARAM_IS_LIST | V3_PARAM_PROGRAM_CHANGE | V3_PARAM_IS_HIDDEN;""",
+        """            info->flags = V3_PARAM_CAN_AUTOMATE | V3_PARAM_IS_LIST | V3_PARAM_PROGRAM_CHANGE; // MONO_PROGRAM_PATCH: visible""")
+    # trigger parameters (Save Preset): let the host set them; the wrapper already springs them back to their
+    # default after each block and reports that to the host
+    rep("""        if (!fPlugin.isParameterOutputOrTrigger(index))
+            fPlugin.setParameterValue(index, value);
+    }
+""", """        if (!fPlugin.isParameterOutput(index)) // MONO_PROGRAM_PATCH: triggers can be set by the host
+            fPlugin.setParameterValue(index, value);
+    }
+""")
+    v.write_text(t)
+    print("patched", v)
+
 p = pathlib.Path(sys.argv[1]) / "distrho" / "DistrhoDetails.hpp"
 s = p.read_text()
 if "MONO_TAPER_PATCH" in s:

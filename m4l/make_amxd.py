@@ -107,7 +107,16 @@ NPACK = newobj("pack 0 0 0", 1110, 815, 70, ins=3, outs=1)
 NPRE = newobj("prepend midievent", 1110, 840, 110)
 connect(MIDIIN, 0, MPARSE, 0)
 connect(MPARSE, 7, MEVT, 0)
-connect(MEVT, 0, NPIPE, 0)
+# program changes never reach the plugin: the device recalls its own preset slots (PRESETS below), and the plugin
+# loading one of its own programs would leave it out of step with the device's controls
+PCT = newobj("t l l", 950, 860, 50, ins=1, outs=2)
+PCN = newobj("zl nth 1", 1010, 885, 60, ins=2, outs=2)
+PCX = newobj("expr ($i1 & 240) != 192", 1010, 910, 150)
+PCG = newobj("gate", 950, 935, 40, ins=2, outs=1)
+connect(MEVT, 0, PCT, 0)
+connect(PCT, 1, PCN, 0); connect(PCN, 0, PCX, 0); connect(PCX, 0, PCG, 0)
+connect(PCT, 0, PCG, 1)
+connect(PCG, 0, NPIPE, 0)
 connect(NPIPE, 0, NPACK, 0); connect(NPIPE, 1, NPACK, 1); connect(NPIPE, 2, NPACK, 2)
 connect(NPACK, 0, NPRE, 0)
 connect(NPRE, 0, VST, 0)
@@ -485,7 +494,8 @@ def env_column(x, title, prefix, a_def, d_def, ac_def, dc_def, d_max, depth=Fals
     curve_box(prefix + " Decay Curve",  "D Crv", dc_def, [x + 6 + STEP, 113, 30, 22], True)
 
 # background
-WIDTH = 804 + DX
+OX = 26           # extra OUT width for the preset row (slot / LOAD / SAVE)
+WIDTH = 804 + DX + OX
 ROW1_Y, ROW2_Y = 50, 105
 CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
 panel([0, 0, WIDTH, H], BG)
@@ -646,18 +656,18 @@ for opt in range(2):
     connect(dsl, opt, mm, 0); connect(mm, 0, dlab, 0)
 
 # 5 ── OUT module: VOL over REMOVE MUD, phase next to VOL, ENV fold in the header
-x = 418 + DX; w = 68
-OK_ = x + 8                                   # knob column
+x = 418 + DX; w = 68 + OX
+OK_ = x + 8 + OX / 2.0                        # knob column
 section("OUT", x, w)
 knob_at(OK_, ROW1_Y, "Output", "Vol", -24, 12, 0, 0, "VOL", 4)
-phase_button("Output Phase", "OPhase", x + 45, 9.5)
+phase_button("Output Phase", "OPhase", x + 45 + OX, 9.5)
 # bell fixed at the plugin defaults (300 Hz, Q 1); only the cut depth is exposed
 knob_at(OK_, ROW2_Y, "Bell Gain", "Mud", -24, 0, 0, 0, "MUD", 4)
 
 # ── fold handle: hides / shows the ENVELOPES box by resizing the device (live.thisdevice setwidth)
-COLLAPSED_W = 490 + DX
+COLLAPSED_W = 490 + DX + OX
 fold = add({"maxclass": "live.text", "varname": "Envelopes Open", "mode": 1, "text": "", "texton": "",
-            "patching_rect": [20, 700, 30, 40], "presentation": 1, "presentation_rect": [418 + DX + 51, 91 - vbar_height(3) / 2.0, 12, vbar_height(3)],
+            "patching_rect": [20, 700, 30, 40], "presentation": 1, "presentation_rect": [418 + DX + OX + 51, 91 - vbar_height(3) / 2.0, 12, vbar_height(3)],
             "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
             "fontname": FONT, "fontsize": 13.0,
             "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,   # orange = envelopes open
@@ -673,10 +683,10 @@ connect(fexpr, 0, fpre, 0)
 connect(fpre, 0, THIS, 0)
 # no bang into the fold toggle on load: a bang flips a live.text toggle (that caused the open-then-close flash).
 # Live outputs the stored value itself when the device loads, which sets the width.
-vletters("ENV", 418 + DX + 51, 91 - vbar_height(3) / 2.0, vbar_height(3))
+vletters("ENV", 418 + DX + OX + 51, 91 - vbar_height(3) / 2.0, vbar_height(3))
 
 # 4 ── ENVELOPES (amp / filter / pitch)
-x = 490 + DX; w = 310
+x = 490 + DX + OX; w = 310
 section("ENVELOPES", x, w)
 env_column(x + 6,                "AMP",    "Amp",    0.5, 2000, 0, -50, 10000, d_inf=True)   # 10 s = inf (holds)
 env_column(x + 6 + 2 * STEP,     "FILTER", "Filter", 0.5, 200, 0, 50, 10000)
@@ -684,6 +694,107 @@ env_column(x + 6 + 4 * STEP,     "PITCH",  "Pitch",  0,   60,   0, 60, 5000, dep
 knob_at(x + 8 + 6 * STEP, 50, "Pitch Env Depth", "Depth", -48, 48, 0, 0, "DEPTH", 7)
 for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
     panel([sx, 28, 1, 132], hexc("8A8A85"))
+
+
+# 6 ── PRESETS: 32 slots kept in the device (pattrstorage in parameter mode: saved with the Live set and in
+# device presets). Every slot starts as the default sound. The slot box picks a slot (no sound change),
+# LOAD recalls it, SAVE stores the current sound in it. MIDI program change 0..31 recalls slot 1..32 (and shows
+# it in the slot box), so a sequencer or clip can switch sounds. Same slots and numbering as the plugin's programs.
+PRESET_SLOTS = 32
+NOT_IN_PRESETS = ["Envelopes Open", "Note Delay", "Preset Slot", "presets"]   # device controls (and the storage), not part of the sound
+PS = newobj("pattrstorage ---monopresets @savemode 0 @autorestore 0", 3300, 1000, 330, ins=1, outs=5)
+_restyle(PS, varname="presets", parameter_enable=1,
+         saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0,
+                                  "client_rect": [100, 100, 500, 400], "storage_rect": [200, 200, 800, 500]},
+         saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Slots Data", "parameter_shortname": "Presets",
+                                                 "parameter_type": 3, "parameter_invisible": 1,
+                                                 "parameter_initial_enable": 0}})
+AP = newobj("autopattr @autoname 0", 3300, 940, 140, ins=1, outs=4)
+# keep the device controls out of the presets
+PSACT = message(", ".join('active "%s" 0' % n for n in NOT_IN_PRESETS), 3300, 970, 420)
+connect(THIS, 0, PSACT, 0); connect(PSACT, 0, PS, 0)
+
+# UI: OUT module, bottom row (slot box, LOAD, SAVE)
+_ox = 418 + DX
+pslot_ = add({"maxclass": "live.numbox", "varname": "Preset Slot",
+              "patching_rect": [3300, 1060, 44, 15], "presentation": 1, "presentation_rect": [_ox + 5, KEY_Y, 24, 12],
+              "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+              "fontname": FONT, "fontsize": 8.0, "textjustification": 1,
+              "bgcolor": SLATE, "activebgcolor": SLATE, "textcolor": INK, "activetextcolor": INK,
+              "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
+              "saved_attribute_attributes": saved("Preset Slot", "Slot", 1, 1, PRESET_SLOTS, 1, 9, "%d")})
+SLOTI = newobj("i 1", 3300, 1090, 40, ins=2, outs=1, outtype=["int"])
+connect(pslot_, 0, SLOTI, 1)
+def preset_button(text, rect, px_, verb):
+    b = add({"maxclass": "live.text", "mode": 0, "text": text, "texton": text,
+             "patching_rect": [px_, 1120, 34, 15], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
+             "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE,
+             "bgoncolor": ORANGE, "activebgoncolor": ORANGE, "textcolor": INK, "textoffcolor": INK,
+             "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})
+    r = newobj("route bang", px_, 1145, 70, ins=2, outs=2, outtype=["", ""])
+    sl = newobj("sel 1", px_ + 75, 1145, 40, ins=2, outs=2, outtype=["bang", ""])
+    st = newobj("i", px_, 1170, 40, ins=2, outs=1, outtype=["int"])
+    pre = newobj("prepend " + verb, px_, 1195, 90)
+    connect(b, 0, r, 0); connect(r, 0, st, 0); connect(r, 1, sl, 0); connect(sl, 0, st, 0)
+    connect(SLOTI, 0, st, 1)
+    connect(st, 0, pre, 0); connect(pre, 0, PS, 0)
+preset_button("LOAD", [_ox + 31, KEY_Y, 28, 12], 3400, "recall")
+preset_button("SAVE", [_ox + 61, KEY_Y, 28, 12], 3520, "store")
+
+# MIDI program change, parsed from the raw MIDI bytes: status 0xC0..0xCF, then one data byte = program 0..127
+PCSPL = newobj("split 192 207", 3700, 1000, 90, ins=3, outs=2)
+PCDAT = newobj("split 0 127", 3800, 1030, 80, ins=3, outs=2)
+PCON = message("1", 3700, 1030, 30); PCOFF = message("0", 3880, 1060, 30)
+PCGATE = newobj("gate", 3700, 1090, 40, ins=2, outs=1)
+PCTB = newobj("t i b", 3700, 1115, 50, ins=1, outs=2, outtype=["int", "bang"])
+PCOFF2 = message("0", 3760, 1140, 30)
+PCRNG = newobj("split 0 %d" % (PRESET_SLOTS - 1), 3700, 1140, 80, ins=3, outs=2)
+PCADD = newobj("+ 1", 3700, 1165, 40, ins=2, outs=1)
+PCTI = newobj("t i i", 3700, 1190, 50, ins=1, outs=2, outtype=["int", "int"])
+PCREC = newobj("prepend recall", 3700, 1215, 100)
+connect(MIDIIN, 0, PCSPL, 0)
+connect(PCSPL, 0, PCON, 0); connect(PCON, 0, PCGATE, 0)              # program change status: open for one byte
+connect(PCSPL, 1, PCDAT, 0)
+connect(PCDAT, 1, PCOFF, 0); connect(PCOFF, 0, PCGATE, 0)            # any other status byte: close
+connect(PCDAT, 0, PCGATE, 1)                                         # data bytes pass only after 0xCn
+connect(PCGATE, 0, PCTB, 0)
+connect(PCTB, 1, PCOFF2, 0); connect(PCOFF2, 0, PCGATE, 0)
+connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCTI, 0)
+connect(PCTI, 1, pslot_, 0)                                          # show the slot (feeds SAVE / LOAD too)
+connect(PCTI, 0, PCREC, 0); connect(PCREC, 0, PS, 0)
+
+# all 32 slots start as the default sound: when the device's preset data is empty (a new device, or a set saved
+# before presets existed), keep the current sound in a spare slot, set every control to its default, store that
+# in slots 1..32, then bring the current sound back.
+_defaults = []
+for _b in boxes:
+    _bb = _b["box"]
+    _v = _bb.get("saved_attribute_attributes", {}).get("valueof", {})
+    if _bb.get("parameter_enable") and _bb.get("varname") and _bb["varname"] not in NOT_IN_PRESETS and _v.get("parameter_type") != 3:
+        _defaults.append((_bb["id"], _v["parameter_initial"][0]))
+PSDEL = newobj("delay 500", 3300, 1250, 70, ins=2, outs=1, outtype=["bang"])
+PSGET = message("getslotlist", 3300, 1275, 80)
+PSRT = newobj("route slotlist", 3300, 1300, 90, ins=2, outs=2)
+PSEMPTY = newobj("route bang", 3300, 1325, 70, ins=2, outs=2)
+PSINIT = newobj("t b b b b", 3300, 1350, 90, ins=1, outs=4, outtype=["bang"] * 4)
+PSKEEP = message("store %d" % (PRESET_SLOTS + 1), 3500, 1375, 70)
+PSDEF = newobj("t b", 3420, 1375, 30, ins=1, outs=1, outtype=["bang"])
+PSUZI = newobj("uzi %d" % PRESET_SLOTS, 3340, 1400, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
+PSSTO = newobj("prepend store", 3340, 1425, 90)
+PSBACK = message("recall %d, delete %d" % (PRESET_SLOTS + 1, PRESET_SLOTS + 1), 3300, 1450, 140)
+connect(THIS, 0, PSDEL, 0); connect(PSDEL, 0, PSGET, 0); connect(PSGET, 0, PS, 0)
+for _o in range(5):                                                  # slotlist arrives on one of the outlets
+    connect(PS, _o, PSRT, 0)
+connect(PSRT, 0, PSEMPTY, 0)
+connect(PSEMPTY, 0, PSINIT, 0)
+connect(PSINIT, 3, PSKEEP, 0); connect(PSKEEP, 0, PS, 0)
+connect(PSINIT, 2, PSDEF, 0)
+connect(PSINIT, 1, PSUZI, 0); connect(PSUZI, 2, PSSTO, 0); connect(PSSTO, 0, PS, 0)
+connect(PSINIT, 0, PSBACK, 0); connect(PSBACK, 0, PS, 0)
+for _k, (_bid, _init) in enumerate(_defaults):
+    _m = message("%g" % _init, 3600 + (_k % 8) * 60, 1400 + (_k // 8) * 25, 50)
+    connect(PSDEF, 0, _m, 0); connect(_m, 0, _bid, 0)
 
 
 patcher = {

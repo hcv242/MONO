@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// MONO - 32 preset slots (framework independent). Every slot starts as the default sound; Save Preset
+// overwrites one. Program change 0..31 recalls slot 1..32. The saved slots are kept in the plugin state
+// as text, one line per saved slot: "<slot> <symbol>=<value> <symbol>=<value> ...". Values are stored by
+// parameter symbol, so a slot saved by an older build still loads after parameters are added.
+#pragma once
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include "MonoDSP.hpp"
+
+namespace mono {
+
+struct PresetBank {
+    float slots[kPresetCount][kParamCount];
+    bool saved[kPresetCount];
+
+    PresetBank() { clear(); }
+
+    void clear()
+    {
+        for (int s = 0; s < kPresetCount; ++s)
+        {
+            for (int p = 0; p < kParamCount; ++p) slots[s][p] = kParamInfo[p].def;
+            saved[s] = false;
+        }
+    }
+
+    // copy the sound (every parameter except the preset controls) into slot s (0-based)
+    void store(int s, const float* params)
+    {
+        if (s < 0 || s >= kPresetCount) return;
+        for (int p = 0; p < kParamCount; ++p)
+            if (isPresetParam(p)) slots[s][p] = params[p];
+        saved[s] = true;
+    }
+
+    // load slot s (0-based) into params; the preset controls are left as they are
+    void recall(int s, float* params) const
+    {
+        if (s < 0 || s >= kPresetCount) return;
+        for (int p = 0; p < kParamCount; ++p)
+            if (isPresetParam(p)) params[p] = slots[s][p];
+    }
+
+    std::string serialize() const
+    {
+        std::string out;
+        char buf[64];
+        for (int s = 0; s < kPresetCount; ++s)
+        {
+            if (! saved[s]) continue;
+            std::snprintf(buf, sizeof(buf), "%d", s + 1);
+            out += buf;
+            for (int p = 0; p < kParamCount; ++p)
+            {
+                if (! isPresetParam(p)) continue;
+                std::snprintf(buf, sizeof(buf), " %s=%.9g", kParamInfo[p].symbol, slots[s][p]);
+                out += buf;
+            }
+            out += "\n";
+        }
+        return out;
+    }
+
+    void deserialize(const char* text)
+    {
+        clear();
+        if (text == nullptr) return;
+        const char* c = text;
+        while (*c)
+        {
+            const char* eol = std::strchr(c, '\n');
+            const std::string line(c, eol ? size_t(eol - c) : std::strlen(c));
+            c = eol ? eol + 1 : c + line.size();
+            const int s = std::atoi(line.c_str()) - 1;
+            if (s < 0 || s >= kPresetCount) continue;
+            size_t pos = line.find(' ');
+            while (pos != std::string::npos)
+            {
+                const size_t next = line.find(' ', pos + 1);
+                const std::string tok = line.substr(pos + 1, next == std::string::npos ? std::string::npos : next - pos - 1);
+                const size_t eq = tok.find('=');
+                if (eq != std::string::npos)
+                {
+                    const std::string sym = tok.substr(0, eq);
+                    for (int p = 0; p < kParamCount; ++p)
+                    {
+                        if (! isPresetParam(p) || sym != kParamInfo[p].symbol) continue;
+                        float v = float(std::atof(tok.c_str() + eq + 1));
+                        v = std::max(kParamInfo[p].min, std::min(kParamInfo[p].max, v));
+                        slots[s][p] = v;
+                        break;
+                    }
+                }
+                pos = next;
+            }
+            saved[s] = true;
+        }
+    }
+};
+
+} // namespace mono

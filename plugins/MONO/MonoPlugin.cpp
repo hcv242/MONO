@@ -4,6 +4,7 @@
 #include "DistrhoPlugin.hpp"
 #include "extra/ScopedDenormalDisable.hpp"
 #include "MonoDSP.hpp"
+#include "MonoPresets.hpp"
 
 START_NAMESPACE_DISTRHO
 
@@ -12,7 +13,7 @@ using namespace mono;
 class MonoPlugin : public Plugin
 {
 public:
-    MonoPlugin() : Plugin(kParamCount, 0, 0)
+    MonoPlugin() : Plugin(kParamCount, kPresetCount, 1)   // 32 programs (preset slots), 1 state (the saved slots)
     {
         fEngine.setSampleRate(getSampleRate());
     }
@@ -71,6 +72,9 @@ protected:
             p.enumValues.values = v;
             break;
         }
+        case pSavePreset:   // press to store the current sound in Save Slot (the host sees it spring back to off)
+            p.hints |= kParameterIsBoolean | kParameterIsTrigger;
+            break;
         case pPhaseReset:
         case pOutPhase:
         case pIgnoreNoteOff:
@@ -82,7 +86,42 @@ protected:
     }
 
     float getParameterValue(uint32_t index) const override { return fEngine.params[index]; }
-    void setParameterValue(uint32_t index, float value) override { fEngine.params[index] = value; }
+    void setParameterValue(uint32_t index, float value) override
+    {
+        fEngine.params[index] = value;
+        if (index == pSavePreset && value > 0.5f)
+            fPresets.store(int(fEngine.params[pSaveSlot] + 0.5f) - 1, fEngine.params);
+    }
+
+    // ---- presets: 32 programs. MIDI program change 0..31 (mapped by the host to the program) recalls slot 1..32.
+    void initProgramName(uint32_t index, String& name) override
+    {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "Slot %02u", unsigned(index + 1));
+        name = buf;
+    }
+
+    void loadProgram(uint32_t index) override { fPresets.recall(int(index), fEngine.params); }
+
+    // ---- state: the saved slots, so they are kept with the project
+    void initState(uint32_t, State& state) override
+    {
+        state.key = "presets";
+        state.defaultValue = "";
+        state.label = "Saved preset slots";
+        state.hints = kStateIsOnlyForDSP;
+    }
+
+    String getState(const char* key) const override
+    {
+        if (std::strcmp(key, "presets") != 0) return String();
+        return String(fPresets.serialize().c_str());
+    }
+
+    void setState(const char* key, const char* value) override
+    {
+        if (std::strcmp(key, "presets") == 0) fPresets.deserialize(value);
+    }
 
     void activate() override { fEngine.setSampleRate(getSampleRate()); }
     void sampleRateChanged(double sr) override { fEngine.setSampleRate(sr); }
@@ -126,6 +165,7 @@ protected:
 
 private:
     Engine fEngine;
+    PresetBank fPresets;
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MonoPlugin)
 };
 

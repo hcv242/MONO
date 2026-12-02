@@ -41,6 +41,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pOsc2Detune,       // OSC: osc 2 sits this many Hz above osc 1 so the two beat at a tempo-synced rate
     pOsc2Beat,         // OSC DET: where in the division the beating is loudest (0..100 %, 0 = on the grid line)
     pOsc2Octave,       // OSC DET: on = osc 2 one octave up
+    pSaveSlot,         // presets (plugin only): the slot (1..32) that Save Preset writes to; not part of a preset
+    pSavePreset,       // presets (plugin only): trigger, stores the current sound in Save Slot; not part of a preset
     kParamCount
 };
 
@@ -116,7 +118,12 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "osc2_detune",  "Osc 2 Detune",      "",   0, 16, 0,       0, true  },   // kDetuneCount - 1; 0 = no detune
     { "osc2_beat",    "Osc 2 Beat",        "%",  0, 100, 0,      0, false },   // loudest point, as a share of the division
     { "osc2_octave",  "Osc 2 Octave",      "",   0, 1, 0,        0, true  },   // on = one octave up
+    { "save_slot",    "Save Slot",         "",   1, 32, 1,       0, true  },   // preset slot Save Preset writes to
+    { "save_preset",  "Save Preset",       "",   0, 1, 0,        0, true  },   // trigger: store the sound in Save Slot
 };
+
+static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
+static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset; }
 
 // Osc 2 detune: osc 2 runs a fixed number of Hz above osc 1, so the two beat (and the whole combined wave
 // repeats) at that rate on every note. The rate is one cycle per note division at the host tempo:

@@ -105,6 +105,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Pitch Attack Curve / Decay Curve | ±100 % | |
 | | Pitch Env Depth | ±48 **semitons** | por defeito 0 (desligado) |
 | Saída | Output | −24 … +12 dB | |
+| Presets (plugin) | Save Slot | 1 … 32 | slot onde o Save Preset grava (não faz parte dos presets) |
+| | Save Preset | botão | guarda o som actual no Save Slot |
 
 ### Curvas
 Os envelopes são one-shot: sobem de 0 a 1 no attack e descem de 1 a 0 no decay.
@@ -129,9 +131,24 @@ Nos 12 dB a saída vem do 2.º andar e o feedback continua a vir do 4.º.
 Como no hardware, nos Juno-60 e Moog a ressonância alta tira graves (cerca de −13 dB a 90 %).
 `Filter Drive` empurra o sinal para dentro das não-linearidades do próprio modelo.
 
-## Presets (.fxp / .vstpreset)
-Um preset só guarda os valores dos parâmetros, por isso funciona em qualquer máquina.
-No VST3 o formato de preset é `.vstpreset`.
+## Presets: 32 slots e Program Change
+O MONO tem **32 slots de preset guardados dentro dele** (no device e no plugin). Todos começam com o som por defeito;
+guarda o som actual em qualquer slot. Um **Program Change MIDI 0–31 chama o slot 1–32**, por isso um sequenciador
+(ou o Pgm de um clip) pode mudar de som. Program Changes acima de 31 são ignorados.
+
+* **Device Max for Live**: na fila de baixo do módulo OUT. A caixa do número escolhe o slot (não muda o som),
+  **LOAD** carrega esse slot e **SAVE** guarda lá o som actual. Um Program Change carrega o slot e mostra-o na caixa,
+  por isso um SAVE a seguir grava nesse slot. Os slots ficam guardados com o Live Set (e nos presets `.adv` do device);
+  o abrir/fechar do ENV, o Note Delay e a própria caixa do slot não fazem parte dos presets.
+  Os Program Changes não chegam ao plugin dentro do device (é o device que muda os seus controlos).
+* **Plugin VST3**: os slots são os programas do plugin (`Slot 01` … `Slot 32`, parâmetro `Current Program`).
+  Para guardar: escolhe o slot em `Save Slot` (1–32) e liga `Save Preset` (volta sozinho a off). Os slots gravados
+  ficam no estado do plugin, ou seja, com o projecto. O Program Change MIDI chega ao plugin pelo mapeamento MIDI do
+  VST3 (`kCtrlProgramChange`, acrescentado ao DPF por `tools/patch_dpf.py`); depende de o host o usar.
+  Nota: ligar os programas mudou os IDs VST3 dos parâmetros do plugin (+1), por isso automação gravada no plugin
+  VST3 sozinho em sets antigos perde a ligação (o device Max for Live não é afectado: endereça os parâmetros pelo nome).
+
+Os presets normais do host continuam a funcionar: no VST3 o formato é `.vstpreset`.
 
 ## Compilar
 
@@ -157,8 +174,9 @@ No macOS, um plugin descarregado assim pode precisar de `xattr -dr com.apple.qua
 
 ## Ficheiros
 * `plugins/MONO/MonoDSP.hpp`: todo o áudio (oscilador, envelopes, filtros, drive, voices). Não depende do DPF.
-* `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros e MIDI).
-* `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3).
+* `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros, MIDI e programas).
+* `plugins/MONO/MonoPresets.hpp`: os 32 slots de preset (guardar, chamar, gravar no estado do plugin).
+* `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3) e liga o Program Change MIDI aos programas no VST3.
 * `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e do Phase Reset).
 * `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros usado nos filtros.
 
