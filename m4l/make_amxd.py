@@ -119,15 +119,7 @@ connect(PCT, 0, PCG, 1)
 connect(PCG, 0, NPIPE, 0)
 connect(NPIPE, 0, NPACK, 0); connect(NPIPE, 1, NPACK, 1); connect(NPIPE, 2, NPACK, 2)
 connect(NPACK, 0, NPRE, 0)
-# after a program change the device holds notes until the preset has loaded: the preset's controls (live.*)
-# change on Max's main thread, so notes are sent through the same main-thread queue (deferlow, first in first
-# out) until the recall is done, then go straight to the plugin again. Only notes right after a program change
-# wait (a few ms); see PRESETS below.
-NGATE = newobj("gate 2 1", 1110, 865, 60, ins=2, outs=2)
-NDEFER = newobj("deferlow", 1180, 890, 60)
-connect(NPRE, 0, NGATE, 1)
-connect(NGATE, 0, VST, 0)
-connect(NGATE, 1, NDEFER, 0); connect(NDEFER, 0, VST, 0)
+connect(NPRE, 0, VST, 0)
 
 # refresh: push every control value to the plugin when the device loads
 THIS = newobj("live.thisdevice", 20, 760, 100, ins=1, outs=3, outtype=["bang", "int", "int"])
@@ -184,11 +176,19 @@ def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
         expr = "expr ($f1 - (%g)) / %g" % (mn, rng)
     e = newobj(expr, x, y + 56, 250)
     p = newobj('prepend "%s"' % vst_name, x, y + 84, 200)
-    connect(ui_id, 0, e, 0)
+    # the control reaches the plugin through a gate: a program change sends the preset's values straight to the
+    # converters (e) on the MIDI thread, then updates the controls on the main thread with these gates closed,
+    # so that late UI update can't resend an older preset over a newer one (see PRESETS)
+    g = newobj("gate 1 1", x + 260, y + 56, 60, ins=2, outs=1)
+    connect(ui_id, 0, g, 1)
+    connect(g, 0, e, 0)
+    CTRL_PATH[ui_id] = (g, e)
     connect(e, 0, p, 0)
     connect(p, 0, VST, 0)
     if refresh:
         connect(TRIG, 0, ui_id, 0)   # re-send on load (not for live.text toggles: a bang would flip them)
+
+CTRL_PATH = {}     # control id -> (its gate, its value -> plugin converter)
 
 PIDX = [0]
 def pslot():
@@ -710,7 +710,7 @@ for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
 #   * NAME: the name the next save uses (shows the loaded preset's name)
 #   * SAVE TO menu: choosing a preset stores the current sound there under NAME
 #   * a status line confirms each load / save for a moment
-#   * MIDI program change 0..31 loads preset 1..32 (notes right after it wait until it has loaded, NGATE)
+#   * MIDI program change 0..31 loads preset 1..32: the sound changes at once on the MIDI thread, the UI follows
 # Storage is explicit (no pattrstorage/autopattr binding): a coll holds the 32 presets as
 # "name v1 … vN" (one value per sound control, fixed order), and a pattr in parameter mode (blob) keeps a flat
 # copy of the coll, so the presets are saved with the Live Set and in device presets. All 32 start as "Init" (the
@@ -737,7 +737,7 @@ def pmsg(text, dx, dy, w=110):
     return message(text, PX0 + dx, PY0 + dy, w)
 
 # -- storage
-COLL = pobj("coll", 0, 0, 60, ins=1, outs=4, outtype=["", "", "", "bang"])
+COLL = pobj("coll ---monopresets", 0, 0, 130, ins=1, outs=4, outtype=["", "", "", "bang"])
 PDATA = pobj("pattr presetdata", 0, 400, 120, ins=1, outs=3)
 _restyle(PDATA, parameter_enable=1,
          saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0},
@@ -978,18 +978,28 @@ connect(PCDAT, 1, PCOFF, 0); connect(PCOFF, 0, PCGATE, 0)            # any other
 connect(PCDAT, 0, PCGATE, 1)                                         # data bytes pass only after 0xCn
 connect(PCGATE, 0, PCTB, 0)
 connect(PCTB, 1, PCOFF2, 0); connect(PCOFF2, 0, PCGATE, 0)
-# MIDI arrives on Max's high-priority thread; the recall runs on the main thread (like a click), and the notes
-# that come after the program change wait in the same main-thread queue until it is done (NGATE).
-PCHOLD = pobj("t i b", 1600, 590, 50, ins=1, outs=2, outtype=["int", "bang"])
-PCHOLDM = pmsg("2", 1660, 615, 30)       # notes -> main-thread queue
+# Sound first, on the MIDI thread, so it is in place before the note (notes wait 3 ms): the preset's values go
+# from a second view of the same coll straight into each control's converter -> plugin. The knobs, menus, NAME
+# and menu follow on the main thread (deferlow), with the control -> plugin gates closed, so that update never
+# resends anything to the plugin (a newer program change may already have played).
+PCT = pobj("t i i", 1600, 590, 50, ins=1, outs=2, outtype=["int", "int"])
+HPCOLL = pobj("coll ---monopresets", 1700, 615, 130, ins=1, outs=4, outtype=["", "", "", "bang"])
+HPSL = pobj("zl slice 1", 1700, 640, 70, ins=2, outs=2)
+HPUNP = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 1700, 665, 600, ins=1, outs=NV)
+connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCT, 0)
+connect(PCT, 1, HPCOLL, 0); connect(HPCOLL, 0, HPSL, 0); connect(HPSL, 1, HPUNP, 0)
+for k, (bid, _, _) in enumerate(_ctrls):
+    connect(HPUNP, k, CTRL_PATH[bid][1], 0)
 PCDEF = pobj("deferlow", 1600, 615, 60)
-PCT = pobj("t b i", 1600, 640, 50, ins=1, outs=2, outtype=["bang", "int"])
-PCFREE = pmsg("1", 1600, 665, 30)        # notes -> straight to the plugin
-connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCHOLD, 0)
-connect(PCHOLD, 1, PCHOLDM, 0); connect(PCHOLDM, 0, NGATE, 0)
-connect(PCHOLD, 0, PCDEF, 0); connect(PCDEF, 0, PCT, 0)
-connect(PCT, 1, RC, 0)
-connect(PCT, 0, PCFREE, 0); connect(PCFREE, 0, NGATE, 0)
+UIT = pobj("t b i b", 1600, 700, 60, ins=1, outs=3, outtype=["bang", "int", "bang"])
+UICLOSE = pmsg("0", 1660, 725, 30); UIOPEN = pmsg("1", 1600, 725, 30)
+connect(PCT, 0, PCDEF, 0); connect(PCDEF, 0, UIT, 0)
+connect(UIT, 2, UICLOSE, 0)
+connect(UIT, 1, RC, 0)
+connect(UIT, 0, UIOPEN, 0)
+for bid, (g, _) in CTRL_PATH.items():
+    if bid in [c[0] for c in _ctrls]:
+        connect(UICLOSE, 0, g, 0); connect(UIOPEN, 0, g, 0)
 
 patcher = {
     "patcher": {

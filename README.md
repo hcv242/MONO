@@ -142,9 +142,10 @@ guarda o som actual em qualquer slot. Um **Program Change MIDI 0–31 chama o sl
   * **SAVE TO**: escolher um preset nesse menu guarda lá o som actual, com o nome do campo NAME;
   * uma linha de estado confirma cada LOADED / SAVED durante um momento.
 
-  Um Program Change carrega o preset e mostra-o no menu. O preset é carregado no thread principal do Max (como um
-  clique); as notas que chegam logo a seguir esperam (alguns ms) até ele estar carregado, por isso um Program Change
-  no início de um clip muda o som antes da primeira nota. Os presets ficam guardados com o Live Set (e nos presets
+  Um Program Change carrega o preset e mostra-o no menu. O som muda logo, no thread de MIDI do Max (os valores vão
+  direitos ao plugin, antes da nota, que espera os 3 ms do Note Delay), por isso dá para usar um Program Change por
+  nota, como parameter locks, sem atrasar as notas. Os knobs, menus e o nome acompanham uns ms depois, no thread
+  principal (essa actualização não volta a enviar nada ao plugin). Os presets ficam guardados com o Live Set (e nos presets
   `.adv` do device); o abrir/fechar do ENV e o Note Delay não fazem parte deles.
   Os Program Changes não chegam ao plugin dentro do device (é o device que muda os seus controlos).
 * **Plugin VST3**: os slots são os programas do plugin (`Slot 01` … `Slot 32`, parâmetro `Current Program`).
