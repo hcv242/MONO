@@ -195,6 +195,18 @@ def pslot():
     i = PIDX[0]; PIDX[0] += 1
     return 20 + (i % 6) * 270, 40 + (i // 6) * 130
 
+# Live's "Update Limit (ms)" (Max's Parameter Mode docs: "Limits the rate of updates when new values are triggered by
+# automation"). It applies to automation only, not to the mouse. Without it Live can send a new value about every ms,
+# and each one costs a control update, a redraw and a plugin parameter change: automating the cutoff made Live stutter,
+# moving it by mouse did not. The plugin smooths level, cutoff, resonance and drive over 5 ms, so 5 ms steps stay smooth.
+# Osc Phase is left out: it isn't smoothed, and its automation has to land before the note it belongs to (NOTE_DELAY).
+AUTOMATION_MS = 5
+NO_AUTOMATION_LIMIT = ["Osc Phase"]
+def limit_automation(attrs, longname):
+    if longname not in NO_AUTOMATION_LIMIT:
+        attrs["valueof"]["parameter_speedlim"] = float(AUTOMATION_MS)
+    return attrs
+
 def saved(longname, shortname, ptype, mn, mx, init, unitstyle=1, units=None, exponent=1.0, enum=None):
     if unitstyle == 5 and ptype == 0:
         ptype = 1          # percent values as integers
@@ -232,7 +244,7 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
              "activeneedlecolor": NEEDLE, "needlecolor": NEEDLE,
              "textcolor": INK, "focusbordercolor": NOFOCUS,
              "triangle": 0,
-             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent)})
+             "saved_attribute_attributes": limit_automation(saved(vst_name, short, 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent), vst_name)})
     vmn, vmx = vrange if vrange else (mn, mx)
     wire_param(d, vst_name, vmn, vmx, taper, x, y + 52)
     if label_src:
@@ -388,7 +400,7 @@ def numbox(vst_name, short, mn, mx, init, rect, units):
              "fontname": FONT, "fontsize": 9.0, "textjustification": 1,
              "bgcolor": DARKBTN, "activebgcolor": DARKBTN, "textcolor": TITLE, "activetextcolor": ORANGE,
              "tricolor": TITLE, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
-             "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, 9 if units else 5, units)})
+             "saved_attribute_attributes": limit_automation(saved(vst_name, short, 0, mn, mx, init, 9 if units else 5, units), vst_name)})
     wire_param(n, vst_name, mn, mx, 0, x, y)
     return n, x, y
 
