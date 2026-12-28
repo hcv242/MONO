@@ -208,6 +208,11 @@ def saved(longname, shortname, ptype, mn, mx, init, unitstyle=1, units=None, exp
 
 DISC = 29          # black knob disc drawn behind the (transparent) live.dial arc
 
+# The value text under a knob follows it at most every LABEL_MS, on the main thread (qlim keeps the latest value;
+# @defer 1 moves its output to the main thread).
+# Live sends automation up to about once per ms; without this, every step also computed, formatted and redrew the text. The value sent to the plugin is not limited.
+LABEL_MS = 50
+
 def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None):
     rx, ry, rw, rh = rect
     cx, cy = rx + rw / 2.0, ry + 12.5 * rw / 39.0
@@ -230,7 +235,12 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
              "saved_attribute_attributes": saved(vst_name, short, 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent)})
     vmn, vmx = vrange if vrange else (mn, mx)
     wire_param(d, vst_name, vmn, vmx, taper, x, y + 52)
-    value_label(label_src(d, x + 130, y) if label_src else d, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
+    if label_src:
+        src = label_src(d, x + 130, y)
+    else:
+        src = newobj("qlim %d @defer 1" % LABEL_MS, x + 130, y, 60, ins=2, outs=1)
+        connect(d, 0, src, 0)
+    value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
     return d
 
 def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
@@ -620,8 +630,9 @@ CUTOFF_HZ = ("expr min(20000.\\, "
     " + 6.543372) * $f1 * 0.01 + 13.452711) * $f1 * 0.01 + 2.534583))")              # Juno-106
 def cutoff_hz_src(dial, px_, py_):
     pk = newobj("pak 0. 0", px_ + 260, py_, 70, ins=2, outs=1)
+    ql = newobj("qlim %d @defer 1" % LABEL_MS, px_ + 340, py_, 60, ins=2, outs=1)
     ex = newobj(CUTOFF_HZ, px_ + 260, py_ + 26, 400, ins=2, outs=1)
-    connect(dial, 0, pk, 0); connect(ft, 0, pk, 1); connect(pk, 0, ex, 0)
+    connect(dial, 0, pk, 0); connect(ft, 0, pk, 1); connect(pk, 0, ql, 0); connect(ql, 0, ex, 0)
     return ex
 knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 0, 100, 25, 0, "CUTOFF", 3, label_src=cutoff_hz_src, saved_style=1)
 knob_at(C1, ROW1_Y, "Resonance",         "Res", 0, 100, 50, 0,         "RES", 5)
@@ -744,8 +755,9 @@ _restyle(PDATA, parameter_enable=1,
          saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Data", "parameter_shortname": "Presets",
                                                  "parameter_type": 3, "parameter_invisible": 1,
                                                  "parameter_initial_enable": 0}})
-# current values of every sound control (each control's output keeps its inlet up to date)
-PAKV = pobj("pak " + DEFAULT_VALUES, 0, 40, 600, ins=NV, outs=1)
+# current values of every sound control (each control's output keeps its inlet up to date). pack, not pak: pak
+# would build and send the whole list on every automation step of any knob; it is only needed by a save (bang).
+PAKV = pobj("pack " + DEFAULT_VALUES, 0, 40, 600, ins=NV, outs=1)
 for k, (bid, _, _) in enumerate(_ctrls):
     connect(bid, 0, PAKV, k)
 # values -> controls (recall)

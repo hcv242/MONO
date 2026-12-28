@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 David Lowenfels
 // Public interface modeled on rosic::TeeBeeFilter (Open303, MIT, Copyright (c) 2009 Robin Schmidt).
-// Modified for MONO (2026): cutoff floor lowered from 200 Hz to 120 Hz.
+// Modified for MONO (2026): cutoff floor lowered from 200 Hz to 120 Hz; calculateCoefficients keeps the terms
+// that don't depend on the cutoff between calls (same values, less work while the cutoff moves).
 
 #ifndef dfl_DiodeLadderFilter_h
 #define dfl_DiodeLadderFilter_h
@@ -459,6 +460,10 @@ namespace dfl
     double netA[NET_N] = {};      // feedback network: TPT one-pole coefficients g / (1 + g)
     double netState[NET_N] = {};
     double shelfRatio = 1.0;      // NET_SHELF_ZERO / shelf pole
+    // MONO change: what the terms kept by calculateCoefficients were computed for (0 / NaN-free "never" values)
+    double keptSr = 0.0, keptHp = 0.0, couplingG = 0.0;
+    double keptRes = -1.0, keptDrive = -1000.0, keptPot = 0.0;
+    int keptHiFi = -1;
     double logLoopGain = 0.0;   // log(1 + K): the bass comp gain is exp(amount * logLoopGain)
     double loopGainTrim = 1.0;    // unit trim, see setLoopGainTrim
 
@@ -499,14 +504,26 @@ namespace dfl
     // Bilinear transform, prewarped at the cutoff (the resonant peak) rather than the stage rate, so the peak
     // frequency does not depend on the sample rate (stage rate tuned to the circuit's ladder core, see CUTOFF_TUNING)
     double gCoeff = CUTOFF_TUNING * tan(PI * cutoff / sampleRate);
-    envA = 1.0 - std::exp(-1000.0 / (TENSION_ENV_MS * sampleRate));
-    unMeanA = 1.0 - std::exp(-2.0 * M_PI * UN_MEAN_HZ / sampleRate);
+    if (sampleRate != keptSr || feedbackHpFreq != keptHp)   // MONO change: only when one of these changes
+    {
+      keptSr = sampleRate; keptHp = feedbackHpFreq;
+      envA = 1.0 - std::exp(-1000.0 / (TENSION_ENV_MS * sampleRate));
+      unMeanA = 1.0 - std::exp(-2.0 * M_PI * UN_MEAN_HZ / sampleRate);
+      couplingG = std::tan(PI * std::min(getCouplingPoleHz(), 0.45 * sampleRate) / sampleRate);
+      for (int i = 0; i < NET_N; ++i)
+      {
+        const double p = NET_POLE[i] * (i == 0 ? feedbackHpFreq / 115.0 : 1.0);
+        const double gn = std::tan(std::min(0.5 * p / sampleRate, 1.4));
+        netA[i] = gn / (1.0 + gn);
+      }
+      shelfRatio = NET_SHELF_ZERO / NET_POLE[NET_N - 1];
+    }
     double gp1 = 1.0 + gCoeff;
 
     // Q21 loading on stage 4 (see LOAD_KAPPA): rate g (1 + kappa rho), input (a4 lp3 + kappa rho w) / (1 + kappa rho),
     // w = (gl lp4 + loadState) / (1 + gl) solved with it. rho = gl / g is the coupling pole over the stage rate in the
     // discrete domain, so the tap relations (updateTapMix) hold exactly.
-    const double gl = std::tan(PI * std::min(getCouplingPoleHz(), 0.45 * sampleRate) / sampleRate);
+    const double gl = couplingG;
     const double rho = gl / gCoeff;
     loadKR = LOAD_KAPPA * rho;
     const double g4 = gCoeff * (1.0 + loadKR);
@@ -562,13 +579,7 @@ namespace dfl
     // KNC is the measured self-oscillation threshold (growth test, native_solver) at the Filter Feedback nodes
     // 57.5 / 79 / 268 Hz (knob 1.0 / default / 0; Open303 maps the knob). The knob stops at Q21 beta about 500:
     // beyond it the coupling network's ~7 Hz mode motorboats at high resonance (SPICE: beta 800 at full pot).
-    for (int i = 0; i < NET_N; ++i)
-    {
-      const double p = NET_POLE[i] * (i == 0 ? feedbackHpFreq / 115.0 : 1.0);
-      const double gn = std::tan(std::min(0.5 * p / sampleRate, 1.4));
-      netA[i] = gn / (1.0 + gn);
-    }
-    shelfRatio = NET_SHELF_ZERO / NET_POLE[NET_N - 1];
+    // (the coupling network's netA and shelfRatio are set at the top: they don't depend on the cutoff)
     static const double CN[11] = { 300, 500, 800, 1000, 2000, 3000, 5000, 8000, 12000, 16000, 20000 };
     static const double AN[7]  = { 0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0 };
     static const double KNT[11][7] = {
@@ -587,26 +598,32 @@ namespace dfl
       { 27.171, 22.849, 20.567, 19.830, 18.391, 17.921, 17.549, 17.341, 17.225, 17.166, 17.130 },
       { 30.769, 24.833, 21.745, 20.754, 18.835, 18.214, 17.722, 17.448, 17.295, 17.219, 17.172 },
       { 59.998, 45.040, 33.247, 29.640, 22.947, 20.876, 19.280, 18.405, 17.922, 17.681, 17.535 } };
-    const double pot = getResonancePot();
+    struct LogCN { double v[11]; LogCN() { for (int i = 0; i < 11; ++i) v[i] = std::log(CN[i]); } };
+    static const LogCN LCN;                                  // MONO change: the nodes' logs, computed once
+    const bool newRes = resonance != keptRes;
+    if (newRes) { keptRes = resonance; keptPot = getResonancePot(); }
+    const double pot = keptPot;
     double lc = std::log(std::clamp(cutoff, CN[0], CN[10]));
-    int ci = 0; while (ci < 9 && std::log(CN[ci + 1]) < lc) ++ci;
-    const double cf = (lc - std::log(CN[ci])) / (std::log(CN[ci + 1]) - std::log(CN[ci]));
+    int ci = 0; while (ci < 9 && LCN.v[ci + 1] < lc) ++ci;
+    const double cf = (lc - LCN.v[ci]) / (LCN.v[ci + 1] - LCN.v[ci]);
     int ai = 0; while (ai < 5 && AN[ai + 1] < pot) ++ai;
     const double af = std::clamp((pot - AN[ai]) / (AN[ai + 1] - AN[ai]), 0.0, 1.0);
     auto at = [&](int c) { return KNT[c][ai] + af * (KNT[c][ai + 1] - KNT[c][ai]); };
     double effK = loopGainTrim * (at(ci) + cf * (at(ci + 1) - at(ci)));
     static const double FN[3] = { 57.5, FEEDBACK_DEFAULT, 268.0 };
-    const double lf = std::log(std::clamp(feedbackHpFreq, FN[0], FN[2]));
-    const int fi = (lf < std::log(FN[1])) ? 0 : 1;
-    const double ff = (lf - std::log(FN[fi])) / (std::log(FN[fi + 1]) - std::log(FN[fi]));
+    const int fi = (feedbackHpFreq < FN[1]) ? 0 : 1;
+    const double ff = (feedbackHpFreq == FN[1]) ? 0.0      // MONO change: MONO stays on this node, so no logs needed
+                    : std::log(std::clamp(feedbackHpFreq, FN[0], FN[2]) / FN[fi]) / std::log(FN[fi + 1] / FN[fi]);
     auto kcAt = [&](int h) { return KNC[h][ci] + cf * (KNC[h][ci + 1] - KNC[h][ci]); };
     // the cap rises with a trim above 1 (a hot unit may self-oscillate); below 1 the trim only lowers K
     effK = std::min(effK, K_MARGIN * std::max(loopGainTrim, 1.0) * (kcAt(fi) + ff * (kcAt(fi + 1) - kcAt(fi))));
     K = effK;
     logLoopGain = std::log1p(effK);
 
-    // Drive level compensation (see DT_* above)
+    // Drive level compensation (see DT_* above); MONO change: only when the resonance, drive or quality changes
+    if (newRes || drive != keptDrive || int(hiFi) != keptHiFi)
     {
+      keptDrive = drive; keptHiFi = int(hiFi);
       static const double DN[DT_DRIVE_N] = { -3.0, 0.0, 4.5, 9.0, 12.5, 16.0 };
       static const double RN[DT_RES_N]   = { 0.0, 0.6245, 0.9235, 1.0 };
       static const double DT[2][2][DT_RES_N][DT_DRIVE_N] = {

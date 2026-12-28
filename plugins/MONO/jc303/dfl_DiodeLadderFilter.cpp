@@ -176,6 +176,7 @@ void DiodeLadderFilter::reset()
     }
     for (int i = 1; i < NET_N; ++i) netState[i] = 0.0;   // after section 0's highpass: no DC
     cutoff = cut0;
+    keptSr = 0.0;                      // MONO change: netA was overwritten above, so compute it again
     calculateCoefficients();
     acCouplingState = 0.0;
     for (double& e : envE) e = 0.0;
