@@ -2,6 +2,7 @@
 // MONO - DSP engine (framework independent)
 #pragma once
 
+#include "MonoVersion.hpp"
 #include "MonoMath.hpp"
 #include <cmath>
 #include <cstdint>
@@ -44,6 +45,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pOsc2Octave,       // OSC DET: on = osc 2 one octave up
     pSaveSlot,         // presets (plugin only): the slot (1..32) that Save Preset writes to; not part of a preset
     pSavePreset,       // presets (plugin only): trigger, stores the current sound in Save Slot; not part of a preset
+    pVersion,          // no function: its name is the plugin's version number (the plugin has no panel of its own)
     kParamCount
 };
 
@@ -121,10 +123,12 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "osc2_octave",  "Osc 2 Octave",      "",   0, 1, 0,        0, true  },   // on = one octave up
     { "save_slot",    "Save Slot",         "",   1, 32, 1,       0, true  },   // preset slot Save Preset writes to
     { "save_preset",  "Save Preset",       "",   0, 1, 0,        0, true  },   // trigger: store the sound in Save Slot
+    // shown by hosts that list the plugin's parameters, e.g. "MONO 1.0.1"; the device finds the plugin's version by this name
+    { "version",      "MONO " MONO_VERSION, "",  0, 1, 0,        0, true  },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
-static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset; }
+static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset && p != pVersion; }
 
 // Osc 2 detune: osc 2 runs a fixed number of Hz above osc 1, so the two beat (and the whole combined wave
 // repeats) at that rate on every note. The rate is one cycle per note division at the host tempo:

@@ -5,10 +5,13 @@ values are converted to the plugin's normalized 0..1 range (matching the VST3 kn
 
 Usage: python3 m4l/make_amxd.py [output.amxd]
 """
-import json, struct, sys
+import json, re, struct, sys
+from pathlib import Path
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "MONO.amxd"
 PLUGIN = "MONO.vst3"
+_vh = (Path(__file__).resolve().parent.parent / "plugins/MONO/MonoVersion.hpp").read_text()
+VERSION = ".".join(re.search(r"#define MONO_VERSION_%s (\d+)" % p, _vh).group(1) for p in ("MAJOR", "MINOR", "MICRO"))
 
 # ------------------------------------------------------------------ palette (RGBA 0..1)
 def hexc(h, a=1.0):
@@ -812,7 +815,26 @@ SAVEM = add(dict({"maxclass": "umenu", "patching_rect": [PX0 + 500, PY0 + 500, 1
                   "outlettype": ["int", "", ""], "parameter_enable": 0, "items": []}, **MENU_STYLE))
 _restyle(SAVEM, bgcolor=ORANGE, bgfillcolor_color=ORANGE, elementcolor=ORANGE, items=["SAVE", "TO", "…"])
 STATUS = label("", [x + 4, 110, w - 8, 13], size=8.5)
-label("PRG CHG 0–31", [x + 4, 140, w - 8, 13], size=7.5, color=hexc("5A5A56"))
+# version numbers: this device's own, and that of the plugin it has loaded (the two should be the same)
+label("DEVICE " + VERSION, [x + 4, 122, w - 8, 13], size=8.0)
+PLUGV = label("PLUGIN ?", [x + 4, 133, w - 8, 13], size=8.0)     # stays "?" with a plugin older than 1.0.1, or none
+label("PRG CHG 0–31", [x + 4, 147, w - 8, 13], size=7.5, color=hexc("5A5A56"))
+
+# The plugin's version is in the name of its last parameter ("MONO 1.0.1"). Once the plugin has loaded, "params"
+# makes vst~ send every parameter name out its sixth-from-right outlet (2 here); the one that matches sets the label.
+PVDEL = pobj("delay 1000", 1100, 0, 70, ins=2, outs=1, outtype=["bang"])
+PVDEF = pobj("deferlow", 1100, 25, 60)
+PVT = pobj("t b b", 1100, 50, 40, ins=1, outs=2, outtype=["bang", "bang"])
+PVRESET = pmsg("set PLUGIN ?", 1160, 75, 90)
+PVASK = pmsg("params", 1100, 75, 50)
+PVSYM = pobj("tosymbol", 1100, 100, 60)
+PVRE = pobj('regexp "MONO ([0-9.]+)"', 1100, 125, 140, ins=1, outs=5)
+PVSET = pobj("prepend set PLUGIN", 1100, 150, 120)
+connect(THIS, 0, PVDEL, 0); connect(PVDEL, 0, PVDEF, 0); connect(PVDEF, 0, PVT, 0)
+connect(PVT, 1, PVRESET, 0); connect(PVRESET, 0, PLUGV, 0)
+connect(PVT, 0, PVASK, 0); connect(PVASK, 0, VST, 0)
+connect(VST, 2, PVSYM, 0); connect(PVSYM, 0, PVRE, 0)
+connect(PVRE, 1, PVSET, 0); connect(PVSET, 0, PLUGV, 0)           # outlet 1: the part in brackets
 
 # status line: "set …" then cleared after 1.5 s
 STDEL = pobj("delay 1500", 900, 100, 70, ins=2, outs=1, outtype=["bang"])

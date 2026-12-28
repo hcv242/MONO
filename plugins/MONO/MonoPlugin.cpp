@@ -23,7 +23,7 @@ protected:
     const char* getDescription() const override { return "Monophonic bassline synth: oscillator (11 waveforms + sub + tempo-synced detuned copy), amp/filter/pitch envelopes, multimode filter, drive."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
-    uint32_t getVersion() const override        { return d_version(1, 0, 0); }
+    uint32_t getVersion() const override        { return d_version(MONO_VERSION_MAJOR, MONO_VERSION_MINOR, MONO_VERSION_MICRO); }
 
     void initAudioPort(bool input, uint32_t index, AudioPort& port) override
     {
@@ -75,6 +75,7 @@ protected:
         case pSavePreset:   // press to store the current sound in Save Slot (the host sees it spring back to off)
             p.hints |= kParameterIsBoolean | kParameterIsTrigger;
             break;
+        case pVersion:      setEnum(2, [](int) { return String(MONO_VERSION); }); break;   // reads the same whatever its value
         case pPhaseReset:
         case pOutPhase:
         case pIgnoreNoteOff:

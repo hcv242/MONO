@@ -179,7 +179,15 @@ compila automaticamente para Windows, macOS (Intel + Apple Silicon) e Linux.
 Os ficheiros aparecem no separador *Actions*, em *Artifacts*.
 No macOS, um plugin descarregado assim pode precisar de `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/MONO.vst3`.
 
+## Número de versão
+O número está só em `plugins/MONO/MonoVersion.hpp`. **Tem de subir em cada build entregue**, mude o device ou o plugin;
+depois corre `python3 m4l/make_amxd.py m4l/MONO.amxd`. `python3 tools/check_version.py` confirma que isso foi feito (também corre no GitHub).
+* **Device**: o módulo PRESET mostra `DEVICE` (a versão do próprio device) e `PLUGIN` (a versão do plugin que ele carregou). Devem ser iguais;
+  `PLUGIN ?` = plugin anterior à 1.0.1, ou plugin não encontrado.
+* **Plugin VST3**: não tem painel próprio, por isso o número aparece no nome do último parâmetro (por exemplo `MONO 1.0.1`), que não faz nada.
+
 ## Ficheiros
+* `plugins/MONO/MonoVersion.hpp`: o número de versão.
 * `plugins/MONO/MonoDSP.hpp`: todo o áudio (oscilador, envelopes, filtros, drive, voices). Não depende do DPF.
 * `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros, MIDI e programas).
 * `plugins/MONO/MonoPresets.hpp`: os 32 slots de preset (guardar, chamar, gravar no estado do plugin).
