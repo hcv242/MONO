@@ -92,7 +92,7 @@ namespace dfl
 
     void setCorner(int i, double hz)
     {
-      const double g = std::tan(M_PI * std::min(hz, 0.45 * sampleRate) / sampleRate);
+      const double g = mm::tan(M_PI * std::min(hz, 0.45 * sampleRate) / sampleRate);
       coeff[i] = g / (1.0 + g);
     }
 

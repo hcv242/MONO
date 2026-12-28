@@ -172,7 +172,7 @@ namespace dfl
     double getResonance() const { return resonance; }
 
     /** The resonance pot's rotation, 0..1 (the knob with Open303's skew undone). */
-    double getResonancePot() const { return -std::log(1.0 - std::clamp(resonance, 0.0, 1.0) * RES_SKEW_NORM) / 3.0; }
+    double getResonancePot() const { return -mm::log(1.0 - std::clamp(resonance, 0.0, 1.0) * RES_SKEW_NORM) / 3.0; }
 
     /** The dominant coupling pole (Hz), C27/C25 into Q21, as scaled by the Filter Feedback knob. It sits
         in the output path as well as the feedback loop (see TB303OutputNetwork). */
@@ -336,7 +336,7 @@ namespace dfl
     static double degenT(double X, double rho, double& dt)
     {
       // start inside (-1, 1): tanh of a large X rounds to +-1, where atanh is infinite
-      double t = std::clamp(std::tanh(X / (1.0 + rho)), -1.0 + 1e-15, 1.0 - 1e-15);
+      double t = std::clamp(mm::tanh(X / (1.0 + rho)), -1.0 + 1e-15, 1.0 - 1e-15);
       for (int i = 0; i < 30; ++i)
       {
         const double g = std::atanh(t) + rho * t - X, d = 1.0 / (1.0 - t * t) + rho;
@@ -503,17 +503,17 @@ namespace dfl
   {
     // Bilinear transform, prewarped at the cutoff (the resonant peak) rather than the stage rate, so the peak
     // frequency does not depend on the sample rate (stage rate tuned to the circuit's ladder core, see CUTOFF_TUNING)
-    double gCoeff = CUTOFF_TUNING * tan(PI * cutoff / sampleRate);
+    double gCoeff = CUTOFF_TUNING * mm::tan(PI * cutoff / sampleRate);
     if (sampleRate != keptSr || feedbackHpFreq != keptHp)   // MONO change: only when one of these changes
     {
       keptSr = sampleRate; keptHp = feedbackHpFreq;
-      envA = 1.0 - std::exp(-1000.0 / (TENSION_ENV_MS * sampleRate));
-      unMeanA = 1.0 - std::exp(-2.0 * M_PI * UN_MEAN_HZ / sampleRate);
-      couplingG = std::tan(PI * std::min(getCouplingPoleHz(), 0.45 * sampleRate) / sampleRate);
+      envA = 1.0 - mm::exp(-1000.0 / (TENSION_ENV_MS * sampleRate));
+      unMeanA = 1.0 - mm::exp(-2.0 * M_PI * UN_MEAN_HZ / sampleRate);
+      couplingG = mm::tan(PI * std::min(getCouplingPoleHz(), 0.45 * sampleRate) / sampleRate);
       for (int i = 0; i < NET_N; ++i)
       {
         const double p = NET_POLE[i] * (i == 0 ? feedbackHpFreq / 115.0 : 1.0);
-        const double gn = std::tan(std::min(0.5 * p / sampleRate, 1.4));
+        const double gn = mm::tan(std::min(0.5 * p / sampleRate, 1.4));
         netA[i] = gn / (1.0 + gn);
       }
       shelfRatio = NET_SHELF_ZERO / NET_POLE[NET_N - 1];
@@ -598,12 +598,12 @@ namespace dfl
       { 27.171, 22.849, 20.567, 19.830, 18.391, 17.921, 17.549, 17.341, 17.225, 17.166, 17.130 },
       { 30.769, 24.833, 21.745, 20.754, 18.835, 18.214, 17.722, 17.448, 17.295, 17.219, 17.172 },
       { 59.998, 45.040, 33.247, 29.640, 22.947, 20.876, 19.280, 18.405, 17.922, 17.681, 17.535 } };
-    struct LogCN { double v[11]; LogCN() { for (int i = 0; i < 11; ++i) v[i] = std::log(CN[i]); } };
+    struct LogCN { double v[11]; LogCN() { for (int i = 0; i < 11; ++i) v[i] = mm::log(CN[i]); } };
     static const LogCN LCN;                                  // MONO change: the nodes' logs, computed once
     const bool newRes = resonance != keptRes;
     if (newRes) { keptRes = resonance; keptPot = getResonancePot(); }
     const double pot = keptPot;
-    double lc = std::log(std::clamp(cutoff, CN[0], CN[10]));
+    double lc = mm::log(std::clamp(cutoff, CN[0], CN[10]));
     int ci = 0; while (ci < 9 && LCN.v[ci + 1] < lc) ++ci;
     const double cf = (lc - LCN.v[ci]) / (LCN.v[ci + 1] - LCN.v[ci]);
     int ai = 0; while (ai < 5 && AN[ai + 1] < pot) ++ai;
@@ -613,7 +613,7 @@ namespace dfl
     static const double FN[3] = { 57.5, FEEDBACK_DEFAULT, 268.0 };
     const int fi = (feedbackHpFreq < FN[1]) ? 0 : 1;
     const double ff = (feedbackHpFreq == FN[1]) ? 0.0      // MONO change: MONO stays on this node, so no logs needed
-                    : std::log(std::clamp(feedbackHpFreq, FN[0], FN[2]) / FN[fi]) / std::log(FN[fi + 1] / FN[fi]);
+                    : mm::log(std::clamp(feedbackHpFreq, FN[0], FN[2]) / FN[fi]) / mm::log(FN[fi + 1] / FN[fi]);
     auto kcAt = [&](int h) { return KNC[h][ci] + cf * (KNC[h][ci + 1] - KNC[h][ci]); };
     // the cap rises with a trim above 1 (a hot unit may self-oscillate); below 1 the trim only lowers K
     effK = std::min(effK, K_MARGIN * std::max(loopGainTrim, 1.0) * (kcAt(fi) + ff * (kcAt(fi + 1) - kcAt(fi))));
@@ -731,7 +731,7 @@ namespace dfl
     double gk[4] = { g, g, g, g };
     if (tensionEnvelope && tension != 0.0)
       for (int k = 0; k < 4; ++k)   // capped below Nyquist: stiff and loud near the top of the range ran away
-        gk[k] = std::min(g * std::exp(tension * TENSION_ENV_GAIN * envE[k]), std::max(g, TENSION_G_MAX));
+        gk[k] = std::min(g * mm::exp(tension * TENSION_ENV_GAIN * envE[k]), std::max(g, TENSION_G_MAX));
     for (int it = 0; it < 2; ++it)
     {
       const double u0 = c0 * (y[3] - s0);
@@ -782,7 +782,7 @@ namespace dfl
       for (int k = 0; k < 4; ++k)
       {
         const double m = std::fabs(y[k]);
-        if (m > a) y[k] = std::copysign(a + w * std::tanh((m - a) / w), y[k]);
+        if (m > a) y[k] = std::copysign(a + w * mm::tanh((m - a) / w), y[k]);
       }
     }
     z1 = 2.0 * y[0] - z1; z2 = 2.0 * y[1] - z2; z3 = 2.0 * y[2] - z3; z4 = 2.0 * y[3] - z4;
@@ -801,7 +801,7 @@ namespace dfl
       // reading the rectified DC (its faster stages carry it: relative to it, bias 0.7 choked)
       unMean += unMeanA * (un - unMean);
       const double rest = (tension < 0.0) ? std::clamp(hs * unMean, -0.999, 0.999) : restRung;   // at most the limit
-      const double r0 = (rest != 0.0) ? std::tanh(tensionSens * std::atanh(rest)) : 0.0;
+      const double r0 = (rest != 0.0) ? mm::tanh(tensionSens * std::atanh(rest)) : 0.0;
       const double r12 = s12 - r0, r23 = s23 - r0, r34 = s34 - r0, r4 = s4 - r0;
       const double e[4] = { r12 * r12, 0.5 * (r12 * r12 + r23 * r23), 0.5 * (r23 * r23 + r34 * r34), 0.5 * (r34 * r34 + r4 * r4) };
       for (int k = 0; k < 4; ++k) envE[k] += envA * (e[k] - envE[k]);
@@ -997,7 +997,7 @@ namespace dfl
       return w[0] * taps[0] + w[1] * taps[1] + w[2] * taps[2] + w[3] * taps[3] + w[4] * taps[4] - tapW[k] * tapLoadW;
     };
     const double bassComp = BASS_COMP_MAX * std::clamp(passbandCompensation, 0.0, 1.0);
-    const double gLP = driveMakeup * driveTrim[0] * (bassComp > 0.0 ? std::exp(bassComp * logLoopGain) : 1.0);
+    const double gLP = driveMakeup * driveTrim[0] * (bassComp > 0.0 ? mm::exp(bassComp * logLoopGain) : 1.0);
     double lpWeight = 1.0;   // the LP term's share of the mix (Q21's distortion follows it)
     double out;
     if (mode <= 0.0)
