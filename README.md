@@ -120,8 +120,18 @@ Oito LFOs, um em cada separador do painel LFO (botão LFO). Tudo corre dentro do
 * **RATE**: 8 Bars … 1/32 (com D e T) ou 0,1 … 10 Hz.
 * **MODE**: `Sync` prende a fase à posição da música (o ciclo de 1 Bar começa sempre no início do compasso); com o transporte parado corre livre. `Retrig` recomeça em cada nota nova (as legato não). `Envelope` toca uma vez por nota e fica no último ponto.
 * **PHASE** desloca o ponto de partida (0–360°). **DELAY** e **RISE** (ms, por nota) atrasam a entrada e fazem-na crescer. **SMOOTH** (ms) arredonda os saltos. **BIPOLAR**: desligado, a forma vai de 0 até à quantidade; ligado, metade para baixo e metade para cima.
-* **LFO 8 = fase**: só mexe na fase dos osciladores, com uma quantidade para cada um (−360 … +360°). Com `Sync`, uma forma em degraus (Stairs, Random Steps) dá a cada passo a sua fase; com RESET ligado, a nota começa na fase do knob PHASE mais a do LFO.
-* **Destinos fixos**: cada um dos LFOs 1 a 7 tem uma quantidade para cada um dos seus 30 destinos: Pitch (±24 st), Level, Harm, Timbre, Morph e Aux (±100 %) dos três osciladores, e Cutoff (±96 st), Res, Drive (±24 dB), Env (±96 st), Vel e Key Track dos dois filtros. Harm, Timbre, Morph e Aux só actuam nas ondas Plaits. Vários LFOs no mesmo destino somam-se.
+* **Cada LFO tem o seu destino fixo**, com uma quantidade para cada oscilador (LFO 1 a 5) ou uma só (LFO 6 a 8):
+
+| LFO | Destino | Quantidade |
+|---|---|---|
+| 1 | Level dos osciladores | ±100 % |
+| 2, 3, 5 | Harm, Timbre, Aux (só nas ondas Plaits) | ±100 % |
+| 4 | Morph nas ondas Plaits, fase nas outras (100 % = 360°) | ±100 % |
+| 6 | Cutoff do filtro 1 | ±96 st |
+| 7 | Resonance do filtro 1 | ±100 % |
+| 8 | Env do filtro 1 (quanto o envelope abre o cutoff) | ±96 st |
+
+* Com `Sync`, uma forma em degraus (Stairs, Random Steps) no LFO 4 dá a cada passo a sua fase; com RESET ligado, a nota começa na fase do knob PHASE mais a do LFO.
 * As quantidades e as definições são parâmetros do Live (automatizáveis). As formas ficam guardadas com o set e com os presets.
 
 O Vel Sens só conta no começo de cada nota, por isso não é um destino.
@@ -189,8 +199,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Glide Mode | Legato, Always | Always = todas as notas deslizam |
 | Mod matrix | Mod1 … Mod6 Src, Dst, Amt | origem, destino, ±100 % | por defeito Off |
 | LFO 1 … 8 (`L1` … `L8`) | Rate, Mode, Phase, Rise, Delay, Smooth, Bipolar | ver LFOs | por defeito 1 Bar, Sync, tudo o resto a 0 |
-| | O1 / O2 / O3 Pitch, Level, Harm, Timbre, Morph, Aux; F1 / F2 Cutoff, Reso, Drive, Env, Vel, Key | ±24 st, ±100 %, ±96 st, ±24 dB | L1 … L7: quantidade para cada destino; por defeito 0 |
-| | L8 O1 / O2 / O3 Phase | ±360° | LFO 8: fase de cada oscilador; por defeito 0 |
+| | L1 Level, L2 Harm, L3 Timbre, L4 Morph / fase, L5 Aux (O1 / O2 / O3) | ±100 % | por defeito 0 |
+| | L6 F1 Cutoff, L7 F1 Reso, L8 F1 Env | ±96 st, ±100 %, ±96 st | por defeito 0 |
 | | P01 … P32 | número inteiro | os pontos da forma: 0 = sem ponto, senão 1 + x·2121 + y·21 + curva + 10 (x em 1/768 do ciclo, y em %, curva −10 … 10) |
 | Presets (plugin) | Save Slot | 1 … 32 | slot onde o Save Preset grava (não faz parte dos presets) |
 | | Save Preset | botão | guarda o som actual no Save Slot |

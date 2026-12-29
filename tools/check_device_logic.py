@@ -87,6 +87,7 @@ def look(what):
 ENVS = ("Amp", "Filter", "Pitch", "Mod")
 OWN = [("Velocity Sens", "Osc Phase", "Sub Level dB")] + [tuple("O%d %s" % (o, n) for n in ("Vel Sens", "Phase", "Sub Level")) for o in (2, 3)]
 F1, F2 = ("Filter Mode", "Cutoff Hz", "Filter Env Amount"), ("F2 Mode", "F2 Cutoff", "F2 Env")
+ONLY = {0: "Level", 1: "Harm", 2: "Timbre", 3: "Morph", 4: "Aux", 5: "F1 Cutoff", 6: "F1 Reso", 7: "F1 Env"}
 plaits = [0, 0, 0]
 def expect(st, osc, flt, env, lfo):
     d.flush(); d.take(); what = "panels %s, osc %d, filter %d, env %d, lfo %d" % (st, osc + 1, flt + 1, env + 1, lfo + 1); v = look(what); x = width0
@@ -106,7 +107,7 @@ def expect(st, osc, flt, env, lfo):
     must(F1, flt == 0); must(F2, flt == 1); must(["Osc Tab", "Filter Tab", "Ignore Note Off"], True)
     for k, e in enumerate(ENVS): must([e + " Attack", e + " Release"], st[0] and k == env)
     must(["Mod %d Amount" % k for k in range(1, 7)], st[1])
-    for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, q) for q in (("O1 Phase", "O3 Phase") if l == 7 else ("O1 Pitch", "F2 Key"))], st[2] and l == lfo)
+    for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, q) for q in (("O1 " + ONLY[l], "O3 " + ONLY[l]) if l < 5 else (ONLY[l],))], st[2] and l == lfo)
     must(["LFO Tab", "LFO Editor", "LFO Grid"], st[2])
 states = list(itertools.product((0, 1), repeat=len(btn))); n = 0
 for k, st in enumerate(states + states[::-1] + states[1::2] + states[::2]):

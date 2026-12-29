@@ -57,7 +57,7 @@ assert fn(d)["snap2grid"] == [3]; d.set("LFO Snap", 0); assert fn(d)["snap2grid"
 d.set("LFO Snap", 1); d.out(menu, 0, [3]); take(d); assert fn(d)["snap2grid"] == [3]
 d.set("LFO Grid", 0); assert abs(fn(d)["gridstep_x"][0] - 4) < 1e-6
 # with the set and back
-want = {l: pts(l) for l in range(1, 9)}; d.set("L3 F1 Cutoff", 36.); d.set("L3 Rate", 8); d.set("L8 O2 Phase", 180.); d.set("L8 Rate", 5); take(d); kept = dict(have)
+want = {l: pts(l) for l in range(1, 9)}; d.set("L6 F1 Cutoff", 36.); d.set("L2 O3 Harm", -40); d.set("L1 O1 Level", 70); d.set("L3 Rate", 8); d.set("L8 F1 Env", 40.); d.set("L8 Rate", 5); take(d); kept = dict(have)
 s = keeps(d); assert sum(k.startswith("LFO ") and k.endswith("Data") for k in s) == 8
 have.clear(); d = Device(P, s).start(); take(d); assert have == kept and all(pts(l) == want[l] for l in want) and close(fn(d)["p"], pts(8)) and keeps(d) == s
 
@@ -69,7 +69,7 @@ def prog(d, n): m = d.find("midiin")[0]; d.out(m, 0, [192]); d.out(m, 0, [n - 1]
 snd = lambda: {k: v for k, v in have.items()}
 save(d, 5); assert take(d) == 0; five = snd()
 loadp(d, 1); take(d); init = snd(); assert all(close(pts(l), TRI) for l in want) and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)
-loadp(d, 5); n5 = take(d); assert snd() == five and d.value("L3 Rate") == 8 and d.value("L8 O2 Phase") == 180 and close(fn(d)["p"], pts(8))
+loadp(d, 5); n5 = take(d); assert snd() == five and d.value("L3 Rate") == 8 and d.value("L8 F1 Env") == 40 and d.value("L2 O3 Harm") == -40 and d.value("L1 O1 Level") == 70 and close(fn(d)["p"], pts(8))
 loadp(d, 5); assert take(d) == 0, "loading the same preset again sends something"
 prog(d, 1); now = {k: v for k, v in d.vst if isinstance(k, str)}; assert {**five, **now} == init, "not all there before the note"
 assert take(d) == len(now) and snd() == init and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)

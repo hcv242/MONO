@@ -106,7 +106,9 @@ protected:
         }
         if (index >= pLfo1First && index <= pLfoLast)
         {
-            const int field = (index - pLfo1First) % kLfoStride;
+            int l = kLfos - 1;
+            while (int(index) < lfoParam(l, 0)) --l;
+            const int field = int(index) - lfoParam(l, 0);
             if (field == kLfoRate) setEnum(kLfoRateCount, [](int i) { return String(kLfoRateNames[i]); });
             else if (field == kLfoMode) setEnum(kLfoModeCount, [](int i) { return String(kLfoModeNames[i]); });
             else if (field == kLfoBipolar) p.hints |= kParameterIsBoolean;

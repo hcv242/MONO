@@ -120,7 +120,7 @@ int main()
     }
     for (int mode : { int(kLfoRetrig), int(kLfoEnvelope) })     // the LFOs that start with the notes run for each of them
     {
-        const Fn lfo = [=](Engine& e) { e.params[lfoAmount(6, kLfoO1Level)] = 100; e.params[lfoParam(6, kLfoMode)] = float(mode); e.params[lfoParam(6, kLfoRate)] = 8; e.params[lfoParam(6, kLfoRise)] = 100; };
+        const Fn lfo = [=](Engine& e) { e.params[lfoAmount(kLfoLevel, 0)] = 100; e.params[lfoParam(kLfoLevel, kLfoMode)] = float(mode); e.params[lfoParam(kLfoLevel, kLfoRate)] = 8; e.params[lfoParam(kLfoLevel, kLfoRise)] = 100; };
         const Buf a = play(kPlayPoly, lfo, { on(0, 48) }), b = play(kPlayPoly, lfo, { on(0, 48), on(0.33, 60) }), c = play(kPlayPoly, lfo, { on(0.33, 60) });
         double d = 0; for (size_t i = size_t(0.34 * sr); i < b.size(); ++i) d = std::max(d, double(std::fabs(b[i] - a[i] - c[i])));
         snprintf(t, sizeof t, "largest difference %.4f", d); report("lfo_per_note", d < 0.02, t);

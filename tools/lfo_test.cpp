@@ -45,21 +45,23 @@ static void draw(Engine& e, int l, const Shape& pts)
 {
     for (int k = 0; k < kLfoPoints; ++k) e.params[lfoPoint(l, k)] = k < int(pts.size()) ? float(lfoPack(pts[size_t(k)][0], pts[size_t(k)][1], pts[size_t(k)][2])) : 0.0f;
 }
-static void lfo(Engine& e, int l, int target, float amt, int rate, int mode, const Shape& pts)
+static void lfo(Engine& e, int l, int osc, float amt, int rate, int mode, const Shape& pts)
 {
-    e.params[lfoAmount(l, target)] = amt; e.params[lfoParam(l, kLfoRate)] = float(rate); e.params[lfoParam(l, kLfoMode)] = float(mode); draw(e, l, pts);
+    e.params[lfoAmount(l, osc)] = amt;
+    e.params[lfoParam(l, kLfoRate)] = float(rate); e.params[lfoParam(l, kLfoMode)] = float(mode); draw(e, l, pts);
 }
 
 int main()
 {
     char t[160];
     // the parameters sit where the helpers look for them
-    bool names = true;
+    bool names = pLfoLast == lfoPoint(kLfos - 1, kLfoPoints - 1);
+    static const char* const knob[kLfos] = { "Level", "Harm", "Timbre", "Morph", "Aux", "Cutoff", "Reso", "Env" };
     for (int l = 0; l < kLfos; ++l)
     {
         const std::string n = "L" + std::to_string(l + 1);
         names = names && n + " P32" == kParamInfo[lfoPoint(l, 31)].name && n + " Bipolar" == kParamInfo[lfoParam(l, kLfoBipolar)].name
-            && (l == kPhaseLfo ? n + " O1 Phase" == kParamInfo[lfoAmount(l, 0)].name && n + " O3 Phase" == kParamInfo[lfoAmount(l, 2)].name : n + " O2 Level" == kParamInfo[lfoAmount(l, kLfoO2Level)].name && n + " F2 Key" == kParamInfo[lfoAmount(l, kLfoFKey2)].name && n + " F1 Cutoff" == kParamInfo[lfoAmount(l, kLfoCutoff)].name);
+            && n + (lfoAmounts(l) == 1 ? " F1 " : " O1 ") + knob[l] == kParamInfo[lfoAmount(l, 0)].name && (lfoAmounts(l) == 1 || n + " O3 " + knob[l] == kParamInfo[lfoAmount(l, 2)].name);
     }
     report("parameter_names", names && std::string("O3 Aux") == kParamInfo[oscParam(2, kOscAux)].name && std::string("Vel Sens") == kParamInfo[oscParam(0, kOscVelSens)].name && lfoPack(768, 100, 10) == kLfoPointMax);
     {   // what the device sends (a 32-bit normalized value) comes back as the same whole number
@@ -85,46 +87,41 @@ int main()
 
     // gate on osc 1's level, one beat (0.5 s) long, first half open. Sync follows the song position, whatever the block size
     const Shape gate = {{0, 100, 0}, {383, 100, 0}, {384, 0, 0}, {767, 0, 0}};
-    auto gated = [&](Engine& e) { lfo(e, 0, kLfoO1Level, 100, 8, kLfoSync, gate); };
+    auto gated = [&](Engine& e) { lfo(e, kLfoLevel, 0, 100, 8, kLfoSync, gate); };
     const Buf g = play(gated, 2);
     const double open = rms(g, 0.52, 0.74), shut = rms(g, 0.77, 0.99), full = rms(base, 0.52, 0.74);
     std::snprintf(t, sizeof t, "open %.3f of %.3f, shut %.6f", open, full, shut);
     report("gate_on_level", std::fabs(open / full - 1) < 0.01 && shut < 1e-3 * full, t);
     std::snprintf(t, sizeof t, "%.5f", diff(g, play(gated, 2, 37))); report("same_for_any_block_size", diff(g, play(gated, 2, 37)) < 0.02, t);
-    const Buf duck = play([&](Engine& e) { lfo(e, 6, kLfoO1Level, -100, 8, kLfoSync, gate); }, 2);
+    const Buf duck = play([&](Engine& e) { lfo(e, kLfoLevel, 0, -100, 8, kLfoSync, gate); }, 2);
     report("negative_amount_ducks", rms(duck, 0.52, 0.74) < 1e-3 * full && std::fabs(rms(duck, 0.77, 0.99) / full - 1) < 0.01);
     const Buf turned = play([&](Engine& e) { gated(e); e.params[lfoParam(0, kLfoPhase)] = 180; }, 2);
     report("phase_180_swaps_the_halves", rms(turned, 0.52, 0.74) < 1e-3 * full && rms(turned, 0.77, 0.99) > 0.99 * full);
-    const Buf both = play([&](Engine& e) { gated(e); lfo(e, 3, kLfoO1Level, 100, 7, kLfoSync, gate); }, 2);
-    report("two_lfos_on_one_knob", rms(both, 0.77, 0.99) < 1e-3 * full && rms(both, 0.52, 0.65) < rms(g, 0.52, 0.65) + 1e-6);
-
     // the song position decides: starting at beat 2.5 is the same as getting there, and a note played late joins half way
     const std::vector<Note> late = {{0.5, 43, true}};
     const Buf lo = play(gated, 2, 64, true, late), stopped = play(gated, 2, 64, false, late);
-    const Buf re = play([&](Engine& e) { lfo(e, 0, kLfoO1Level, 100, 8, kLfoRetrig, gate); }, 2, 64, true, late);
-    const Buf on = play([&](Engine& e) { lfo(e, 0, kLfoO1Level, 100, 8, kLfoEnvelope, gate); }, 2, 64, true, late);
+    const Buf re = play([&](Engine& e) { lfo(e, kLfoLevel, 0, 100, 8, kLfoRetrig, gate); }, 2, 64, true, late);
+    const Buf on = play([&](Engine& e) { lfo(e, kLfoLevel, 0, 100, 8, kLfoEnvelope, gate); }, 2, 64, true, late);
     report("sync_ignores_the_note", rms(lo, 0.27, 0.49) < 1e-3 && rms(lo, 0.52, 0.74) > 0.9 * full);
     report("sync_runs_on_when_stopped", rms(stopped, 0.0, 2.0) > 0.3 * full && rms(stopped, 0.0, 2.0) < 0.9 * full);
     report("retrig_starts_with_the_note", rms(re, 0.27, 0.49) > 0.9 * full && rms(re, 0.52, 0.74) < 1e-3 && rms(re, 0.77, 0.99) > 0.9 * full);
     report("envelope_plays_once", rms(on, 0.27, 0.49) > 0.9 * full && rms(on, 0.52, 1.9) < 1e-3);
     // 6 Hz has no place in the song: it runs free
-    const Buf free6 = play([&](Engine& e) { lfo(e, 0, kLfoO1Level, 100, 21, kLfoSync, gate); }, 2);         // 2 Hz
+    const Buf free6 = play([&](Engine& e) { lfo(e, kLfoLevel, 0, 100, 21, kLfoSync, gate); }, 2);         // 2 Hz
     report("free_rate_in_hz", rms(free6, 0.02, 0.24) > 0.99 * full && rms(free6, 0.27, 0.49) < 1e-3 * full && rms(free6, 0.52, 0.74) > 0.99 * full);
 
     // delay and rise fade the LFO's effect in, smooth rounds its edges, bipolar moves the pitch both ways
-    const Buf slow = play([&](Engine& e) { lfo(e, 0, kLfoO1Level, 100, 8, kLfoRetrig, {{0, 0, 0}}); e.params[lfoParam(0, kLfoDelay)] = 500; e.params[lfoParam(0, kLfoRise)] = 1000; }, 2);
+    const Buf slow = play([&](Engine& e) { lfo(e, kLfoLevel, 0, 100, 8, kLfoRetrig, {{0, 0, 0}}); e.params[lfoParam(0, kLfoDelay)] = 500; e.params[lfoParam(0, kLfoRise)] = 1000; }, 2);
     std::snprintf(t, sizeof t, "%.3f %.3f %.3f", rms(slow, 0.3, 0.48) / full, rms(slow, 0.98, 1.02) / full, rms(slow, 1.6, 1.9) / full);
     report("delay_and_rise", std::fabs(rms(slow, 0.3, 0.48) / full - 1) < 0.01 && std::fabs(rms(slow, 0.98, 1.02) / full - 0.5) < 0.03 && rms(slow, 1.6, 1.9) < 1e-3 * full, t);
     const Buf soft = play([&](Engine& e) { gated(e); e.params[lfoParam(0, kLfoSmooth)] = 100; }, 2);
     report("smooth", rms(soft, 0.77, 0.8) > 0.5 * full && rms(soft, 0.95, 0.99) < 0.2 * full);
-    auto hz = [&](const Buf& x, double t0, double t1) { int c = 0; double first = 0, last = 0;
-        for (size_t i = size_t(t0 * sr) + 1; i < size_t(t1 * sr); ++i) if (x[i - 1] <= 0 && x[i] > 0) { const double at = i - x[i] / double(x[i] - x[i - 1]); if (!c) first = at; last = at; ++c; }
-        return c > 1 ? sr * (c - 1) / (last - first) : 0.0; };
-    const std::vector<Note> a3 = {{0, 57, true}};
-    const Buf bi = play([&](Engine& e) { lfo(e, 1, kLfoO1Pitch, 12, 8, kLfoSync, gate); e.params[lfoParam(1, kLfoBipolar)] = 1; }, 1, 64, true, a3);
-    const Buf uni = play([&](Engine& e) { lfo(e, 1, kLfoO1Pitch, 12, 8, kLfoSync, gate); }, 1, 64, true, a3);
-    std::snprintf(t, sizeof t, "bipolar %.1f / %.1f Hz, else %.1f / %.1f Hz", hz(bi, 0.55, 0.74), hz(bi, 0.8, 0.98), hz(uni, 0.55, 0.74), hz(uni, 0.8, 0.98));
-    report("pitch_in_semitones", std::fabs(hz(bi, 0.55, 0.74) - 440) < 2 && std::fabs(hz(bi, 0.8, 0.98) - 110) < 2 && std::fabs(hz(uni, 0.55, 0.74) - 440) < 2 && std::fabs(hz(uni, 0.8, 0.98) - 220) < 2, t);
+    // the cutoff in semitones: a shape that stays at the top is the knob an octave up, and bipolar at the bottom an octave down
+    auto tone = [](Engine& e) { e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltFat24; e.params[pFilterEnvAmt] = 0; e.params[pCutoffHz] = 500; e.params[pResonance] = 30; };
+    const Buf upKnob = play([&](Engine& e) { tone(e); e.params[pCutoffHz] = 1000; }), upLfo = play([&](Engine& e) { tone(e); lfo(e, kLfoCutoff, 0, 12, 8, kLfoSync, {{0, 100, 0}}); });
+    const Buf dnKnob = play([&](Engine& e) { tone(e); e.params[pCutoffHz] = 250; }), dnLfo = play([&](Engine& e) { tone(e); lfo(e, kLfoCutoff, 0, 12, 8, kLfoSync, {{0, 0, 0}}); e.params[lfoParam(kLfoCutoff, kLfoBipolar)] = 1; });
+    std::snprintf(t, sizeof t, "up %.4f, down %.4f, between them %.3f", diff(upKnob, upLfo), diff(dnKnob, dnLfo), diff(upKnob, dnKnob));
+    report("cutoff_in_semitones", diff(upKnob, upLfo) < 0.02 && diff(dnKnob, dnLfo) < 0.02 && diff(upKnob, dnKnob) > 0.2, t);
 
     // hard edges are rounded: no step bigger than the wave's own by much
     double step = 0, own = 0;
@@ -132,35 +129,40 @@ int main()
     for (size_t i = 1; i < base.size(); ++i) own = std::max(own, double(std::fabs(base[i] - base[i - 1])));
     std::snprintf(t, sizeof t, "%.4f, wave itself %.4f", step, own); report("edges_do_not_click", step < own + 0.04, t);
 
-    // every wire does something, both ways, with every LFO, and stays finite
-    int unwired = 0, broken = 0;
-    for (int w = 0; w < kLfoTargetCount; ++w)
-        for (float dir : { 1.0f, -1.0f })
+    // every wire does something, both ways, and stays finite; and at the top it is the knob turned by the amount
+    int unwired = 0, broken = 0, wires = 0;
+    static const int fieldOf[] = { kOscLevel, kOscHarm, kOscTimbre, kOscMorph, kOscAux };
+    for (int l = 0; l < kLfos; ++l)
+        for (int o = 0; o < lfoAmounts(l); ++o)
         {
-            const int l = w % kPhaseLfo; const bool plaits = w < kLfoCutoff && w % 6 >= 2;
+            const bool plaits = l >= kLfoHarm && l <= kLfoAux;
             auto sound = [&](Engine& e) {
-                for (int o = 0; o < kOscs; ++o) { e.params[oscParam(o, kOscWave)] = plaits ? float(kWaveCount + 10) : float(kWavePolySaw); e.params[oscParam(o, kOscLevel)] = -9; e.params[oscParam(o, kOscAux)] = 50; e.params[oscParam(o, kOscTune)] = float(o * 7); e.params[oscParam(o, kOscReset)] = 1; }
-                e.params[pFilterMode] = kFiltFat24; e.params[pCutoff] = 50; e.params[pResonance] = 40; e.params[pFilterDrive] = 8; e.params[pFilterEnvAmt] = 24; e.params[pFilterVel] = 50; e.params[pFilterKeyTrack] = 50;
-                e.params[pF2Mode] = kFiltJuno12; e.params[pF2Cutoff] = 1500; e.params[pF2Resonance] = 40; e.params[pF2Drive] = 8; e.params[pF2Env] = 24; e.params[pF2Vel] = 50; e.params[pF2Key] = 50; };
-            const float most = kParamInfo[lfoAmount(l, w)].max;
-            const Buf a = play(sound, 0.6), b = play([&](Engine& e) { sound(e); e.params[lfoAmount(l, w)] = dir * most * 0.5f; e.params[lfoParam(l, kLfoRate)] = 8; }, 0.6);
-            for (float x : b) if (!std::isfinite(x) || std::fabs(x) > 20) { ++broken; break; }
-            if (diff(a, b) < 1e-2) { ++unwired; printf("  no effect: %s %+.0f\n", kParamInfo[lfoAmount(l, w)].name, dir); }
+                for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscWave)] = plaits ? float(kWaveCount + 10) : float(kWavePolySaw); e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscHarm)] = 30; e.params[oscParam(q, kOscTimbre)] = 30; e.params[oscParam(q, kOscMorph)] = 30; e.params[oscParam(q, kOscAux)] = 30; e.params[oscParam(q, kOscTune)] = float(q * 5); e.params[oscParam(q, kOscReset)] = 1; }
+                e.params[pFilterMode] = kFiltFat24; e.params[pCutoffHz] = 300; e.params[pResonance] = 30; e.params[pFilterEnvAmt] = 30; };
+            const Buf a = play(sound, 0.6);
+            for (float dir : { 1.0f, -1.0f })
+            {
+                ++wires; const Buf b = play([&](Engine& e) { sound(e); lfo(e, l, o, dir * kParamInfo[lfoAmount(l, o)].max * 0.5f, 8, kLfoSync, {{0, 0, 0}, {384, 100, 0}, {768, 0, 0}}); }, 0.6);
+                for (float x : b) if (!std::isfinite(x) || std::fabs(x) > 20) { ++broken; break; }
+                if (diff(a, b) < 1e-2) { ++unwired; printf("  no effect: %s %+.0f\n", kParamInfo[lfoAmount(l, o)].name, dir); }
+            }
+            if (l == kLfoLevel || l == kLfoCutoff ) continue;       // see above
+            const int param = l == kLfoRes ? int(pResonance) : l == kLfoFEnv ? int(pFilterEnvAmt) : oscParam(o, fieldOf[l]);
+            const Buf byKnob = play([&](Engine& e) { sound(e); e.params[param] = 60; }, 0.6), byLfo = play([&](Engine& e) { sound(e); lfo(e, l, o, 30, 8, kLfoSync, {{0, 100, 0}}); }, 0.6);
+            std::snprintf(t, sizeof t, "LFO %d, %d: %.4f, against no LFO %.3f", l + 1, o + 1, diff(byKnob, byLfo), diff(a, byLfo)); report("lfo_same_as_the_knob", diff(byKnob, byLfo) < 0.05 && diff(a, byLfo) > 2 * diff(byKnob, byLfo) + 0.01, t);
         }
-    std::snprintf(t, sizeof t, "%d knobs, %d without effect, %d broken", kLfoTargetCount, unwired, broken); report("every_wire", unwired == 0 && broken == 0, t);
+    std::snprintf(t, sizeof t, "%d tried, %d without effect, %d broken", wires, unwired, broken); report("every_wire", wires == 36 && unwired == 0 && broken == 0, t);
 
-    // LFO 8: the phase of each oscillator, in degrees. A shape that stays at the top is the same as that start phase (PHASE, with RESET)
+    // LFO 4 without a Plaits wave: the phase, 100 % = 360 degrees. An oscillator with a Plaits wave beside it keeps morph
     for (int o = 0; o < kOscs; ++o)
     {
-        auto one = [&, o](Engine& e) { e.params[pOscLevel] = -60; e.params[oscParam(o, kOscLevel)] = 0; e.params[oscParam(o, kOscWave)] = float(kWavePolySaw); e.params[oscParam(o, kOscReset)] = 1; };
-        const Buf turnedKnob = play([&](Engine& e) { one(e); e.params[oscParam(o, kOscPhase)] = 90; }, 1);
-        const Buf turnedLfo = play([&](Engine& e) { one(e); lfo(e, kPhaseLfo, o, 90, 8, kLfoSync, {{0, 100, 0}}); }, 1);
-        const Buf half = play([&](Engine& e) { one(e); lfo(e, kPhaseLfo, o, 180, 8, kLfoSync, {{0, 50, 0}}); }, 1);
-        const Buf still = play(one, 1), other = play([&](Engine& e) { one(e); lfo(e, kPhaseLfo, (o + 1) % kOscs, 90, 8, kLfoSync, {{0, 100, 0}}); }, 1);
-        std::snprintf(t, sizeof t, "osc %d: against the knob %.4f and %.4f, against no LFO %.3f, another osc's %.4f", o + 1, diff(turnedLfo, turnedKnob), diff(half, turnedKnob), diff(turnedLfo, still), diff(other, still));
-        report("lfo_8_phase", diff(turnedLfo, turnedKnob) < 0.05 && diff(half, turnedKnob) < 0.05 && diff(turnedLfo, still) > 0.2 && diff(other, still) < 1e-6, t);
+        auto two = [&, o](Engine& e) { for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscReset)] = 1; e.params[oscParam(q, kOscWave)] = q == o ? float(kWavePolySaw) : float(kWaveCount + 10); } };
+        const Buf a = play([&](Engine& e) { two(e); lfo(e, kLfoMorph, o, 25, 8, kLfoSync, {{0, 100, 0}}); }, 0.6), b = play([&](Engine& e) { two(e); e.params[oscParam(o, kOscPhase)] = 90; }, 0.6), c = play(two, 0.6);
+        std::snprintf(t, sizeof t, "osc %d: %.1e, against no LFO %.3f", o + 1, diff(a, b), diff(a, c)); report("lfo_4_morph_or_phase", diff(a, b) < 0.05 && diff(a, c) > 0.2, t);
+        const int p = (o + 1) % kOscs;
+        const Buf d = play([&](Engine& e) { two(e); lfo(e, kLfoMorph, p, 40, 8, kLfoSync, {{0, 100, 0}}); }, 0.6), f = play([&](Engine& e) { two(e); e.params[oscParam(p, kOscMorph)] = 90; }, 0.6);
+        std::snprintf(t, sizeof t, "osc %d: %.4f, against no LFO %.3f", p + 1, diff(d, f), diff(d, c)); report("lfo_4_morph_beside_it", diff(d, f) < 0.05 && diff(d, c) > 0.1, t);
     }
-
     // ---- three equal oscillators
     auto only = [&](int o, std::function<void(Engine&, int)> more = [](Engine&, int) {}) { return play([=](Engine& e) {
         e.params[pOscLevel] = -60; e.params[pPhaseReset] = 0; e.params[oscParam(o, kOscReset)] = 1; e.params[oscParam(o, kOscVelSens)] = 100; e.params[oscParam(o, kOscLevel)] = -3;
@@ -268,14 +270,14 @@ int main()
     report("mod_env_on_the_plaits_knobs", moves);
 
     // presets keep the LFOs
-    PresetBank b1, b2; Engine e; lfo(e, 2, kLfoCutoff2, -40, 5, 2, gate); b1.store(3, e.params); b2.deserialize(b1.serialize().c_str());
+    PresetBank b1, b2; Engine e; lfo(e, kLfoRes, 0, -40, 5, 2, gate); b1.store(3, e.params); b2.deserialize(b1.serialize().c_str());
     bool same = true; for (int i = 0; i < kParamCount; ++i) same = same && std::fabs(b2.slots[3][i] - (isPresetParam(i) ? e.params[i] : b2.slots[3][i])) < 1e-6f;
     report("preset_round_trip", same);
     {   // cost, for information
         const auto cost = [&](std::function<void(Engine&)> f) { const auto t0 = std::chrono::steady_clock::now(); play(f, 3); return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 3; };
         const auto three = [](Engine& e) { e.params[pFilterMode] = kFiltFat24; e.params[pF2Mode] = kFiltJuno12; for (int o = 0; o < 3; ++o) { e.params[oscParam(o, kOscWave)] = kWavePolySaw; e.params[oscParam(o, kOscLevel)] = -9; } };
         printf("one second of audio: one osc and filter %.1f ms, three and two %.1f ms, with 8 LFOs %.1f ms\n", cost([](Engine& e) { e.params[pFilterMode] = kFiltFat24; e.params[pWave] = kWavePolySaw; }), cost(three),
-               cost([&](Engine& e) { three(e); for (int l = 0; l < kLfos; ++l) { if (l < kPhaseLfo) e.params[lfoAmount(l, kLfoCutoff)] = 5; e.params[lfoAmount(l, l % 3)] = 5; e.params[lfoParam(l, kLfoMode)] = 1; } }));
+               cost([&](Engine& e) { three(e); for (int l = 0; l < kLfos; ++l) { for (int o = 0; o < lfoAmounts(l); ++o) e.params[lfoAmount(l, o)] = 5; e.params[lfoParam(l, kLfoMode)] = 1; } }));
     }
     printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures != 0;

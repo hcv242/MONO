@@ -1044,13 +1044,14 @@ LFO_PRESETS = [
 ]
 LFO_DEFAULT = lfo_shape([(0, 0), (8, 1), (16, 0)])        # as in kParamInfo
 
-w = 634
+w = 516
 x = fold_module("LFO", "LFOs Open", "LFO Open", w)
 section("LFO", x, w)
 EW = 288                                       # the editor and the settings below it; the amounts to the right of them
 AX = x + 6 + EW + 10
 LTAB = page_tab("LFO Tab", "LFO Tab", [str(_k + 1) for _k in range(LFOS)], [x + 44, 7, EW - 38, 16])
-label("CLICK: ADD · SHIFT-CLICK: DELETE · ALT-DRAG: CURVE", [AX, TOP + 5, w - EW - 24, 13], size=8.0, just=2, color=hexc("B9B5A6"))
+for _k, _t in enumerate(("CLICK: ADD A POINT", "SHIFT-CLICK: DELETE", "ALT-DRAG A LINE: CURVE")):
+    label(_t, [AX, 118 + 11 * _k, 200, 13], size=8.0, just=0, color=hexc("5E5E5A"))
 panel([x + 5, 27, EW + 2, 74], BORDER)
 LFN = add({"maxclass": "function", "varname": "LFO Editor", "patching_rect": [12000, 1300, 250, 60], "presentation": 1,
            "presentation_rect": [x + 6, 28, EW, 72], "numinlets": 1, "numoutlets": 4, "outlettype": ["float", "", "", "bang"],
@@ -1092,19 +1093,8 @@ _SET = (("RATE", 52), ("MODE", 58), ("PHASE", 40), ("DELAY", 43), ("RISE", 43), 
 _SX, _q = [], x + 6
 for _t, _w in _SET:
     label(_t, [_q - 4, 124, _w + 8, 12], size=8.0); _SX.append((_q, _w)); _q += _w + 2
-_RC = ("PITCH", "LEVEL", "HARM", "TIMBRE", "MORPH", "AUX"); _FC = ("CUTOFF", "RES", "DRIVE", "ENV", "VEL", "KEYTRK")
-A_Y, A_STEP, A_W = 45, 19.4, 44
-_cols = [AX + 42 + _k * (A_W + 3) for _k in range(3)]; _fcx = _cols[2] + A_W + 5
-_cols += [_fcx + 46 + _k * (A_W + 3) for _k in range(2)]
-_c0 = len(boxes)
-for _t, _cx in zip(("OSC 1", "OSC 2", "OSC 3", "FILTER 1", "FILTER 2"), _cols): label(_t, [_cx - 3, 29, A_W + 6, 13], size=8.5)
-for _k in range(6):
-    label(_RC[_k], [AX, A_Y + _k * A_STEP + 1, 40, 13], size=8.0, just=0)
-    label(_FC[_k], [_fcx + 2, A_Y + _k * A_STEP + 1, 44, 13], size=8.0, just=0)
-_captions = shown(_c0)                         # of LFO 1 to 7
-# target -> name in the plugin, most, unit
-_AM = [("O%d %s" % (_o, _n), _m, _u) for _o in (1, 2, 3) for _n, _m, _u in (("Pitch", 24, "%.1f st"), ("Level", 100, None), ("Harm", 100, None), ("Timbre", 100, None), ("Morph", 100, None), ("Aux", 100, None))]
-_AM += [("F%d %s" % (_o, _n), _m, _u) for _o in (1, 2) for _n, _m, _u in (("Cutoff", 96, "%.0f st"), ("Reso", 100, None), ("Drive", 24, "%.1f dB"), ("Env", 96, "%.0f st"), ("Vel", 100, None), ("Key", 100, None))]
+A_Y, A_STEP, A_W = 45, 19.4, 50
+_cols = [AX + 48 + _k * (A_W + 3) for _k in range(3)]
 
 # ---- the shared editor
 LX, LY = 12000, 1400
@@ -1162,15 +1152,19 @@ for _i, (_name, _pts) in enumerate(LFO_PRESETS):
 LRED = newobj("sel " + " ".join(str(_k + 1) for _k in range(LFOS)), LX + 1100, LY + 50, 120, outs=LFOS + 1, outtype=["bang"] * LFOS + [""])   # another tab: draw its points
 
 # ---- the eight LFOs
-PHASE_LFO = LFOS - 1                           # the last LFO moves the oscillators' phase, and nothing else
-_AMP = [("O%d Phase" % _o, 360, "%.0f deg") for _o in (1, 2, 3)]
-LFO_NV = 7 + len(_AM)                          # values of an LFO that are Live controls, in the order of the plugin's list
+# what each LFO moves (kLfoWires in the plugin): name, most, unit, caption, the first amount's place in the LFO's list and the
+# distance to the next (the places are from 1.6.0, whose LFOs had thirty amounts each: its presets keep what still fits)
+LFO_KNOBS = [("Level", 100, None, "LEVEL", 1, 6), ("Harm", 100, None, "HARM", 2, 6), ("Timbre", 100, None, "TIMBRE", 3, 6), ("Morph", 100, None, "MORPH", 4, 6),
+             ("Aux", 100, None, "AUX", 5, 6), ("Cutoff", 96, "%.0f st", "CUTOFF", 18, 0), ("Reso", 100, None, "RES", 19, 0), ("Env", 96, "%.0f st", "ENV", 21, 0)]
+LFO_NOTES = ["LFO 1 IS FOR THE LEVEL", "LFO 2 IS FOR HARM|IN THE PLAITS WAVES (P ...)", "LFO 3 IS FOR TIMBRE|IN THE PLAITS WAVES (P ...)",
+             "LFO 4 IS FOR MORPH IN PLAITS WAVES (P ...),|FOR PHASE IN THE OTHERS (100 % = 360 DEG)", "LFO 5 IS FOR AUX|IN THE PLAITS WAVES (P ...)",
+             "LFO 6 IS FOR THE CUTOFF OF FILTER 1", "LFO 7 IS FOR THE RESONANCE OF FILTER 1", "LFO 8 IS FOR THE ENV KNOB OF FILTER 1:|HOW FAR ITS ENVELOPE OPENS THE CUTOFF"]
+LFO_NV = 7 + 30                                # places in an LFO's list for its Live controls. LFO_KNOBS says which are used
 def lfo_page(pg, which):
     """boxes in view while the LFO panel is open and which (of $i1, the tab) is true"""
     others = folds[:-1]                        # the panels to the left of this one can be open or closed
     st = [[]] + [[(b, [r[0] - x + COLLAPSED_W + sum(f["w"] for i, f in enumerate(others) if s >> i & 1)] + r[1:]) for b, r in pg] for s in range(1 << len(others))]
     chooser([LTAB, folds[-1]["button"]] + [f["button"] for f in others], "(%s) * $i2 * (1 + %s)" % (which, " + ".join("$i%d * %d" % (i + 3, 1 << i) for i in range(len(others)))), st)
-lfo_page(at_home(_captions), "$i1 < %d" % PHASE_LFO)
 lfo_ctrls = []                                 # their ids, for the preset code
 LFO_RECALL, LFO_FAST, LFO_SAVE, LFO_LIST = [], [], [], []       # per LFO: takes a stored list (main thread; MIDI thread), takes a number and gives it back
                                                # with the 69 values behind it (from LFO_LIST)
@@ -1188,12 +1182,15 @@ for l in range(LFOS):
     ids += [_ri, numbox(_n + "Delay", _n + "Delay", 0, 5000, 0, _r(3), "%.0f ms", 3)[0], numbox(_n + "Smooth", _n + "Smooth", 0, 500, 0, _r(5), "%.0f ms", 3)[0]]
     # off: the shape goes from 0 up to the amount; on: half of it below, half above
     ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + 240, 104, 54, 16], size=8.0, offcolor=SLATE))
-    if l == PHASE_LFO:
-        for _t, _cx in zip(("OSC 1", "OSC 2", "OSC 3"), _cols): label(_t, [_cx - 3, 29, A_W + 6, 13], size=8.5)
-        label("PHASE", [AX, A_Y + 1, 40, 13], size=8.0, just=0)
-        label("LFO 8 TURNS THE PHASE OF THE OSCILLATORS", [AX, A_Y + A_STEP + 4, 300, 13], size=8.0, just=0, color=hexc("5E5E5A"))
-    for _k, (_t, _m, _u) in enumerate(_AMP if l == PHASE_LFO else _AM):
-        ids.append(numbox(_n + _t, _n + _t, -_m, _m, 0, [_cols[_k // 6], A_Y + (_k % 6) * A_STEP, A_W, 16] if l != PHASE_LFO else [_cols[_k], A_Y, A_W, 16], _u)[0])
+    _at = list(range(7))                       # the place of each control in the LFO's list
+    _t, _m, _u, _cap, _p0, _ps = LFO_KNOBS[l]
+    for _k, _t2 in enumerate(["MORPH /", "PHASE"] if _cap == "MORPH" else [_cap]):
+        label(_t2, [AX, A_Y + 1 + (10 * _k - 5 if _cap == "MORPH" else 0), 46, 13], size=8.0, just=0)
+    for _k, _t2 in enumerate(LFO_NOTES[l].split("|")): label(_t2, [AX, A_Y + A_STEP + 6 + 11 * _k, 206, 13], size=8.0, just=0, color=hexc("5E5E5A"))
+    for _o, _w2 in enumerate(("O1", "O2", "O3") if _ps else ("F1",)):
+        label("OSC %d" % (_o + 1) if _ps else "FILTER 1", [_cols[_o] - 3, 29, A_W + 6, 13], size=8.5)
+        _k = "%s%s %s" % (_n, _w2, _t)
+        ids.append(numbox(_k, _k, -_m, _m, 0, [_cols[_o], A_Y, A_W, 16], _u)[0]); _at.append(7 + _p0 + _ps * _o)
     NOT_IN_PRESETS += [q["box"]["varname"] for q in boxes[_a:] if q["box"].get("parameter_enable")]
     lfo_ctrls.append(ids)
     _pg = at_home(shown(_a))
@@ -1235,15 +1232,14 @@ for l in range(LFOS):
     LFO_PAT.append((LP, SG))
     # its values as one list: a number into LV gives that number, the controls' values and the points
     _isi = [[q["box"] for q in boxes if q["box"]["id"] == i][0] for i in ids]
-    _df = [b["saved_attribute_attributes"]["valueof"]["parameter_initial"][0] for b in _isi]
-    _int = [b["maxclass"] in ("live.menu", "live.text") for b in _isi]
+    _df, _int = [0.0] * LFO_NV, [False] * LFO_NV                   # places without a control: nothing
+    for b, k in zip(_isi, _at): _df[k] = b["saved_attribute_attributes"]["valueof"]["parameter_initial"][0]; _int[k] = b["maxclass"] in ("live.menu", "live.text")
     _dt = " ".join("%d" % v if i else repr(float(v)) for v, i in zip(_df, _int))
-    _dt += " 0." * (LFO_NV - len(ids)); _int += [False] * (LFO_NV - len(ids))        # LFO 8: as long a list as the others
     LFO_DEFAULTS.append(_dt + " " + " ".join(map(str, LFO_DEFAULT)))
     LV = newobj("pack 0 " + _dt, X, Y + 700, 600, ins=LFO_NV + 1)
     LJ = newobj("zl join", X, Y + 730, 60, ins=2, outs=2)
     LR = newobj("route 0", X, Y + 760, 60, ins=2, outs=2)          # 0: only asked for to compare, else to be stored
-    for k, i in enumerate(ids): connect(i, 0, LV, k + 1)
+    for k, i in zip(_at, ids): connect(i, 0, LV, k + 1)
     connect(PT, 3, LJ, 1)
     connect(LV, 0, LJ, 0); connect(LJ, 0, LR, 0)
     LFO_SAVE.append(LV); LFO_LIST.append((LR, 1))
@@ -1257,7 +1253,7 @@ for l in range(LFOS):
     RU = newobj("unpack " + " ".join("0" if i else "0." for i in _int), X, Y + 950, 600, outs=LFO_NV, outtype=["int" if i else "float" for i in _int])
     connect(RT, 2, RZ, 0); connect(RZ, 0, LV, 0); connect(LR, 0, RC_, 1); connect(RT, 1, RC_, 0); connect(RC_, 0, RN, 0); connect(RN, 0, RG, 0)
     connect(RT, 0, RG, 1); connect(RG, 0, RS, 0); connect(RS, 1, PK, 0); connect(RS, 0, RU, 0)
-    for k, i in enumerate(ids): connect(RU, k, i, 0)
+    for k, i in zip(_at, ids): connect(RU, k, i, 0)
     LFO_RECALL.append(RT)
     # a stored list -> the plugin, on the MIDI thread, unless it is what the plugin was sent last (see PRESETS: program change)
     FT = newobj("t l l", X + 900, Y + 800, 60, outs=2)
@@ -1270,7 +1266,7 @@ for l in range(LFOS):
     FX = message("-1", X + 1200, Y + 825, 30)                      # something else was sent since: compare with nothing
     connect(FT, 1, FC, 0); connect(FC, 0, FN, 0); connect(FN, 0, FG, 0); connect(FT, 0, FG, 1); connect(FG, 0, FL, 0)
     connect(FL, 1, FC, 1); connect(FL, 0, FS, 0); connect(FS, 1, PV, 0); connect(FS, 0, FU, 0)
-    for k, i in enumerate(ids):
+    for k, i in zip(_at, ids):
         connect(FU, k, CTRL_PATH[i][1], 0); connect(CTRL_PATH[i][0], 0, FX, 0)
     connect(PG, 0, FX, 0); connect(FX, 0, FC, 1)
     CTRL_PATH[PK] = (PG, PV)

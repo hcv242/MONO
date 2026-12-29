@@ -65,7 +65,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     // FILTER 2, and how the two filters are connected
     pF2Mode, pF2Cutoff, pF2Resonance, pF2Drive, pF2Env, pF2Vel, pF2Key, pFilterRoute,
     // LFO 1..8 (lfoParam, lfoAmount and lfoPoint find them): settings, hard-wired amounts and drawn points of each
-    pLfo1First, pLfoLast = pLfo1First + 8 * (7 + 30 + 32) - (30 - 3) - 1,     // LFO 8 has three amounts instead of thirty
+    pLfo1First, pLfoLast = pLfo1First + 8 * (7 + 32) + 5 * 3 + 3 * 1 - 1,     // an amount for each oscillator, or one for the filter
     kParamCount
 };
 
@@ -89,22 +89,19 @@ enum PlayMode {
 static const char* const kPlayModeNames[kPlayModeCount] = { "Legato", "Retrig", "Poly" };
 static const char* const kGlideModeNames[2] = { "Legato", "Always" };   // glide only while a key is held, or from every note to the next
 
-// ---- LFOs: eight, each with a drawn shape, always connected to the knobs of the three oscillators and the two filters by an amount for each.
-// The last one is for the oscillators' phase instead: its first three amounts are the phase of osc 1, 2 and 3, and it has no others.
+// ---- LFOs: eight, each with a drawn shape, each of them always connected to one thing (kLfoWires): of the three oscillators, with
+// an amount for each, or of filter 1.
 static constexpr int kLfos = 8, kLfoPoints = 32;
 enum LfoField { kLfoRate = 0, kLfoMode, kLfoPhase, kLfoRise, kLfoDelay, kLfoSmooth, kLfoBipolar, kLfoFieldCount };
-enum LfoTarget {
-    kLfoO1Pitch = 0, kLfoO1Level, kLfoO1Harm, kLfoO1Timbre, kLfoO1Morph, kLfoO1Aux,
-    kLfoO2Pitch, kLfoO2Level, kLfoO2Harm, kLfoO2Timbre, kLfoO2Morph, kLfoO2Aux,
-    kLfoO3Pitch, kLfoO3Level, kLfoO3Harm, kLfoO3Timbre, kLfoO3Morph, kLfoO3Aux,
-    kLfoCutoff, kLfoRes, kLfoFDrive, kLfoFEnv, kLfoFVel, kLfoFKey,
-    kLfoCutoff2, kLfoRes2, kLfoFDrive2, kLfoFEnv2, kLfoFVel2, kLfoFKey2, kLfoTargetCount
-};
-static constexpr int kPhaseLfo = kLfos - 1;
-static inline int lfoAmounts(int lfo) { return lfo == kPhaseLfo ? 3 : int(kLfoTargetCount); }   // kOscs
-static constexpr int kLfoStride = kLfoFieldCount + kLfoTargetCount + kLfoPoints;
-static inline int lfoParam(int lfo, int field) { return pLfo1First + kLfoStride * lfo + field; }
-static inline int lfoAmount(int lfo, int target) { return lfoParam(lfo, kLfoFieldCount + target); }
+enum LfoNumber { kLfoLevel = 0, kLfoHarm, kLfoTimbre, kLfoMorph, kLfoAux, kLfoCutoff, kLfoRes, kLfoFEnv };
+static inline int lfoAmounts(int lfo) { return lfo >= kLfoCutoff ? 1 : 3; }   // kOscs
+static inline int lfoParam(int lfo, int field)
+{
+    int at = pLfo1First + field;
+    for (int l = 0; l < lfo; ++l) at += kLfoFieldCount + lfoAmounts(l) + kLfoPoints;
+    return at;
+}
+static inline int lfoAmount(int lfo, int n) { return lfoParam(lfo, kLfoFieldCount + n); }    // n: the oscillator
 static inline int lfoPoint(int lfo, int point) { return lfoParam(lfo, kLfoFieldCount + lfoAmounts(lfo) + point); }
 enum LfoMode { kLfoSync = 0, kLfoRetrig, kLfoEnvelope, kLfoModeCount };
 static const char* const kLfoModeNames[kLfoModeCount] = {
@@ -119,7 +116,7 @@ static inline int lfoPack(int x, int y, int curve) { return 1 + x * 2121 + y * 2
 
 // ---- mod matrix. The lists are append-only: sets and presets store the index.
 static constexpr int kModSlots = 6;
-static constexpr int kModRoutes = kModSlots + 1 + kPhaseLfo * kLfoTargetCount + 3;     // the matrix, the mod envelope's own destination, the LFOs' amounts
+static constexpr int kModRoutes = kModSlots + 1 + kLfos * kOscs;     // the matrix, the mod envelope's own destination, the LFOs' amounts
 enum ModSource {
     kSrcOff = 0,
     kSrcAmpEnv, kSrcFilterEnv, kSrcPitchEnv,  // envelopes: 0..1
@@ -192,14 +189,14 @@ static const int kDstHarmOf[kOscs] = { kDstO1Harm, kDstO2Harm, kDstO3Harm }, kDs
 static const int kDstFilterOf[kFilters][6] = { { kDstCutoff, kDstResonance, kDstFilterDrive, kDstFilterEnv, kDstFilterVel, kDstFilterKey },
                                                { kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Vel, kDstFilter2Key } };
 
-// where an LFO's amounts go, and what one unit of the amount (semitones, %, dB) adds there. The levels are factors, see Engine::render
-struct LfoTargetInfo { int dst; float scale; };
-static const LfoTargetInfo kLfoTargets[kLfoTargetCount] = {
-    { kDstOsc1Pitch, 1 }, { kDstOscLevel, 0.01f }, { kDstO1Harm, 0.01f }, { kDstO1Timbre, 0.01f }, { kDstO1Morph, 0.01f }, { kDstO1Aux, 0.01f },
-    { kDstOsc2Pitch, 1 }, { kDstOsc2Level, 0.01f }, { kDstO2Harm, 0.01f }, { kDstO2Timbre, 0.01f }, { kDstO2Morph, 0.01f }, { kDstO2Aux, 0.01f },
-    { kDstOsc3Pitch, 1 }, { kDstOsc3Level, 0.01f }, { kDstO3Harm, 0.01f }, { kDstO3Timbre, 0.01f }, { kDstO3Morph, 0.01f }, { kDstO3Aux, 0.01f },
-    { kDstCutoff, 1.0f / 12 }, { kDstResonance, 0.01f }, { kDstFilterDrive, 1 }, { kDstFilterEnv, 1 }, { kDstFilterVel, 1 }, { kDstFilterKey, 1 },
-    { kDstCutoff2, 1.0f / 12 }, { kDstResonance2, 0.01f }, { kDstFilter2Drive, 1 }, { kDstFilter2Env, 1 }, { kDstFilter2Vel, 1 }, { kDstFilter2Key, 1 }
+// where an LFO's amounts go, and what one unit of the amount (%, semitones) adds there. The levels are factors, see Engine::render.
+// LFO 4 moves what the knob in MORPH's place does: morph in the Plaits waves, the phase in the others (100 % = 360 degrees)
+struct LfoWires { int dst[kOscs]; float scale; };
+static const LfoWires kLfoWires[kLfos] = {
+    { { kDstOscLevel, kDstOsc2Level, kDstOsc3Level }, 0.01f }, { { kDstO1Harm, kDstO2Harm, kDstO3Harm }, 0.01f },
+    { { kDstO1Timbre, kDstO2Timbre, kDstO3Timbre }, 0.01f }, { { kDstO1Morph, kDstO2Morph, kDstO3Morph }, 0.01f },
+    { { kDstO1Aux, kDstO2Aux, kDstO3Aux }, 0.01f }, { { kDstCutoff }, 1.0f / 12 }, { { kDstResonance }, 0.01f },
+    { { kDstFilterEnv }, 1 }
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -265,7 +262,7 @@ struct ParamInfo {
     bool integer;
 };
 
-// the rows of one LFO, in the order of LfoField and LfoTarget, then its points (the default shape is a triangle)
+// the rows of one LFO, in the order of LfoField, its amounts, then its points (the default shape is a triangle)
 #define MONO_LFO_A(N, sym, name, unit, most) { "lfo" N "_" sym, "L" N " " name, unit, -most, most, 0, 0, false }
 #define MONO_LFO_P(N, K, def) { "lfo" N "_p" K, "L" N " P" K, "", 0, kLfoPointMax, def, 0, true }
 #define MONO_LFO_F(N) \
@@ -278,21 +275,10 @@ struct ParamInfo {
     MONO_LFO_P(N, "09", 0), MONO_LFO_P(N, "10", 0), MONO_LFO_P(N, "11", 0), MONO_LFO_P(N, "12", 0), MONO_LFO_P(N, "13", 0), MONO_LFO_P(N, "14", 0), MONO_LFO_P(N, "15", 0), MONO_LFO_P(N, "16", 0), \
     MONO_LFO_P(N, "17", 0), MONO_LFO_P(N, "18", 0), MONO_LFO_P(N, "19", 0), MONO_LFO_P(N, "20", 0), MONO_LFO_P(N, "21", 0), MONO_LFO_P(N, "22", 0), MONO_LFO_P(N, "23", 0), MONO_LFO_P(N, "24", 0), \
     MONO_LFO_P(N, "25", 0), MONO_LFO_P(N, "26", 0), MONO_LFO_P(N, "27", 0), MONO_LFO_P(N, "28", 0), MONO_LFO_P(N, "29", 0), MONO_LFO_P(N, "30", 0), MONO_LFO_P(N, "31", 0), MONO_LFO_P(N, "32", 0)
-#define MONO_LFO(N) MONO_LFO_F(N), \
-    MONO_LFO_A(N, "o1_pitch", "O1 Pitch", "st", 24), MONO_LFO_A(N, "o1_level", "O1 Level", "%", 100), MONO_LFO_A(N, "o1_harm", "O1 Harm", "%", 100), \
-    MONO_LFO_A(N, "o1_timbre", "O1 Timbre", "%", 100), MONO_LFO_A(N, "o1_morph", "O1 Morph", "%", 100), MONO_LFO_A(N, "o1_aux", "O1 Aux", "%", 100), \
-    MONO_LFO_A(N, "o2_pitch", "O2 Pitch", "st", 24), MONO_LFO_A(N, "o2_level", "O2 Level", "%", 100), MONO_LFO_A(N, "o2_harm", "O2 Harm", "%", 100), \
-    MONO_LFO_A(N, "o2_timbre", "O2 Timbre", "%", 100), MONO_LFO_A(N, "o2_morph", "O2 Morph", "%", 100), MONO_LFO_A(N, "o2_aux", "O2 Aux", "%", 100), \
-    MONO_LFO_A(N, "o3_pitch", "O3 Pitch", "st", 24), MONO_LFO_A(N, "o3_level", "O3 Level", "%", 100), MONO_LFO_A(N, "o3_harm", "O3 Harm", "%", 100), \
-    MONO_LFO_A(N, "o3_timbre", "O3 Timbre", "%", 100), MONO_LFO_A(N, "o3_morph", "O3 Morph", "%", 100), MONO_LFO_A(N, "o3_aux", "O3 Aux", "%", 100), \
-    MONO_LFO_A(N, "f1_cutoff", "F1 Cutoff", "st", 96), MONO_LFO_A(N, "f1_res", "F1 Reso", "%", 100), MONO_LFO_A(N, "f1_drive", "F1 Drive", "dB", 24), \
-    MONO_LFO_A(N, "f1_env", "F1 Env", "st", 96), MONO_LFO_A(N, "f1_vel", "F1 Vel", "%", 100), MONO_LFO_A(N, "f1_key", "F1 Key", "%", 100), \
-    MONO_LFO_A(N, "f2_cutoff", "F2 Cutoff", "st", 96), MONO_LFO_A(N, "f2_res", "F2 Reso", "%", 100), MONO_LFO_A(N, "f2_drive", "F2 Drive", "dB", 24), \
-    MONO_LFO_A(N, "f2_env", "F2 Env", "st", 96), MONO_LFO_A(N, "f2_vel", "F2 Vel", "%", 100), MONO_LFO_A(N, "f2_key", "F2 Key", "%", 100), \
-    MONO_LFO_S(N)
-// LFO 8: the oscillators' phase
-#define MONO_LFO_PHASE(N) MONO_LFO_F(N), MONO_LFO_A(N, "o1_phase", "O1 Phase", "deg", 360), MONO_LFO_A(N, "o2_phase", "O2 Phase", "deg", 360), \
-    MONO_LFO_A(N, "o3_phase", "O3 Phase", "deg", 360), MONO_LFO_S(N)
+#define MONO_LFO_CUT(N, sym, name, unit, most) MONO_LFO_F(N), MONO_LFO_A(N, sym, name, unit, most), MONO_LFO_S(N)
+// an LFO that moves one thing on the three oscillators
+#define MONO_LFO_ONE(N, sym, name, unit, most) MONO_LFO_F(N), MONO_LFO_A(N, "o1_" sym, "O1 " name, unit, most), MONO_LFO_A(N, "o2_" sym, "O2 " name, unit, most), \
+    MONO_LFO_A(N, "o3_" sym, "O3 " name, unit, most), MONO_LFO_S(N)
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
     { "osc_wave",     "Wave",              "",   0, 35, 0,        0, true  },   // kWaveTotal - 1
@@ -421,10 +407,11 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "f2_key",       "F2 Key",       "%",  0, 100, 0,          0, false },
     { "filter_route", "Filt Route",   "",   0, kFilterRouteCount - 1, 0, 0, true },
     // LFO 1..8
-    MONO_LFO("1"), MONO_LFO("2"), MONO_LFO("3"), MONO_LFO("4"), MONO_LFO("5"), MONO_LFO("6"), MONO_LFO("7"), MONO_LFO_PHASE("8")
+    MONO_LFO_ONE("1", "level", "Level", "%", 100), MONO_LFO_ONE("2", "harm", "Harm", "%", 100), MONO_LFO_ONE("3", "timbre", "Timbre", "%", 100),
+    MONO_LFO_ONE("4", "morph", "Morph", "%", 100), MONO_LFO_ONE("5", "aux", "Aux", "%", 100), MONO_LFO_CUT("6", "f1_cutoff", "F1 Cutoff", "st", 96), MONO_LFO_CUT("7", "f1_res", "F1 Reso", "%", 100), MONO_LFO_CUT("8", "f1_env", "F1 Env", "st", 96)
 };
-#undef MONO_LFO
-#undef MONO_LFO_PHASE
+#undef MONO_LFO_CUT
+#undef MONO_LFO_ONE
 #undef MONO_LFO_F
 #undef MONO_LFO_S
 #undef MONO_LFO_P
@@ -2157,12 +2144,13 @@ public:
             int src, dst, lfo = -1, level = -1; float target;     // level: the oscillator whose level an LFO moves
             if (own >= 0)
             {
-                const int t = own % kLfoTargetCount;
-                lfo = own / kLfoTargetCount; src = -1;
-                const bool ph = lfo == kPhaseLfo;            // degrees -> cycles
-                dst = ph ? kDstPhaseOf[t] : kLfoTargets[t].dst;
-                target = params[lfoAmount(lfo, t)] * (ph ? 1.0f / 360 : kLfoTargets[t].scale);
-                if (!ph && t < kLfoCutoff && t % 6 == kLfoO1Level) level = t / 6;
+                const int o = own % kOscs;
+                lfo = own / kOscs; src = -1;
+                if (o >= lfoAmounts(lfo)) continue;
+                dst = kLfoWires[lfo].dst[o];
+                if (lfo == kLfoMorph && int(params[oscParam(o, kOscWave)] + 0.5f) < kWaveCount) dst = kDstPhaseOf[o];
+                target = params[lfoAmount(lfo, o)] * kLfoWires[lfo].scale;
+                if (lfo == kLfoLevel) level = o;
             }
             else
             {
