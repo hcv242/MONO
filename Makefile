@@ -8,14 +8,17 @@ dpf/Makefile.plugins.mk:
 	git clone --depth 1 --recursive https://github.com/DISTRHO/DPF.git dpf
 	python3 tools/patch_dpf.py dpf
 
+PLAITS = -Iplugins/MONO/eurorack plugins/MONO/MonoPlaits.cpp
 test:
 	mkdir -p build/renders
-	$(CXX) -O2 -std=c++17 tools/render_test.cpp plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/render_test
+	$(CXX) -O2 -std=c++17 tools/render_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/render_test
 	./build/render_test build/renders
-	$(CXX) -O3 -std=c++17 tools/mod_test.cpp plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/mod_test
+	$(CXX) -O3 -std=c++17 tools/mod_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/mod_test
 	./build/mod_test
-	$(CXX) -O3 -std=c++17 tools/unison_test.cpp plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/unison_test
+	$(CXX) -O3 -std=c++17 tools/unison_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/unison_test
 	./build/unison_test
+	$(CXX) -O3 -std=c++17 tools/plaits_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/plaits_test
+	./build/plaits_test
 	$(CXX) -O3 -ffast-math -std=c++17 tools/math_test.cpp -o build/math_test
 	./build/math_test
 

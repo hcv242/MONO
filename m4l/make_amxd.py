@@ -37,9 +37,11 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = 174           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
+DX = 220           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine", "Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
+# the Plaits models, same order as kPlaitsNames in the plugin
+WAVES += ["P VA + Filter", "P Phase Dist", "P 6-Op FM 1", "P 6-Op FM 2", "P 6-Op FM 3", "P Terrain", "P Strings", "P Chiptune", "P Pair VA", "P Waveshaper", "P 2-Op FM", "P Formant", "P Additive", "P Wavetable", "P Chords", "P Speech", "P Swarm", "P Noise", "P Particles", "P String", "P Modal", "P Kick", "P Snare", "P Hi-Hat"]
 ROUTES = ["Pre Filter", "Post Filter"]
 
 # ------------------------------------------------------------------ patch building
@@ -615,27 +617,28 @@ toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcol
 # 1-SHOT (orange = key releases are ignored: the amp envelope's decay ends each note)
 toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 
-# 1b ── OSC 2: osc 2, a copy of the selected wave. DETUNE puts osc 2 a fixed number of Hz above osc 1 so the
+# 1b ── OSC 2: a copy of osc 1's wave, or a wave of its own. DETUNE puts osc 2 a fixed number of Hz above osc 1 so the
 # two beat once per note division at the host tempo; BEAT sets where in that division the beating is loudest
 # (0 % = on the grid line); SEMI and CENTS set osc 2's pitch against osc 1 and +1 OCT adds an octave to it (it then
 # beats against osc 1's 2nd harmonic).
-x = 140; w = 86
+x = 140; w = 132
 section("OSC 2", x, w)
+wm2 = menu("Osc 2 Wave", "Osc2 Wave", ["As Osc 1"] + WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(wm2, len(WAVES) + 1, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
-dd = menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
-stepper(dd, len(DETUNES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
-level_knob(x + 3, ROW1_Y, "Osc 2 Level dB", "Osc2 Lvl", -60, "LEVEL")   # off by default
-knob_at(x + 3 + STEP, ROW1_Y, "Osc 2 Semi", "Osc2 Semi", -24, 24, 0, 0, "SEMI", 7, whole=True)   # whole semitones against osc 1
-knob_at(x + 3, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
-knob_at(x + 3 + STEP, ROW2_Y, "Osc 2 Cents", "Osc2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
-toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 4, KEY_Y, 38, 12], size=8.0, offcolor=SLATE)
-
-toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 44, KEY_Y, 38, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
+label("DETUNE", [x + 53, 110, 73, 13], size=8.5)
+menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 53, 123, 73, 17], fontsize=9.0)
+level_knob(x + 6, ROW1_Y, "Osc 2 Level dB", "Osc2 Lvl", -60, "LEVEL")   # off by default
+knob_at(x + 6 + STEP, ROW1_Y, "Osc 2 Semi", "Osc2 Semi", -24, 24, 0, 0, "SEMI", 7, whole=True)   # whole semitones against osc 1
+knob_at(x + 6, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
+knob_at(x + 6 + 2 * STEP, ROW1_Y, "Osc 2 Cents", "Osc2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
+toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 6, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)
+toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 68, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
 
 # 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
-x = 230; w = 132
+x = 276; w = 132
 section("UNISON", x, w)
 UNI_MODES = ["Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"]
 um = menu("Unison", "Unison", UNI_MODES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
@@ -787,8 +790,8 @@ FOLD_PARK = 6000                # how far right a closed panel is parked
 folds = []                      # dicts: button id, x (as drawn), w (with the gap), first / last index in boxes
 def fold_module(text, longname, shortname, width):
     k = len(folds)
-    bw, bh = 12, vbar_height(3)
-    bx, by = 418 + DX + OX + 51, 32 + k * 42
+    bw, bh = 12, 29                     # room for four buttons
+    bx, by = 418 + DX + OX + 51, 30 + k * 32
     b = add({"maxclass": "live.text", "varname": longname, "mode": 1, "text": "", "texton": "",
              "patching_rect": [20 + k * 160, 700, 30, 40], "presentation": 1, "presentation_rect": [bx, by, bw, bh],
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
@@ -869,7 +872,8 @@ end_module()
 # The menus have the same order as kModSrcNames, kModDstNames, kLfoShapeNames and kLfoRateNames (tools/check_mod_menus.py).
 MOD_SOURCES = ["Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide"]
 MOD_DESTS = ["Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive", "Filter Env",
-             "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch"]
+             "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch",
+             "O1 Harmonics", "O1 Timbre", "O1 Morph", "O2 Harmonics", "O2 Timbre", "O2 Morph"]
 LFO_SHAPES = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random"]
 LFO_RATES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
              "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
@@ -1015,6 +1019,17 @@ connect(THIS, 0, SQLD, 0); connect(SQLD, 0, SQLT, 0)
 connect(SQLT, 1, SQLON, 0); connect(SQLON, 0, SQEG, 0); connect(SQLT, 0, SQE, 0)
 end_module()
 
+# 7 ── PLAITS: the controls of the Plaits waves ("P ..." in the wave menus), a row for each oscillator. They do nothing for
+# MONO's own waves. While Osc 2 Wave is As Osc 1, osc 2 follows the row of osc 1.
+w = 212
+x = fold_module("PLT", "Plaits Open", "Plt Open", w)
+section("PLAITS", x, w)
+for _k, _y in ((1, ROW1_Y - 8), (2, ROW2_Y)):
+    label("OSC %d" % _k, [x + 4, _y + 6, 36, 13], size=9.0)
+    for _q, (_n, _s, _d) in enumerate((("Harmonics", "HARM", 50), ("Timbre", "TIMBRE", 50), ("Morph", "MORPH", 50), ("Aux", "AUX", 0))):
+        knob_at(x + 42 + _q * STEP, _y, "O%d %s" % (_k, _n), "O%d %s" % (_k, _n[:5]), 0, 100, _d, 0, _s, 5)
+end_module()
+
 finish_folds()
 _restyle(BGPANEL, presentation_rect=[0, 0, COLLAPSED_W + sum(f["w"] for f in folds), H])
 
@@ -1057,6 +1072,8 @@ PRESET_ORDER = [
     "Osc 2 Semi",
     # 1.0.8; "Cutoff", "Osc Level", "Osc 2 Level" and "Sub Level" above are always OLD_NONE since then
     "Osc 2 Cents", "Cutoff Hz", "Osc Level dB", "Osc 2 Level dB", "Sub Level dB", "Osc 2 Sync",
+    # 1.0.9
+    "Osc 2 Wave", "O1 Harmonics", "O1 Timbre", "O1 Morph", "O1 Aux", "O2 Harmonics", "O2 Timbre", "O2 Morph", "O2 Aux",
 ]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = {}

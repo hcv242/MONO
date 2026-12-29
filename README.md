@@ -29,6 +29,11 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | 808 Sine | Seno ao estilo do bombo da TR-808: cada nota começa uma oitava acima e cai até à nota (exponencial, constante de tempo de 20 ms, chega à nota aos 160 ms). Picos ligeiramente arredondados. As notas legato não reiniciam a queda. Escrito para o MONO |
 | Sine | Seno puro à altura da nota, sem harmónicos e sem a queda de pitch do 808 Sine. Com o filtro aberto não há nada para o filtro cortar: o Drive é que lhe dá harmónicos |
 
+* **Plaits** (as ondas `P …`): os 24 modelos de síntese do módulo Plaits de Emilie Gillet, sem alterações, no osc 1 (`Wave`) e no osc 2 (`Osc 2 Wave`).
+  O botão PLT abre o painel PLAITS, com HARM, TIMBRE, MORPH e AUX (da saída principal do modelo para a segunda) para cada oscilador; as origens da mod matrix
+  chegam aos três primeiros. Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
+  As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). RESET, Osc Phase e o PHASE SEQ funcionam nos modelos contínuos.
+  O Unison e o SYNC não actuam nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
 * **Osc 2 (Reese)**: uma cópia da forma de onda escolhida, no módulo OSC 2, ao lado do OSC: o knob LEVEL (`Osc 2 Level`, −60 dB = desligado, por defeito),
@@ -109,6 +114,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Volume | o dobro (+6 dB); −1 = silêncio |
 | Uni Phase, Uni Detune, Uni Blend | +180°, +50 cents, +100 % |
 | Osc 2 Pitch | +24 meios-tons, só no osc 2 |
+| O1 / O2 Harmonics, Timbre, Morph | a gama inteira do knob (só nas ondas Plaits) |
 
 **LFOs**: Sine, Triangle, Saw Up, Saw Down, Square ou Random (um valor novo em cada ciclo). O ritmo é uma divisão do tempo (8 Bars … 1/32) ou fixo
 (0,1 … 10 Hz). As divisões ficam presas à posição da música com o transporte a tocar. Com RETRIG ligado, o LFO recomeça em cada nota nova (não nas legato).
@@ -135,6 +141,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Osc 2 Beat | 0 … 100 % | onde cai o ponto mais forte do batimento dentro da divisão |
 | | Osc 2 Octave | on/off | on = osc 2 uma oitava acima |
 | | Osc 2 Semi | −24 … +24 st | altura do osc 2 em relação ao osc 1, em semitons |
+| | Osc 2 Wave | As Osc 1, as 12 ondas do MONO, os 24 modelos Plaits | As Osc 1 = cópia do osc 1, com os mesmos controlos Plaits |
+| | O1 / O2 Harmonics, Timbre, Morph, Aux | 0 … 100 % | controlos das ondas Plaits de cada oscilador |
 | | Osc 2 Sync | on/off | hard sync do osc 2 ao osc 1 |
 | | Osc 2 Cents | −100 … +100 ct | afinação fina do osc 2, somada ao Osc 2 Semi |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |

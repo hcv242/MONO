@@ -135,7 +135,7 @@ int main()
             for (int m = 0; m < kFilterCount; ++m)
             {
                 auto f = [&](bool on) { return play([&](Engine& e) {
-                    e.params[pFilterMode] = float(m); if (dst >= kDstUniPhase) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
+                    e.params[pFilterMode] = float(m); if (dst >= kDstO1Harm) { e.params[pWave] = kWaveCount + 10; e.params[pOsc2Wave] = 1 + kWaveCount + 10; } else if (dst >= kDstUniPhase) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
                     e.params[pFilterDrive] = 10; e.params[pAmpDecay] = 600; e.params[pLfo1Rate] = 14; e.params[pLfo1Shape] = kLfoSquare;
                     if (dst == kDstDriveTone && !on) e.params[pDriveTone] = amt;    // the knob itself at its ends
                     if (on) route(e, 0, kSrcLfo1, dst, amt); }, sr / 8); };

@@ -58,7 +58,8 @@ protected:
 
         switch (index)
         {
-        case pWave:        setEnum(kWaveCount, [](int i) { return String(kWaveNames[i]); }); break;
+        case pWave:        setEnum(kWaveTotal, [](int i) { return String(waveName(i)); }); break;
+        case pOsc2Wave:    setEnum(kWaveTotal + 1, [](int i) { return String(i ? waveName(i - 1) : "As Osc 1"); }); break;
         case pSubWave:     setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); }); break;
         case pDriveRoute:  setEnum(kRouteCount, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFilterCount, [](int i) { return String(kFilterModeNames[i]); }); break;

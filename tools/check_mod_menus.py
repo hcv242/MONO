@@ -13,8 +13,12 @@ ctl = {b["box"]["varname"]: b["box"]["saved_attribute_attributes"]["valueof"] fo
 want = {"Mod %d Source" % k: "kModSrcNames" for k in range(1, 7)}
 want.update({"Mod %d Dest" % k: "kModDstNames" for k in range(1, 7)})
 for k in (1, 2): want.update({"LFO %d Shape" % k: "kLfoShapeNames", "LFO %d Rate" % k: "kLfoRateNames"})
+P = re.findall(r'"(P [^"]+)"', open("plugins/MONO/MonoPlaits.hpp").read())
 want.update({"Filter Mode": "kFilterModeNames", "Unison": "kUniModeNames"})
 bad = [c for c, a in want.items() if ctl[c]["parameter_enum"] != names(a)]
+own = [n.replace("Square", "Sqr") for n in names("kWaveNames")]
+if ctl["Wave"]["parameter_enum"] != own + P or len(P) != 24: bad.append("Wave")
+if ctl["Osc 2 Wave"]["parameter_enum"] != ["As Osc 1"] + own + P: bad.append("Osc 2 Wave")
 for k in (1, 2):
     d = int(re.search(r'"LFO%d Rate", "", 0, kLfoRateCount - 1, (\d+)' % k, src).group(1))
     if ctl["LFO %d Rate" % k]["parameter_initial"][0] != d: bad.append("LFO %d Rate default" % k)

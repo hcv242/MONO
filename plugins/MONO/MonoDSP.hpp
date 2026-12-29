@@ -4,6 +4,7 @@
 
 #include "MonoVersion.hpp"
 #include "MonoMath.hpp"
+#include "MonoPlaits.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -64,6 +65,9 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pOsc2Sync,         // OSC 2: hard sync, osc 2 starts its cycle again with every cycle of osc 1
     pCutoffHz,         // FILTER: the cutoff in Hz, the same range for every filter (what the device sends since 1.0.8).
                        // At its minimum (Off) Cutoff sets it, a position on the panel knob of the chosen filter's original
+    pOsc2Wave,         // OSC 2: 0 = a copy of osc 1's wave, else kWaveNames from 1
+    // PLAITS: the models' controls, for each oscillator (only used by the Plaits waves)
+    pO1Harm, pO1Timbre, pO1Morph, pO1Aux, pO2Harm, pO2Timbre, pO2Morph, pO2Aux,
     kParamCount
 };
 static constexpr int kSeqMaxSteps = pSeqPhaseLast - pSeqPhase1 + 1;
@@ -87,12 +91,14 @@ enum ModDest {
     kDstFilterEnv, kDstFilterDecay, kDstDrive, kDstDriveTone, kDstAmpDecay, kDstVolume,
     kDstUniPhase, kDstUniDetune, kDstUniBlend,
     kDstOsc2Pitch,                             // osc 2 only: with Osc 2 Sync on, the classic sync sweep
+    kDstO1Harm, kDstO1Timbre, kDstO1Morph, kDstO2Harm, kDstO2Timbre, kDstO2Morph,   // the Plaits waves
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
     "Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive",
     "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume",
-    "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch"
+    "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch",
+    "O1 Harmonics", "O1 Timbre", "O1 Morph", "O2 Harmonics", "O2 Timbre", "O2 Morph"
 };
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
 static const float kModScale[kModDstCount] = {
@@ -103,7 +109,8 @@ static const float kModScale[kModDstCount] = {
     4,              // octaves of time: x16 / :16
     36, 100, 4, 1,  // dB, %, octaves of time, gain factor 1 + mod
     0.5f, 50, 1,    // cycles (180 degrees), cents, 0..1
-    24              // semitones
+    24,             // semitones
+    1, 1, 1, 1, 1, 1   // whole knob range
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -173,7 +180,7 @@ struct ParamInfo {
 
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
-    { "osc_wave",     "Wave",              "",   0, 11, 0,        0, true  },   // kWaveCount - 1
+    { "osc_wave",     "Wave",              "",   0, 35, 0,        0, true  },   // kWaveTotal - 1
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
     { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
@@ -284,6 +291,15 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "osc2_cents",   "Osc 2 Cents",       "ct", -100, 100, 0,   0, false },
     { "osc2_sync",    "Osc 2 Sync",        "",   0, 1, 0,        0, true  },
     { "cutoff_hz",    "Cutoff Hz",         "Hz", kCutoffHzOff, 20000, kCutoffHzOff, 1, false },
+    { "osc2_wave",    "Osc 2 Wave",        "",   0, 36, 0,       0, true  },   // kWaveTotal
+    { "osc1_harm",    "O1 Harmonics",      "%",  0, 100, 50,     0, false },
+    { "osc1_timbre",  "O1 Timbre",         "%",  0, 100, 50,     0, false },
+    { "osc1_morph",   "O1 Morph",          "%",  0, 100, 50,     0, false },
+    { "osc1_aux",     "O1 Aux",            "%",  0, 100, 0,      0, false },   // from the model's main output to its second one
+    { "osc2_harm",    "O2 Harmonics",      "%",  0, 100, 50,     0, false },
+    { "osc2_timbre",  "O2 Timbre",         "%",  0, 100, 50,     0, false },
+    { "osc2_morph",   "O2 Morph",          "%",  0, 100, 50,     0, false },
+    { "osc2_aux",     "O2 Aux",            "%",  0, 100, 0,      0, false },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -350,11 +366,13 @@ static const char* const kFilterModeNames[kFilterCount] = {
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
 enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWave808Sine, kWaveSine, kWaveCount };
-static_assert(kWaveCount == 12, "update the osc_wave range in kParamInfo");
+static constexpr int kWaveTotal = kWaveCount + kPlaitsCount;   // MONO's own waves, then the Plaits models
+static_assert(kWaveTotal == 36, "update the osc_wave and osc2_wave ranges in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
     "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
     "MS-20 Saw", "MS-20 Square", "808 Sine", "Sine"
 };
+static inline const char* waveName(int w) { return w < kWaveCount ? kWaveNames[w] : kPlaitsNames[w - kWaveCount]; }
 // 808 Sine: a TR-808 bass drum style sine. Each note starts k808Drop semitones high and falls to its pitch
 // (exponential, time constant k808Tau, reaching the note exactly after k808Len). Legato notes don't restart it.
 static constexpr double k808Drop = 12.0, k808TauMs = 20.0, k808LenMs = 160.0;
@@ -1399,6 +1417,7 @@ struct Voice {
     OscState osc2;             // second oscillator: its phase is osc2Pos plus the engine's beat phase
     double osc2Pos = 0;        // osc 2's place in its cycle without the beating
     double osc2Ratio = 1.0;    // its pitch against osc 1's now, modulation included
+    PlaitsReader plaits[2];    // osc 1 and osc 2 when they play a Plaits wave
     bool osc2Snap = true;      // osc 2 is starting: take osc2Pos straight from osc 1
     Envelope amp, fenv, penv;
     MultiFilter filter;
@@ -1432,6 +1451,7 @@ public:
         fDec.reset();
         fBell.reset();
         fSmoothInit = false;
+        for (int o = 0; o < 2; ++o) { fPlaits[o].reset(); fPlaitsOwner[o] = nullptr; }
         for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; fWheel[c] = fPressure[c] = fSlide[c] = 0.0f; }
         fBendS = 0.0;
         for (Lfo& l : fLfo) l = Lfo();
@@ -1535,6 +1555,8 @@ public:
             v.osc.phase = fFree.phase;
             v.osc.subPhase = fFree.subPhase;
         }
+        for (int o = 0; o < 2; ++o)
+            if (plaitsModel(o) >= 0) takePlaits(o, v, seqOn || params[pPhaseReset] > 0.5f ? v.osc.phase : -1.0);
         v.osc.resetFilters();
         v.osc2.resetFilters();
         v.osc2Snap = true;
@@ -1565,6 +1587,46 @@ public:
         v.tone.reset();
         v.choke = 1.0f; v.choking = false; v.silentCount = 0;
         v.age = ++fAgeCounter;
+    }
+
+    // ---- Plaits waves. Each oscillator has one set of models, played by the newest note, as on the module (so strings ring
+    // on into the next note and the arpeggio goes on). The note before keeps the samples it needs for its fade.
+    int plaitsModel(int o) const               // chosen for osc 1 (o = 0) or osc 2; below 0 = one of MONO's own waves
+    {
+        const int w = o && params[pOsc2Wave] > 0.5f ? int(params[pOsc2Wave] + 0.5f) - 1 : int(params[pWave] + 0.5f);
+        return std::min(w, kWaveTotal - 1) - kWaveCount;
+    }
+
+    void takePlaits(int o, Voice& v, double startPhase)
+    {
+        Voice* const old = fPlaitsOwner[o];
+        if (old && old != &v && old->active)
+        {
+            PlaitsReader& r = old->plaits[o];
+            const int fade = int(0.004 * PlaitsOsc::rate()) + PlaitsReader::kTaps;
+            while (int(r.written - r.pos) < fade) fPlaits[o].render(fPlaitsModel[o], fPlaitsLast[o], r);
+        }
+        v.plaits[o] = PlaitsReader();
+        fPlaitsOwner[o] = &v;
+        fPlaits[o].trigger(startPhase);
+    }
+
+    double plaitsSample(int o, Voice& v, int model, double hz, int row, double step)
+    {
+        PlaitsReader& r = v.plaits[o];
+        if (fPlaitsOwner[o] == &v)
+            while (r.needs())
+            {
+                PlaitsParams& p = fPlaitsLast[o];
+                const float* const m = &v.mod[row ? kDstO2Harm : kDstO1Harm];
+                p.hz = hz;
+                p.harmonics = sPlaits[row][0] + m[0]; p.timbre = sPlaits[row][1] + m[1]; p.morph = sPlaits[row][2] + m[2];
+                p.aux = sPlaits[row][3];
+                p.accent = 0.8f * v.vel;
+                fPlaitsModel[o] = model;
+                fPlaits[o].render(model, p, r);
+            }
+        return r.next(step);
     }
 
     // ---- phase sequencer
@@ -1810,17 +1872,25 @@ public:
         {
             sOsc = tOsc; sSub = tSub; sOsc2 = tOsc2; sBeat = tBeat; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
             sUniPhase = tUniPhase; sUniDetune = tUniDetune; sUniBlend = tUniBlend;
+            for (int o = 0; o < 2; ++o)
+                for (int k = 0; k < 4; ++k) sPlaits[o][k] = params[pO1Harm + 4 * o + k] * 0.01f;
             fSmoothInit = true;
         }
         const float a = 1.0f - mm::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
 
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
-        const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
+        const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveTotal - 1);
+        const int wave2 = params[pOsc2Wave] > 0.5f ? std::clamp(int(params[pOsc2Wave] + 0.5f), 1, kWaveTotal) - 1 : wave;
+        const int model1 = plaitsModel(0), model2 = plaitsModel(1);   // Plaits model, below 0 = none
+        const int row2 = params[pOsc2Wave] > 0.5f ? 1 : 0;       // a copy of osc 1's wave follows osc 1's Plaits controls
+        const double plaitsStep = PlaitsOsc::rate() / (fSr * kOversample);
+        if (model1 < 0) fPlaitsOwner[0] = nullptr;
+        if (model2 < 0) fPlaitsOwner[1] = nullptr;
         // a saw's even harmonics are inverted against its fundamental: octaves up, osc 2 starts half a cycle later
         // (an octave down, a quarter) so the loudest point of the beating stays where Beat puts it
-        const bool sawWave = wave == kWaveFatSaw || wave == kWaveAcidSaw || wave == kWavePolySaw || wave == kWaveSHSaw || wave == kWaveMSSaw;
-        const double octFlip = !sawWave || !osc2Octaves ? 0.0 : osc2Semi >= 12 ? 0.5 : osc2Semi == -12 ? 0.25 : 0.0;
+        const auto isSaw = [](int w) { return w == kWaveFatSaw || w == kWaveAcidSaw || w == kWavePolySaw || w == kWaveSHSaw || w == kWaveMSSaw; };
+        const double octFlip = !osc2Octaves ? 0.0 : osc2Semi >= 12 && isSaw(wave) ? 0.5 : osc2Semi == -12 && isSaw(wave2) ? 0.25 : 0.0;
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
@@ -1939,6 +2009,8 @@ public:
                 if (!uniMoves(uniMode))                   // back in lock with osc 1 while the copies are silent
                     for (auto& v : fVoices) for (double& lead : v.uniLead) lead = 0.0;
             }
+            for (int o = 0; o < 2; ++o)
+                for (int k = 0; k < 4; ++k) sPlaits[o][k] += (params[pO1Harm + 4 * o + k] * 0.01f - sPlaits[o][k]) * a;
             fUniTime += 1.0 / fSr;
             sOsc2St += (tOsc2St - sOsc2St) * a;
             if (fSync == wantSync && sSyncOn > 0.999f) sSyncOn = 1.0f;
@@ -1957,6 +2029,9 @@ public:
                 {
                     knobs[vi] = modulated(fVoices[vi].mod);
                     knobs[vi].osc2 *= sSyncOn;
+                    if (!fVoices[vi].choking)     // a Plaits wave was chosen during the note
+                        for (int o = 0; o < 2; ++o)
+                            if ((o ? model2 : model1) >= 0 && fPlaitsOwner[o] != &fVoices[vi]) takePlaits(o, fVoices[vi], -1.0);
                     const double move = fVoices[vi].mod[kDstOsc2Pitch];
                     fVoices[vi].osc2Ratio = fSync ? mm::exp2((sOsc2St + move) / 12.0) : move != 0.0 ? osc2Ratio * mm::exp2(move / 12.0) : osc2Ratio;
                 }
@@ -1994,8 +2069,10 @@ public:
                     if (wave == kWave808Sine) { note += drop808(v.t808Ms); v.t808Ms += msPerOs; }
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
-                    double o = fOsc.main(v.osc, wave, dt, hz, osSr) * k.osc;
-                    if (uniOn)
+                    double o = 0.0;
+                    if (model1 < 0) o = fOsc.main(v.osc, wave, dt, hz, osSr) * k.osc;
+                    else if (k.osc > 0.00001f) o = plaitsSample(0, v, model1, hz, 0, plaitsStep) * k.osc;
+                    if (uniOn && model1 < 0)      // the Plaits models have no unison copies
                     {
                         double sum = 0.0;
                         for (int c = 0; c < kUniMax - 1; ++c)
@@ -2016,13 +2093,19 @@ public:
                     // intervals there is no common cycle, so it starts with osc 1 and runs on at its own pitch.
                     // Hard sync: its cycle starts again with osc 1's. The beating then moves the point it starts from, so the
                     // sound changes once per division.
-                    if (k.osc2 > 0.00001f && fSync)
+                    if (model2 >= 0)
+                    {
+                        if (k.osc2 > 0.00001f)    // no sync either: they can't be started again in the middle of a cycle
+                            o += plaitsSample(1, v, model2, v.osc2Ratio * hz + beatInc * osSr, row2, plaitsStep) * k.osc2;
+                        v.osc2Snap = true;
+                    }
+                    else if (k.osc2 > 0.00001f && fSync)
                     {
                         const double r = v.osc2Ratio, start = fBeatPhase - double(sBeat), t = v.osc.phase;
                         const double hz2 = r * hz + beatInc * osSr, dt2 = std::min(hz2 / osSr, 0.5);
                         const SyncEdge edge = { r * t, r * (1.0 - t), t, dt, wrap1(r + start), wrap1(start) };
                         v.osc2.phase = wrap1(r * t + start);
-                        o += fOsc.main(v.osc2, wave, dt2, hz2, osSr, 0.5, &edge) * k.osc2;
+                        o += fOsc.main(v.osc2, wave2, dt2, hz2, osSr, 0.5, &edge) * k.osc2;
                     }
                     else if (k.osc2 > 0.00001f)
                     {
@@ -2038,7 +2121,7 @@ public:
                         }
                         v.osc2.phase = wrap1(v.osc2Pos + fBeatPhase - double(sBeat));
                         const double hz2 = v.osc2Ratio * hz + beatInc * osSr;
-                        o += fOsc.main(v.osc2, wave, std::min(hz2 / osSr, 0.5), hz2, osSr) * k.osc2;
+                        o += fOsc.main(v.osc2, wave2, std::min(hz2 / osSr, 0.5), hz2, osSr) * k.osc2;
                         v.osc2Pos = wrap1(v.osc2Pos + v.osc2Ratio * dt);
                     }
                     else v.osc2Snap = true;
@@ -2108,6 +2191,11 @@ private:
     float fModAmt[kModSlots] = {};  // smoothed amounts, in the destination's unit
     double fUniLead[kUniMax - 1] = {};                    // unison: the last note's leads
     double fUniBeat = 0, fUniTime = 0;                      // Beat Sync's phase in cycles, Drift's clock in seconds
+    PlaitsOsc fPlaits[2];                                   // osc 1 and osc 2
+    Voice* fPlaitsOwner[2] = {};                            // the voice each one plays for
+    int fPlaitsModel[2] = {};
+    PlaitsParams fPlaitsLast[2];
+    float sPlaits[2][4] = {};                               // harmonics, timbre, morph and aux, smoothed
     bool fSyncSnap = true, fSync = false;                   // a note has just started; sync as it sounds now
     float sSyncOn = 1.0f;                                   // osc 2's fade while sync changes
     double sOsc2St = 0;                                     // osc 2's pitch in semitones, smoothed (for sync)
