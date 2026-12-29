@@ -52,8 +52,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSeqOn,            // on = the sequencer sets the start phase of each note, whatever Phase Reset says
     pSeqRate,          // length of one step (kSeqRateNames); Per Note = every note played moves on one step
     pSeqSteps,         // number of steps before the pattern starts again, 1..kSeqMaxSteps
-    pSeqPhase1,        // start phase of step 1, degrees, added to Osc Phase; steps 2..16 follow
-    pSeqPhaseLast = pSeqPhase1 + 31,   // 17..32 are unused since 1.1.0 (kept, so the numbers of the parameters after them stay)
+    pSeqPhase1,        // start phase of step 1, degrees, added to Osc Phase; steps 2..32 follow
+    pSeqPhaseLast = pSeqPhase1 + 31,
     pUniMode,          // UNISON: kUniModeNames (1.0.4 and 1.0.5 had Filter Type here; it is part of Filter Mode now)
     // MOD: two LFOs and the matrix, kModSlots x (source, destination, amount)
     pLfo1Shape, pLfo1Rate, pLfo1Retrig, pLfo2Shape, pLfo2Rate, pLfo2Retrig,
@@ -77,9 +77,13 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     // VOICE: how notes that overlap are played
     pPlayMode, pPolyVoices, pGlideMode,
     pSpread,            // the notes of a chord from left (lowest) to right (highest)
+    // LANES: points 17..32 of each (lanePoint finds them)
+    pLanePoint17, pLanePointsLast = pLanePoint17 + 3 * 3 * 16 - 1,
+    // MOD ENV: a fourth envelope, for a destination of its own and for the mod matrix
+    pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve, pMDst, pMAmt,
     kParamCount
 };
-static constexpr int kSeqMaxSteps = 16;
+static constexpr int kSeqMaxSteps = 32;
 
 enum PlayMode {
     kPlayLegato = 0,    // one note at a time. A note played while a key is held takes over the one that sounds: no new attack
@@ -92,9 +96,12 @@ static const char* const kGlideModeNames[2] = { "Legato", "Always" };   // glide
 
 // ---- LANES: three multi-point envelopes, drawn in the sequencer panel. Each has its own destination and amount, and is
 // also a source of the mod matrix.
-static constexpr int kLanes = 3, kLanePoints = 16;
+static constexpr int kLanes = 3, kLanePoints = 32;
 static inline int laneParam(int lane, int field) { return pLane1Dst + 4 * lane + field; }            // 0 dst, 1 amt, 2 rate, 3 mode
-static inline int lanePoint(int lane, int point, int field) { return pLanePoint1 + 3 * (kLanePoints * lane + point) + field; }   // 0 x, 1 y, 2 curve
+static inline int lanePoint(int lane, int point, int field)      // field: 0 x, 1 y, 2 curve. Points 1..16 of the three lanes, then 17..32
+{
+    return (point < 16 ? pLanePoint1 : pLanePoint17) + 3 * (16 * lane + point % 16) + field;
+}
 static constexpr int kLaneRateCount = 26, kLaneRateSeq = 25;   // the LFOs' rates, then Seq: as long as the phase sequencer's steps
 enum LaneMode { kLaneLoop = 0, kLaneRetrig, kLaneOnce, kLaneModeCount };
 static const char* const kLaneModeNames[kLaneModeCount] = {
@@ -105,7 +112,7 @@ static const char* const kLaneModeNames[kLaneModeCount] = {
 
 // ---- mod matrix. The lists are append-only: sets and presets store the index.
 static constexpr int kModSlots = 6;
-static constexpr int kModRoutes = kModSlots + kLanes;     // the slots of the matrix, then the lanes' own destinations
+static constexpr int kModRoutes = kModSlots + kLanes + 1;     // the slots of the matrix, then the own destinations of the lanes and the mod envelope
 enum ModSource {
     kSrcOff = 0, kSrcLfo1, kSrcLfo2,          // LFOs: -1..1
     kSrcAmpEnv, kSrcFilterEnv, kSrcPitchEnv,  // envelopes: 0..1
@@ -114,11 +121,12 @@ enum ModSource {
     kSrcRandom,                               // -1..1, a new value for each note
     kSrcWheel, kSrcPressure, kSrcSlide,       // 0..1: CC 1, channel or poly pressure, CC 74; per note with MPE
     kSrcLane1, kSrcLane2, kSrcLane3,          // the multi-point envelopes: 0..1
+    kSrcModEnv,                               // 0..1
     kModSrcCount
 };
 static const char* const kModSrcNames[kModSrcCount] = {
     "Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide",
-    "Lane 1", "Lane 2", "Lane 3"
+    "Lane 1", "Lane 2", "Lane 3", "Mod Env"
 };
 enum ModDest {
     kDstOff = 0, kDstPitch, kDstOscLevel, kDstOsc2Level, kDstSubLevel, kDstCutoff, kDstResonance, kDstFilterDrive,
@@ -289,7 +297,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     // PHASE SEQ
     { "seq_on",       "Phase Seq",         "",   0, 1, 0,        0, true  },
     { "seq_rate",     "Seq Rate",          "",   0, 15, 12,      0, true  },   // kSeqRateCount - 1; default 1/16
-    { "seq_steps",    "Seq Steps",         "",   1, 16, 16,      0, true  },
+    { "seq_steps",    "Seq Steps",         "",   1, kSeqMaxSteps, 16,      0, true  },
     { "seq_phase_01", "Seq 01",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_02", "Seq 02",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_03", "Seq 03",            "deg", 0, 360, 0,     0, false },
@@ -355,55 +363,55 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "lane1_dst", "Lane1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane1_amt", "Lane1 Amt", "%", -100, 100, 100, 0, false }, { "lane1_rate", "Lane1 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane1_mode", "Lane1 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
     { "lane2_dst", "Lane2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane2_amt", "Lane2 Amt", "%", -100, 100, 100, 0, false }, { "lane2_rate", "Lane2 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane2_mode", "Lane2 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
     { "lane3_dst", "Lane3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane3_amt", "Lane3 Amt", "%", -100, 100, 100, 0, false }, { "lane3_rate", "Lane3 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane3_mode", "Lane3 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
-    // the lanes' points. X: 0..16 across the lane, -1 = no point; Y: 0..1; C: curve of the line that ends at the point
-    { "lane1_x01", "L1 P01 X", "", -1, 16, 0, 0, false }, { "lane1_y01", "L1 P01 Y", "", 0, 1, 1, 0, false }, { "lane1_c01", "L1 P01 C", "", -1, 1, 0, 0, false },
-    { "lane1_x02", "L1 P02 X", "", -1, 16, 16, 0, false }, { "lane1_y02", "L1 P02 Y", "", 0, 1, 0, 0, false }, { "lane1_c02", "L1 P02 C", "", -1, 1, 0, 0, false },
-    { "lane1_x03", "L1 P03 X", "", -1, 16, -1, 0, false }, { "lane1_y03", "L1 P03 Y", "", 0, 1, 0, 0, false }, { "lane1_c03", "L1 P03 C", "", -1, 1, 0, 0, false },
-    { "lane1_x04", "L1 P04 X", "", -1, 16, -1, 0, false }, { "lane1_y04", "L1 P04 Y", "", 0, 1, 0, 0, false }, { "lane1_c04", "L1 P04 C", "", -1, 1, 0, 0, false },
-    { "lane1_x05", "L1 P05 X", "", -1, 16, -1, 0, false }, { "lane1_y05", "L1 P05 Y", "", 0, 1, 0, 0, false }, { "lane1_c05", "L1 P05 C", "", -1, 1, 0, 0, false },
-    { "lane1_x06", "L1 P06 X", "", -1, 16, -1, 0, false }, { "lane1_y06", "L1 P06 Y", "", 0, 1, 0, 0, false }, { "lane1_c06", "L1 P06 C", "", -1, 1, 0, 0, false },
-    { "lane1_x07", "L1 P07 X", "", -1, 16, -1, 0, false }, { "lane1_y07", "L1 P07 Y", "", 0, 1, 0, 0, false }, { "lane1_c07", "L1 P07 C", "", -1, 1, 0, 0, false },
-    { "lane1_x08", "L1 P08 X", "", -1, 16, -1, 0, false }, { "lane1_y08", "L1 P08 Y", "", 0, 1, 0, 0, false }, { "lane1_c08", "L1 P08 C", "", -1, 1, 0, 0, false },
-    { "lane1_x09", "L1 P09 X", "", -1, 16, -1, 0, false }, { "lane1_y09", "L1 P09 Y", "", 0, 1, 0, 0, false }, { "lane1_c09", "L1 P09 C", "", -1, 1, 0, 0, false },
-    { "lane1_x10", "L1 P10 X", "", -1, 16, -1, 0, false }, { "lane1_y10", "L1 P10 Y", "", 0, 1, 0, 0, false }, { "lane1_c10", "L1 P10 C", "", -1, 1, 0, 0, false },
-    { "lane1_x11", "L1 P11 X", "", -1, 16, -1, 0, false }, { "lane1_y11", "L1 P11 Y", "", 0, 1, 0, 0, false }, { "lane1_c11", "L1 P11 C", "", -1, 1, 0, 0, false },
-    { "lane1_x12", "L1 P12 X", "", -1, 16, -1, 0, false }, { "lane1_y12", "L1 P12 Y", "", 0, 1, 0, 0, false }, { "lane1_c12", "L1 P12 C", "", -1, 1, 0, 0, false },
-    { "lane1_x13", "L1 P13 X", "", -1, 16, -1, 0, false }, { "lane1_y13", "L1 P13 Y", "", 0, 1, 0, 0, false }, { "lane1_c13", "L1 P13 C", "", -1, 1, 0, 0, false },
-    { "lane1_x14", "L1 P14 X", "", -1, 16, -1, 0, false }, { "lane1_y14", "L1 P14 Y", "", 0, 1, 0, 0, false }, { "lane1_c14", "L1 P14 C", "", -1, 1, 0, 0, false },
-    { "lane1_x15", "L1 P15 X", "", -1, 16, -1, 0, false }, { "lane1_y15", "L1 P15 Y", "", 0, 1, 0, 0, false }, { "lane1_c15", "L1 P15 C", "", -1, 1, 0, 0, false },
-    { "lane1_x16", "L1 P16 X", "", -1, 16, -1, 0, false }, { "lane1_y16", "L1 P16 Y", "", 0, 1, 0, 0, false }, { "lane1_c16", "L1 P16 C", "", -1, 1, 0, 0, false },
-    { "lane2_x01", "L2 P01 X", "", -1, 16, 0, 0, false }, { "lane2_y01", "L2 P01 Y", "", 0, 1, 1, 0, false }, { "lane2_c01", "L2 P01 C", "", -1, 1, 0, 0, false },
-    { "lane2_x02", "L2 P02 X", "", -1, 16, 16, 0, false }, { "lane2_y02", "L2 P02 Y", "", 0, 1, 0, 0, false }, { "lane2_c02", "L2 P02 C", "", -1, 1, 0, 0, false },
-    { "lane2_x03", "L2 P03 X", "", -1, 16, -1, 0, false }, { "lane2_y03", "L2 P03 Y", "", 0, 1, 0, 0, false }, { "lane2_c03", "L2 P03 C", "", -1, 1, 0, 0, false },
-    { "lane2_x04", "L2 P04 X", "", -1, 16, -1, 0, false }, { "lane2_y04", "L2 P04 Y", "", 0, 1, 0, 0, false }, { "lane2_c04", "L2 P04 C", "", -1, 1, 0, 0, false },
-    { "lane2_x05", "L2 P05 X", "", -1, 16, -1, 0, false }, { "lane2_y05", "L2 P05 Y", "", 0, 1, 0, 0, false }, { "lane2_c05", "L2 P05 C", "", -1, 1, 0, 0, false },
-    { "lane2_x06", "L2 P06 X", "", -1, 16, -1, 0, false }, { "lane2_y06", "L2 P06 Y", "", 0, 1, 0, 0, false }, { "lane2_c06", "L2 P06 C", "", -1, 1, 0, 0, false },
-    { "lane2_x07", "L2 P07 X", "", -1, 16, -1, 0, false }, { "lane2_y07", "L2 P07 Y", "", 0, 1, 0, 0, false }, { "lane2_c07", "L2 P07 C", "", -1, 1, 0, 0, false },
-    { "lane2_x08", "L2 P08 X", "", -1, 16, -1, 0, false }, { "lane2_y08", "L2 P08 Y", "", 0, 1, 0, 0, false }, { "lane2_c08", "L2 P08 C", "", -1, 1, 0, 0, false },
-    { "lane2_x09", "L2 P09 X", "", -1, 16, -1, 0, false }, { "lane2_y09", "L2 P09 Y", "", 0, 1, 0, 0, false }, { "lane2_c09", "L2 P09 C", "", -1, 1, 0, 0, false },
-    { "lane2_x10", "L2 P10 X", "", -1, 16, -1, 0, false }, { "lane2_y10", "L2 P10 Y", "", 0, 1, 0, 0, false }, { "lane2_c10", "L2 P10 C", "", -1, 1, 0, 0, false },
-    { "lane2_x11", "L2 P11 X", "", -1, 16, -1, 0, false }, { "lane2_y11", "L2 P11 Y", "", 0, 1, 0, 0, false }, { "lane2_c11", "L2 P11 C", "", -1, 1, 0, 0, false },
-    { "lane2_x12", "L2 P12 X", "", -1, 16, -1, 0, false }, { "lane2_y12", "L2 P12 Y", "", 0, 1, 0, 0, false }, { "lane2_c12", "L2 P12 C", "", -1, 1, 0, 0, false },
-    { "lane2_x13", "L2 P13 X", "", -1, 16, -1, 0, false }, { "lane2_y13", "L2 P13 Y", "", 0, 1, 0, 0, false }, { "lane2_c13", "L2 P13 C", "", -1, 1, 0, 0, false },
-    { "lane2_x14", "L2 P14 X", "", -1, 16, -1, 0, false }, { "lane2_y14", "L2 P14 Y", "", 0, 1, 0, 0, false }, { "lane2_c14", "L2 P14 C", "", -1, 1, 0, 0, false },
-    { "lane2_x15", "L2 P15 X", "", -1, 16, -1, 0, false }, { "lane2_y15", "L2 P15 Y", "", 0, 1, 0, 0, false }, { "lane2_c15", "L2 P15 C", "", -1, 1, 0, 0, false },
-    { "lane2_x16", "L2 P16 X", "", -1, 16, -1, 0, false }, { "lane2_y16", "L2 P16 Y", "", 0, 1, 0, 0, false }, { "lane2_c16", "L2 P16 C", "", -1, 1, 0, 0, false },
-    { "lane3_x01", "L3 P01 X", "", -1, 16, 0, 0, false }, { "lane3_y01", "L3 P01 Y", "", 0, 1, 1, 0, false }, { "lane3_c01", "L3 P01 C", "", -1, 1, 0, 0, false },
-    { "lane3_x02", "L3 P02 X", "", -1, 16, 16, 0, false }, { "lane3_y02", "L3 P02 Y", "", 0, 1, 0, 0, false }, { "lane3_c02", "L3 P02 C", "", -1, 1, 0, 0, false },
-    { "lane3_x03", "L3 P03 X", "", -1, 16, -1, 0, false }, { "lane3_y03", "L3 P03 Y", "", 0, 1, 0, 0, false }, { "lane3_c03", "L3 P03 C", "", -1, 1, 0, 0, false },
-    { "lane3_x04", "L3 P04 X", "", -1, 16, -1, 0, false }, { "lane3_y04", "L3 P04 Y", "", 0, 1, 0, 0, false }, { "lane3_c04", "L3 P04 C", "", -1, 1, 0, 0, false },
-    { "lane3_x05", "L3 P05 X", "", -1, 16, -1, 0, false }, { "lane3_y05", "L3 P05 Y", "", 0, 1, 0, 0, false }, { "lane3_c05", "L3 P05 C", "", -1, 1, 0, 0, false },
-    { "lane3_x06", "L3 P06 X", "", -1, 16, -1, 0, false }, { "lane3_y06", "L3 P06 Y", "", 0, 1, 0, 0, false }, { "lane3_c06", "L3 P06 C", "", -1, 1, 0, 0, false },
-    { "lane3_x07", "L3 P07 X", "", -1, 16, -1, 0, false }, { "lane3_y07", "L3 P07 Y", "", 0, 1, 0, 0, false }, { "lane3_c07", "L3 P07 C", "", -1, 1, 0, 0, false },
-    { "lane3_x08", "L3 P08 X", "", -1, 16, -1, 0, false }, { "lane3_y08", "L3 P08 Y", "", 0, 1, 0, 0, false }, { "lane3_c08", "L3 P08 C", "", -1, 1, 0, 0, false },
-    { "lane3_x09", "L3 P09 X", "", -1, 16, -1, 0, false }, { "lane3_y09", "L3 P09 Y", "", 0, 1, 0, 0, false }, { "lane3_c09", "L3 P09 C", "", -1, 1, 0, 0, false },
-    { "lane3_x10", "L3 P10 X", "", -1, 16, -1, 0, false }, { "lane3_y10", "L3 P10 Y", "", 0, 1, 0, 0, false }, { "lane3_c10", "L3 P10 C", "", -1, 1, 0, 0, false },
-    { "lane3_x11", "L3 P11 X", "", -1, 16, -1, 0, false }, { "lane3_y11", "L3 P11 Y", "", 0, 1, 0, 0, false }, { "lane3_c11", "L3 P11 C", "", -1, 1, 0, 0, false },
-    { "lane3_x12", "L3 P12 X", "", -1, 16, -1, 0, false }, { "lane3_y12", "L3 P12 Y", "", 0, 1, 0, 0, false }, { "lane3_c12", "L3 P12 C", "", -1, 1, 0, 0, false },
-    { "lane3_x13", "L3 P13 X", "", -1, 16, -1, 0, false }, { "lane3_y13", "L3 P13 Y", "", 0, 1, 0, 0, false }, { "lane3_c13", "L3 P13 C", "", -1, 1, 0, 0, false },
-    { "lane3_x14", "L3 P14 X", "", -1, 16, -1, 0, false }, { "lane3_y14", "L3 P14 Y", "", 0, 1, 0, 0, false }, { "lane3_c14", "L3 P14 C", "", -1, 1, 0, 0, false },
-    { "lane3_x15", "L3 P15 X", "", -1, 16, -1, 0, false }, { "lane3_y15", "L3 P15 Y", "", 0, 1, 0, 0, false }, { "lane3_c15", "L3 P15 C", "", -1, 1, 0, 0, false },
-    { "lane3_x16", "L3 P16 X", "", -1, 16, -1, 0, false }, { "lane3_y16", "L3 P16 Y", "", 0, 1, 0, 0, false }, { "lane3_c16", "L3 P16 C", "", -1, 1, 0, 0, false },
+    // the lanes' points. X: 0..32 in steps (the lane is as wide as Seq Steps), -1 = no point; Y: 0..1; C: curve of the line that ends at the point
+    { "lane1_x01", "L1 P01 X", "", -1, 32, 0, 0, false }, { "lane1_y01", "L1 P01 Y", "", 0, 1, 1, 0, false }, { "lane1_c01", "L1 P01 C", "", -1, 1, 0, 0, false },
+    { "lane1_x02", "L1 P02 X", "", -1, 32, 16, 0, false }, { "lane1_y02", "L1 P02 Y", "", 0, 1, 0, 0, false }, { "lane1_c02", "L1 P02 C", "", -1, 1, 0, 0, false },
+    { "lane1_x03", "L1 P03 X", "", -1, 32, -1, 0, false }, { "lane1_y03", "L1 P03 Y", "", 0, 1, 0, 0, false }, { "lane1_c03", "L1 P03 C", "", -1, 1, 0, 0, false },
+    { "lane1_x04", "L1 P04 X", "", -1, 32, -1, 0, false }, { "lane1_y04", "L1 P04 Y", "", 0, 1, 0, 0, false }, { "lane1_c04", "L1 P04 C", "", -1, 1, 0, 0, false },
+    { "lane1_x05", "L1 P05 X", "", -1, 32, -1, 0, false }, { "lane1_y05", "L1 P05 Y", "", 0, 1, 0, 0, false }, { "lane1_c05", "L1 P05 C", "", -1, 1, 0, 0, false },
+    { "lane1_x06", "L1 P06 X", "", -1, 32, -1, 0, false }, { "lane1_y06", "L1 P06 Y", "", 0, 1, 0, 0, false }, { "lane1_c06", "L1 P06 C", "", -1, 1, 0, 0, false },
+    { "lane1_x07", "L1 P07 X", "", -1, 32, -1, 0, false }, { "lane1_y07", "L1 P07 Y", "", 0, 1, 0, 0, false }, { "lane1_c07", "L1 P07 C", "", -1, 1, 0, 0, false },
+    { "lane1_x08", "L1 P08 X", "", -1, 32, -1, 0, false }, { "lane1_y08", "L1 P08 Y", "", 0, 1, 0, 0, false }, { "lane1_c08", "L1 P08 C", "", -1, 1, 0, 0, false },
+    { "lane1_x09", "L1 P09 X", "", -1, 32, -1, 0, false }, { "lane1_y09", "L1 P09 Y", "", 0, 1, 0, 0, false }, { "lane1_c09", "L1 P09 C", "", -1, 1, 0, 0, false },
+    { "lane1_x10", "L1 P10 X", "", -1, 32, -1, 0, false }, { "lane1_y10", "L1 P10 Y", "", 0, 1, 0, 0, false }, { "lane1_c10", "L1 P10 C", "", -1, 1, 0, 0, false },
+    { "lane1_x11", "L1 P11 X", "", -1, 32, -1, 0, false }, { "lane1_y11", "L1 P11 Y", "", 0, 1, 0, 0, false }, { "lane1_c11", "L1 P11 C", "", -1, 1, 0, 0, false },
+    { "lane1_x12", "L1 P12 X", "", -1, 32, -1, 0, false }, { "lane1_y12", "L1 P12 Y", "", 0, 1, 0, 0, false }, { "lane1_c12", "L1 P12 C", "", -1, 1, 0, 0, false },
+    { "lane1_x13", "L1 P13 X", "", -1, 32, -1, 0, false }, { "lane1_y13", "L1 P13 Y", "", 0, 1, 0, 0, false }, { "lane1_c13", "L1 P13 C", "", -1, 1, 0, 0, false },
+    { "lane1_x14", "L1 P14 X", "", -1, 32, -1, 0, false }, { "lane1_y14", "L1 P14 Y", "", 0, 1, 0, 0, false }, { "lane1_c14", "L1 P14 C", "", -1, 1, 0, 0, false },
+    { "lane1_x15", "L1 P15 X", "", -1, 32, -1, 0, false }, { "lane1_y15", "L1 P15 Y", "", 0, 1, 0, 0, false }, { "lane1_c15", "L1 P15 C", "", -1, 1, 0, 0, false },
+    { "lane1_x16", "L1 P16 X", "", -1, 32, -1, 0, false }, { "lane1_y16", "L1 P16 Y", "", 0, 1, 0, 0, false }, { "lane1_c16", "L1 P16 C", "", -1, 1, 0, 0, false },
+    { "lane2_x01", "L2 P01 X", "", -1, 32, 0, 0, false }, { "lane2_y01", "L2 P01 Y", "", 0, 1, 1, 0, false }, { "lane2_c01", "L2 P01 C", "", -1, 1, 0, 0, false },
+    { "lane2_x02", "L2 P02 X", "", -1, 32, 16, 0, false }, { "lane2_y02", "L2 P02 Y", "", 0, 1, 0, 0, false }, { "lane2_c02", "L2 P02 C", "", -1, 1, 0, 0, false },
+    { "lane2_x03", "L2 P03 X", "", -1, 32, -1, 0, false }, { "lane2_y03", "L2 P03 Y", "", 0, 1, 0, 0, false }, { "lane2_c03", "L2 P03 C", "", -1, 1, 0, 0, false },
+    { "lane2_x04", "L2 P04 X", "", -1, 32, -1, 0, false }, { "lane2_y04", "L2 P04 Y", "", 0, 1, 0, 0, false }, { "lane2_c04", "L2 P04 C", "", -1, 1, 0, 0, false },
+    { "lane2_x05", "L2 P05 X", "", -1, 32, -1, 0, false }, { "lane2_y05", "L2 P05 Y", "", 0, 1, 0, 0, false }, { "lane2_c05", "L2 P05 C", "", -1, 1, 0, 0, false },
+    { "lane2_x06", "L2 P06 X", "", -1, 32, -1, 0, false }, { "lane2_y06", "L2 P06 Y", "", 0, 1, 0, 0, false }, { "lane2_c06", "L2 P06 C", "", -1, 1, 0, 0, false },
+    { "lane2_x07", "L2 P07 X", "", -1, 32, -1, 0, false }, { "lane2_y07", "L2 P07 Y", "", 0, 1, 0, 0, false }, { "lane2_c07", "L2 P07 C", "", -1, 1, 0, 0, false },
+    { "lane2_x08", "L2 P08 X", "", -1, 32, -1, 0, false }, { "lane2_y08", "L2 P08 Y", "", 0, 1, 0, 0, false }, { "lane2_c08", "L2 P08 C", "", -1, 1, 0, 0, false },
+    { "lane2_x09", "L2 P09 X", "", -1, 32, -1, 0, false }, { "lane2_y09", "L2 P09 Y", "", 0, 1, 0, 0, false }, { "lane2_c09", "L2 P09 C", "", -1, 1, 0, 0, false },
+    { "lane2_x10", "L2 P10 X", "", -1, 32, -1, 0, false }, { "lane2_y10", "L2 P10 Y", "", 0, 1, 0, 0, false }, { "lane2_c10", "L2 P10 C", "", -1, 1, 0, 0, false },
+    { "lane2_x11", "L2 P11 X", "", -1, 32, -1, 0, false }, { "lane2_y11", "L2 P11 Y", "", 0, 1, 0, 0, false }, { "lane2_c11", "L2 P11 C", "", -1, 1, 0, 0, false },
+    { "lane2_x12", "L2 P12 X", "", -1, 32, -1, 0, false }, { "lane2_y12", "L2 P12 Y", "", 0, 1, 0, 0, false }, { "lane2_c12", "L2 P12 C", "", -1, 1, 0, 0, false },
+    { "lane2_x13", "L2 P13 X", "", -1, 32, -1, 0, false }, { "lane2_y13", "L2 P13 Y", "", 0, 1, 0, 0, false }, { "lane2_c13", "L2 P13 C", "", -1, 1, 0, 0, false },
+    { "lane2_x14", "L2 P14 X", "", -1, 32, -1, 0, false }, { "lane2_y14", "L2 P14 Y", "", 0, 1, 0, 0, false }, { "lane2_c14", "L2 P14 C", "", -1, 1, 0, 0, false },
+    { "lane2_x15", "L2 P15 X", "", -1, 32, -1, 0, false }, { "lane2_y15", "L2 P15 Y", "", 0, 1, 0, 0, false }, { "lane2_c15", "L2 P15 C", "", -1, 1, 0, 0, false },
+    { "lane2_x16", "L2 P16 X", "", -1, 32, -1, 0, false }, { "lane2_y16", "L2 P16 Y", "", 0, 1, 0, 0, false }, { "lane2_c16", "L2 P16 C", "", -1, 1, 0, 0, false },
+    { "lane3_x01", "L3 P01 X", "", -1, 32, 0, 0, false }, { "lane3_y01", "L3 P01 Y", "", 0, 1, 1, 0, false }, { "lane3_c01", "L3 P01 C", "", -1, 1, 0, 0, false },
+    { "lane3_x02", "L3 P02 X", "", -1, 32, 16, 0, false }, { "lane3_y02", "L3 P02 Y", "", 0, 1, 0, 0, false }, { "lane3_c02", "L3 P02 C", "", -1, 1, 0, 0, false },
+    { "lane3_x03", "L3 P03 X", "", -1, 32, -1, 0, false }, { "lane3_y03", "L3 P03 Y", "", 0, 1, 0, 0, false }, { "lane3_c03", "L3 P03 C", "", -1, 1, 0, 0, false },
+    { "lane3_x04", "L3 P04 X", "", -1, 32, -1, 0, false }, { "lane3_y04", "L3 P04 Y", "", 0, 1, 0, 0, false }, { "lane3_c04", "L3 P04 C", "", -1, 1, 0, 0, false },
+    { "lane3_x05", "L3 P05 X", "", -1, 32, -1, 0, false }, { "lane3_y05", "L3 P05 Y", "", 0, 1, 0, 0, false }, { "lane3_c05", "L3 P05 C", "", -1, 1, 0, 0, false },
+    { "lane3_x06", "L3 P06 X", "", -1, 32, -1, 0, false }, { "lane3_y06", "L3 P06 Y", "", 0, 1, 0, 0, false }, { "lane3_c06", "L3 P06 C", "", -1, 1, 0, 0, false },
+    { "lane3_x07", "L3 P07 X", "", -1, 32, -1, 0, false }, { "lane3_y07", "L3 P07 Y", "", 0, 1, 0, 0, false }, { "lane3_c07", "L3 P07 C", "", -1, 1, 0, 0, false },
+    { "lane3_x08", "L3 P08 X", "", -1, 32, -1, 0, false }, { "lane3_y08", "L3 P08 Y", "", 0, 1, 0, 0, false }, { "lane3_c08", "L3 P08 C", "", -1, 1, 0, 0, false },
+    { "lane3_x09", "L3 P09 X", "", -1, 32, -1, 0, false }, { "lane3_y09", "L3 P09 Y", "", 0, 1, 0, 0, false }, { "lane3_c09", "L3 P09 C", "", -1, 1, 0, 0, false },
+    { "lane3_x10", "L3 P10 X", "", -1, 32, -1, 0, false }, { "lane3_y10", "L3 P10 Y", "", 0, 1, 0, 0, false }, { "lane3_c10", "L3 P10 C", "", -1, 1, 0, 0, false },
+    { "lane3_x11", "L3 P11 X", "", -1, 32, -1, 0, false }, { "lane3_y11", "L3 P11 Y", "", 0, 1, 0, 0, false }, { "lane3_c11", "L3 P11 C", "", -1, 1, 0, 0, false },
+    { "lane3_x12", "L3 P12 X", "", -1, 32, -1, 0, false }, { "lane3_y12", "L3 P12 Y", "", 0, 1, 0, 0, false }, { "lane3_c12", "L3 P12 C", "", -1, 1, 0, 0, false },
+    { "lane3_x13", "L3 P13 X", "", -1, 32, -1, 0, false }, { "lane3_y13", "L3 P13 Y", "", 0, 1, 0, 0, false }, { "lane3_c13", "L3 P13 C", "", -1, 1, 0, 0, false },
+    { "lane3_x14", "L3 P14 X", "", -1, 32, -1, 0, false }, { "lane3_y14", "L3 P14 Y", "", 0, 1, 0, 0, false }, { "lane3_c14", "L3 P14 C", "", -1, 1, 0, 0, false },
+    { "lane3_x15", "L3 P15 X", "", -1, 32, -1, 0, false }, { "lane3_y15", "L3 P15 Y", "", 0, 1, 0, 0, false }, { "lane3_c15", "L3 P15 C", "", -1, 1, 0, 0, false },
+    { "lane3_x16", "L3 P16 X", "", -1, 32, -1, 0, false }, { "lane3_y16", "L3 P16 Y", "", 0, 1, 0, 0, false }, { "lane3_c16", "L3 P16 C", "", -1, 1, 0, 0, false },
     // ENVELOPES. With no sustain and no release a note is the attack and decay it was up to 1.1.0
     { "amp_sustain",  "Amp Sustain",       "%",  0, 100, 0,      0, false },
     { "amp_release",  "Amp Release",       "ms", 0, 10000, 0,    3, false },   // the shortest is a 3 ms fade
@@ -417,6 +425,64 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "poly_voices",  "Poly Voices",       "",   2, kMaxPoly, kMaxPoly, 0, true },
     { "glide_mode",   "Glide Mode",        "",   0, 1, 0,        0, true  },
     { "spread",       "Spread",            "%",  0, 100, 0,      0, false },
+    // LANES, points 17..32
+    { "lane1_x17", "L1 P17 X", "", -1, 32, -1, 0, false }, { "lane1_y17", "L1 P17 Y", "", 0, 1, 0, 0, false }, { "lane1_c17", "L1 P17 C", "", -1, 1, 0, 0, false },
+    { "lane1_x18", "L1 P18 X", "", -1, 32, -1, 0, false }, { "lane1_y18", "L1 P18 Y", "", 0, 1, 0, 0, false }, { "lane1_c18", "L1 P18 C", "", -1, 1, 0, 0, false },
+    { "lane1_x19", "L1 P19 X", "", -1, 32, -1, 0, false }, { "lane1_y19", "L1 P19 Y", "", 0, 1, 0, 0, false }, { "lane1_c19", "L1 P19 C", "", -1, 1, 0, 0, false },
+    { "lane1_x20", "L1 P20 X", "", -1, 32, -1, 0, false }, { "lane1_y20", "L1 P20 Y", "", 0, 1, 0, 0, false }, { "lane1_c20", "L1 P20 C", "", -1, 1, 0, 0, false },
+    { "lane1_x21", "L1 P21 X", "", -1, 32, -1, 0, false }, { "lane1_y21", "L1 P21 Y", "", 0, 1, 0, 0, false }, { "lane1_c21", "L1 P21 C", "", -1, 1, 0, 0, false },
+    { "lane1_x22", "L1 P22 X", "", -1, 32, -1, 0, false }, { "lane1_y22", "L1 P22 Y", "", 0, 1, 0, 0, false }, { "lane1_c22", "L1 P22 C", "", -1, 1, 0, 0, false },
+    { "lane1_x23", "L1 P23 X", "", -1, 32, -1, 0, false }, { "lane1_y23", "L1 P23 Y", "", 0, 1, 0, 0, false }, { "lane1_c23", "L1 P23 C", "", -1, 1, 0, 0, false },
+    { "lane1_x24", "L1 P24 X", "", -1, 32, -1, 0, false }, { "lane1_y24", "L1 P24 Y", "", 0, 1, 0, 0, false }, { "lane1_c24", "L1 P24 C", "", -1, 1, 0, 0, false },
+    { "lane1_x25", "L1 P25 X", "", -1, 32, -1, 0, false }, { "lane1_y25", "L1 P25 Y", "", 0, 1, 0, 0, false }, { "lane1_c25", "L1 P25 C", "", -1, 1, 0, 0, false },
+    { "lane1_x26", "L1 P26 X", "", -1, 32, -1, 0, false }, { "lane1_y26", "L1 P26 Y", "", 0, 1, 0, 0, false }, { "lane1_c26", "L1 P26 C", "", -1, 1, 0, 0, false },
+    { "lane1_x27", "L1 P27 X", "", -1, 32, -1, 0, false }, { "lane1_y27", "L1 P27 Y", "", 0, 1, 0, 0, false }, { "lane1_c27", "L1 P27 C", "", -1, 1, 0, 0, false },
+    { "lane1_x28", "L1 P28 X", "", -1, 32, -1, 0, false }, { "lane1_y28", "L1 P28 Y", "", 0, 1, 0, 0, false }, { "lane1_c28", "L1 P28 C", "", -1, 1, 0, 0, false },
+    { "lane1_x29", "L1 P29 X", "", -1, 32, -1, 0, false }, { "lane1_y29", "L1 P29 Y", "", 0, 1, 0, 0, false }, { "lane1_c29", "L1 P29 C", "", -1, 1, 0, 0, false },
+    { "lane1_x30", "L1 P30 X", "", -1, 32, -1, 0, false }, { "lane1_y30", "L1 P30 Y", "", 0, 1, 0, 0, false }, { "lane1_c30", "L1 P30 C", "", -1, 1, 0, 0, false },
+    { "lane1_x31", "L1 P31 X", "", -1, 32, -1, 0, false }, { "lane1_y31", "L1 P31 Y", "", 0, 1, 0, 0, false }, { "lane1_c31", "L1 P31 C", "", -1, 1, 0, 0, false },
+    { "lane1_x32", "L1 P32 X", "", -1, 32, -1, 0, false }, { "lane1_y32", "L1 P32 Y", "", 0, 1, 0, 0, false }, { "lane1_c32", "L1 P32 C", "", -1, 1, 0, 0, false },
+    { "lane2_x17", "L2 P17 X", "", -1, 32, -1, 0, false }, { "lane2_y17", "L2 P17 Y", "", 0, 1, 0, 0, false }, { "lane2_c17", "L2 P17 C", "", -1, 1, 0, 0, false },
+    { "lane2_x18", "L2 P18 X", "", -1, 32, -1, 0, false }, { "lane2_y18", "L2 P18 Y", "", 0, 1, 0, 0, false }, { "lane2_c18", "L2 P18 C", "", -1, 1, 0, 0, false },
+    { "lane2_x19", "L2 P19 X", "", -1, 32, -1, 0, false }, { "lane2_y19", "L2 P19 Y", "", 0, 1, 0, 0, false }, { "lane2_c19", "L2 P19 C", "", -1, 1, 0, 0, false },
+    { "lane2_x20", "L2 P20 X", "", -1, 32, -1, 0, false }, { "lane2_y20", "L2 P20 Y", "", 0, 1, 0, 0, false }, { "lane2_c20", "L2 P20 C", "", -1, 1, 0, 0, false },
+    { "lane2_x21", "L2 P21 X", "", -1, 32, -1, 0, false }, { "lane2_y21", "L2 P21 Y", "", 0, 1, 0, 0, false }, { "lane2_c21", "L2 P21 C", "", -1, 1, 0, 0, false },
+    { "lane2_x22", "L2 P22 X", "", -1, 32, -1, 0, false }, { "lane2_y22", "L2 P22 Y", "", 0, 1, 0, 0, false }, { "lane2_c22", "L2 P22 C", "", -1, 1, 0, 0, false },
+    { "lane2_x23", "L2 P23 X", "", -1, 32, -1, 0, false }, { "lane2_y23", "L2 P23 Y", "", 0, 1, 0, 0, false }, { "lane2_c23", "L2 P23 C", "", -1, 1, 0, 0, false },
+    { "lane2_x24", "L2 P24 X", "", -1, 32, -1, 0, false }, { "lane2_y24", "L2 P24 Y", "", 0, 1, 0, 0, false }, { "lane2_c24", "L2 P24 C", "", -1, 1, 0, 0, false },
+    { "lane2_x25", "L2 P25 X", "", -1, 32, -1, 0, false }, { "lane2_y25", "L2 P25 Y", "", 0, 1, 0, 0, false }, { "lane2_c25", "L2 P25 C", "", -1, 1, 0, 0, false },
+    { "lane2_x26", "L2 P26 X", "", -1, 32, -1, 0, false }, { "lane2_y26", "L2 P26 Y", "", 0, 1, 0, 0, false }, { "lane2_c26", "L2 P26 C", "", -1, 1, 0, 0, false },
+    { "lane2_x27", "L2 P27 X", "", -1, 32, -1, 0, false }, { "lane2_y27", "L2 P27 Y", "", 0, 1, 0, 0, false }, { "lane2_c27", "L2 P27 C", "", -1, 1, 0, 0, false },
+    { "lane2_x28", "L2 P28 X", "", -1, 32, -1, 0, false }, { "lane2_y28", "L2 P28 Y", "", 0, 1, 0, 0, false }, { "lane2_c28", "L2 P28 C", "", -1, 1, 0, 0, false },
+    { "lane2_x29", "L2 P29 X", "", -1, 32, -1, 0, false }, { "lane2_y29", "L2 P29 Y", "", 0, 1, 0, 0, false }, { "lane2_c29", "L2 P29 C", "", -1, 1, 0, 0, false },
+    { "lane2_x30", "L2 P30 X", "", -1, 32, -1, 0, false }, { "lane2_y30", "L2 P30 Y", "", 0, 1, 0, 0, false }, { "lane2_c30", "L2 P30 C", "", -1, 1, 0, 0, false },
+    { "lane2_x31", "L2 P31 X", "", -1, 32, -1, 0, false }, { "lane2_y31", "L2 P31 Y", "", 0, 1, 0, 0, false }, { "lane2_c31", "L2 P31 C", "", -1, 1, 0, 0, false },
+    { "lane2_x32", "L2 P32 X", "", -1, 32, -1, 0, false }, { "lane2_y32", "L2 P32 Y", "", 0, 1, 0, 0, false }, { "lane2_c32", "L2 P32 C", "", -1, 1, 0, 0, false },
+    { "lane3_x17", "L3 P17 X", "", -1, 32, -1, 0, false }, { "lane3_y17", "L3 P17 Y", "", 0, 1, 0, 0, false }, { "lane3_c17", "L3 P17 C", "", -1, 1, 0, 0, false },
+    { "lane3_x18", "L3 P18 X", "", -1, 32, -1, 0, false }, { "lane3_y18", "L3 P18 Y", "", 0, 1, 0, 0, false }, { "lane3_c18", "L3 P18 C", "", -1, 1, 0, 0, false },
+    { "lane3_x19", "L3 P19 X", "", -1, 32, -1, 0, false }, { "lane3_y19", "L3 P19 Y", "", 0, 1, 0, 0, false }, { "lane3_c19", "L3 P19 C", "", -1, 1, 0, 0, false },
+    { "lane3_x20", "L3 P20 X", "", -1, 32, -1, 0, false }, { "lane3_y20", "L3 P20 Y", "", 0, 1, 0, 0, false }, { "lane3_c20", "L3 P20 C", "", -1, 1, 0, 0, false },
+    { "lane3_x21", "L3 P21 X", "", -1, 32, -1, 0, false }, { "lane3_y21", "L3 P21 Y", "", 0, 1, 0, 0, false }, { "lane3_c21", "L3 P21 C", "", -1, 1, 0, 0, false },
+    { "lane3_x22", "L3 P22 X", "", -1, 32, -1, 0, false }, { "lane3_y22", "L3 P22 Y", "", 0, 1, 0, 0, false }, { "lane3_c22", "L3 P22 C", "", -1, 1, 0, 0, false },
+    { "lane3_x23", "L3 P23 X", "", -1, 32, -1, 0, false }, { "lane3_y23", "L3 P23 Y", "", 0, 1, 0, 0, false }, { "lane3_c23", "L3 P23 C", "", -1, 1, 0, 0, false },
+    { "lane3_x24", "L3 P24 X", "", -1, 32, -1, 0, false }, { "lane3_y24", "L3 P24 Y", "", 0, 1, 0, 0, false }, { "lane3_c24", "L3 P24 C", "", -1, 1, 0, 0, false },
+    { "lane3_x25", "L3 P25 X", "", -1, 32, -1, 0, false }, { "lane3_y25", "L3 P25 Y", "", 0, 1, 0, 0, false }, { "lane3_c25", "L3 P25 C", "", -1, 1, 0, 0, false },
+    { "lane3_x26", "L3 P26 X", "", -1, 32, -1, 0, false }, { "lane3_y26", "L3 P26 Y", "", 0, 1, 0, 0, false }, { "lane3_c26", "L3 P26 C", "", -1, 1, 0, 0, false },
+    { "lane3_x27", "L3 P27 X", "", -1, 32, -1, 0, false }, { "lane3_y27", "L3 P27 Y", "", 0, 1, 0, 0, false }, { "lane3_c27", "L3 P27 C", "", -1, 1, 0, 0, false },
+    { "lane3_x28", "L3 P28 X", "", -1, 32, -1, 0, false }, { "lane3_y28", "L3 P28 Y", "", 0, 1, 0, 0, false }, { "lane3_c28", "L3 P28 C", "", -1, 1, 0, 0, false },
+    { "lane3_x29", "L3 P29 X", "", -1, 32, -1, 0, false }, { "lane3_y29", "L3 P29 Y", "", 0, 1, 0, 0, false }, { "lane3_c29", "L3 P29 C", "", -1, 1, 0, 0, false },
+    { "lane3_x30", "L3 P30 X", "", -1, 32, -1, 0, false }, { "lane3_y30", "L3 P30 Y", "", 0, 1, 0, 0, false }, { "lane3_c30", "L3 P30 C", "", -1, 1, 0, 0, false },
+    { "lane3_x31", "L3 P31 X", "", -1, 32, -1, 0, false }, { "lane3_y31", "L3 P31 Y", "", 0, 1, 0, 0, false }, { "lane3_c31", "L3 P31 C", "", -1, 1, 0, 0, false },
+    { "lane3_x32", "L3 P32 X", "", -1, 32, -1, 0, false }, { "lane3_y32", "L3 P32 Y", "", 0, 1, 0, 0, false }, { "lane3_c32", "L3 P32 C", "", -1, 1, 0, 0, false },
+    // MOD ENV
+    { "menv_attack",  "Mod Attack",        "ms", 0, 2000, 0.5f,  3, false },
+    { "menv_decay",   "Mod Decay",         "ms", 1, 10000, 500,  3, false },
+    { "menv_sustain", "Mod Sustain",       "%",  0, 100, 0,      0, false },
+    { "menv_release", "Mod Release",       "ms", 0, 10000, 200,  3, false },
+    { "menv_a_curve", "Mod A Curve",       "%",  -100, 100, 0,   0, false },
+    { "menv_d_curve", "Mod D Curve",       "%",  -100, 100, 50,  0, false },
+    { "menv_dst",     "Mod Env Dst",       "",   0, kModDstCount - 1, 0, 0, true },
+    { "menv_amt",     "Mod Env Amt",       "%",  -100, 100, 50,  0, false },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -585,13 +651,14 @@ struct Envelope {
 struct LaneShape {
     int n = 0;
     double x[kLanePoints], y[kLanePoints], k[kLanePoints], d[kLanePoints];   // k: exponent (0 = straight), d: 1 / (e^|k| - 1)
-    void set(const float* p)                              // x, y, curve of every point
+    void set(const float* params, int lane, int steps)     // steps: the width of the lane. Points to the right of it are left out
     {
         n = 0;
-        for (int i = 0; i < kLanePoints; ++i, p += 3)
+        for (int i = 0; i < kLanePoints; ++i)
         {
-            if (p[0] < -0.001f) continue;
-            x[n] = n ? std::max(x[n - 1], p[0] / 16.0) : p[0] / 16.0;
+            const float* p = params + lanePoint(lane, i, 0);
+            if (p[0] < -0.001f || p[0] > float(steps) + 0.001f) continue;
+            x[n] = n ? std::max(x[n - 1], p[0] / double(steps)) : p[0] / double(steps);
             y[n] = p[1];
             const double c = std::min(std::fabs(double(p[2])), 1.0);
             const double h = c < 0.001 ? 0.0 : mm::pow(c * 1.2, 0.41) * 0.91, e = h / (1.0 - h);
@@ -1589,7 +1656,7 @@ struct Voice {
     double osc2Ratio = 1.0;    // its pitch against osc 1's now, modulation included
     PlaitsReader plaits[2];    // osc 1 and osc 2 when they play a Plaits wave
     bool osc2Snap = true;      // osc 2 is starting: take osc2Pos straight from osc 1
-    Envelope amp, fenv, penv;
+    Envelope amp, fenv, penv, menv;
     MultiFilter filter;
     float choke = 1.0f;        // fades to 0 when stolen
     bool choking = false;
@@ -1830,7 +1897,7 @@ public:
             if (laneMode(l) != kLaneLoop) fLane[l].pos = 0.0;
         for (Lfo& l : v.lfo) { l = Lfo(); l.seed = fRandomCount; }
         for (LaneNow& l : v.lane) l = LaneNow();
-        v.amp.trigger(); v.fenv.trigger(); v.penv.trigger();
+        v.amp.trigger(); v.fenv.trigger(); v.penv.trigger(); v.menv.trigger();
         v.t808Ms = 0;
         v.filter.reset();
         v.sat.reset();
@@ -1905,7 +1972,7 @@ public:
     int seqStepForNote()
     {
         if (params[pSeqOn] < 0.5f) { fSeqNote = 0; return 0; }
-        const int steps = std::clamp(int(params[pSeqSteps] + 0.5f), 1, kSeqMaxSteps);
+        const int steps = seqSteps();
         const double q = kSeqRateQuarters[std::clamp(int(params[pSeqRate] + 0.5f), 0, kSeqRateCount - 1)];
         if (q > 0.0 && fTransport)
         {
@@ -1921,10 +1988,11 @@ public:
     }
 
     // how long all its steps take, in quarter notes. Per Note has no length of its own: counted as 1/16 for each step
+    int seqSteps() const { return std::clamp(int(params[pSeqSteps] + 0.5f), 1, kSeqMaxSteps); }
     double seqQuarters() const
     {
         const double q = kSeqRateQuarters[std::clamp(int(params[pSeqRate] + 0.5f), 0, kSeqRateCount - 1)];
-        return (q > 0.0 ? q : 0.25) * std::clamp(int(params[pSeqSteps] + 0.5f), 1, kSeqMaxSteps);
+        return (q > 0.0 ? q : 0.25) * seqSteps();
     }
 
     // the voice that is sounding now (not fading out after a retrigger), if any
@@ -1995,7 +2063,7 @@ public:
     void endNote(Voice& v)
     {
         if (params[pAmpRelease] <= Envelope::kMinRelease && v.mod[kDstAmpRelease] == 0.0f) v.choking = true;
-        else { v.amp.release(); v.fenv.release(); v.penv.release(); }
+        else { v.amp.release(); v.fenv.release(); v.penv.release(); v.menv.release(); }
     }
 
     // host transport, once per audio block, before render(): playing + song position in quarter notes
@@ -2183,6 +2251,7 @@ public:
         bool osc2Moves = false;                                  // the mod matrix moves osc 2's pitch
         for (int i = 0; i < kModSlots; ++i)
             osc2Moves = osc2Moves || (params[pMod1Src + 3 * i] > 0.5f && int(params[pMod1Dst + 3 * i] + 0.5f) == kDstOsc2Pitch);
+        osc2Moves = osc2Moves || int(params[pMDst] + 0.5f) == kDstOsc2Pitch;
         for (int l = 0; l < kLanes; ++l) osc2Moves = osc2Moves || int(params[laneParam(l, 0)] + 0.5f) == kDstOsc2Pitch;
         const double osc2Ease = 1.0 - mm::exp(-1.0 / (0.030 * fSr * kOversample));
         const double beatInc = beatHz() / (fSr * kOversample);   // beat phase per oversampled sample
@@ -2220,6 +2289,7 @@ public:
             sUniPhase = tUniPhase; sUniDetune = tUniDetune; sUniBlend = tUniBlend;
             for (int o = 0; o < 2; ++o)
                 for (int k = 0; k < 4; ++k) sPlaits[o][k] = params[pO1Harm + 4 * o + k] * 0.01f;
+            sModSustain = params[pMSustain] * 0.01f;
             for (int i = 0; i < 3; ++i) sSustain[i] = params[pAmpSustain + 2 * i] * 0.01f;
             fSmoothInit = true;
         }
@@ -2276,16 +2346,17 @@ public:
         bool laneUsed[kLanes] = {};
         for (int i = 0; i < kModRoutes; ++i)
         {
-            const int lane = i - kModSlots;               // 0 or more: a lane's own destination
-            const int src = lane >= 0 ? kSrcLane1 + lane : std::clamp(int(params[pMod1Src + 3 * i] + 0.5f), 0, kModSrcCount - 1);
-            const int dst = std::clamp(int(params[lane >= 0 ? laneParam(lane, 0) : pMod1Dst + 3 * i] + 0.5f), 0, kModDstCount - 1);
-            const float amount = params[lane >= 0 ? laneParam(lane, 1) : pMod1Amt + 3 * i];
+            const bool menv = i == kModRoutes - 1;        // the mod envelope's own destination
+            const int lane = menv ? -1 : i - kModSlots;   // 0 or more: a lane's own destination
+            const int src = menv ? int(kSrcModEnv) : lane >= 0 ? kSrcLane1 + lane : std::clamp(int(params[pMod1Src + 3 * i] + 0.5f), 0, kModSrcCount - 1);
+            const int dst = std::clamp(int(params[menv ? int(pMDst) : lane >= 0 ? laneParam(lane, 0) : pMod1Dst + 3 * i] + 0.5f), 0, kModDstCount - 1);
+            const float amount = params[menv ? int(pMAmt) : lane >= 0 ? laneParam(lane, 1) : pMod1Amt + 3 * i];
             const float target = (src == kSrcOff || dst == kDstOff) ? 0.0f : amount * 0.01f * kModScale[dst];
             // the amount glides like a knob, but not when the slot is switched to something else
             if (src != fModSrc[i] || dst != fModDst[i]) { fModSrc[i] = src; fModDst[i] = dst; fModAmt[i] = target; }
             if (target == 0.0f && std::fabs(fModAmt[i]) < 1e-4f) { fModAmt[i] = 0.0f; continue; }
             // a lane on Volume works as a gate: at +100 % the note is as loud as the lane is high, at -100 % the lane ducks it
-            const bool fromLane = src >= kSrcLane1;
+            const bool fromLane = src >= kSrcLane1 && src <= kSrcLane3;
             slots[slotCount++] = { src, dst, target, &fModAmt[i], fromLane && dst == kDstVolume };
             if (fromLane) laneUsed[src - kSrcLane1] = true;
         }
@@ -2315,7 +2386,7 @@ public:
             const double q = rate == kLaneRateSeq ? seqQuarters() : kLfoRateValues[rate];
             laneInc[l] = (sync ? fBpm / 60.0 / q : q) / fSr;
             if (sync && fTransport && laneMode(l) == kLaneLoop) fLane[l].pos = (fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q;
-            if (laneUsed[l]) fLane[l].shape.set(&params[lanePoint(l, 0, 0)]);
+            if (laneUsed[l]) fLane[l].shape.set(params, l, seqSteps());
         }
         const float lfoA = float(1.0 - mm::exp(-1.0 / (0.001 * fSr)));
         const int modCh = bendVoice ? bendVoice->channel : fLastChannel();
@@ -2338,6 +2409,8 @@ public:
                 lane.pos += laneInc[l];
             }
             for (int l = 0; l < 2; ++l) fLfo[l].pos += lfoInc[l];
+            for (auto& v : fVoices)
+                if (v.active) v.menv.process(fSr, params[pMAttack], params[pMDecay], sModSustain, params[pMRelease], params[pMAttackCurve] * 0.01f, params[pMDecayCurve] * 0.01f, oneShot);
             if (fModActive)
             {
                 for (int l = 0; l < 2; ++l)
@@ -2360,6 +2433,7 @@ public:
                         case kSrcAmpEnv:    x = v.amp.value; break;
                         case kSrcFilterEnv: x = v.fenv.value; break;
                         case kSrcPitchEnv:  x = v.penv.value; break;
+                        case kSrcModEnv:    x = v.menv.value; break;
                         case kSrcVelocity:  x = v.velNorm; break;
                         case kSrcKey:       x = float((gliding(v) + v.lastBend - kRootNote) / 60.0); break;
                         case kSrcRandom:    x = v.random; break;
@@ -2423,6 +2497,7 @@ public:
             }
             for (int o = 0; o < 2; ++o)
                 for (int k = 0; k < 4; ++k) sPlaits[o][k] += (params[pO1Harm + 4 * o + k] * 0.01f - sPlaits[o][k]) * a;
+            sModSustain += (params[pMSustain] * 0.01f - sModSustain) * a;
             for (int i = 0; i < 3; ++i) sSustain[i] += (params[pAmpSustain + 2 * i] * 0.01f - sSustain[i]) * a;
             fUniTime += 1.0 / fSr;
             sOsc2St += (tOsc2St - sOsc2St) * a;
@@ -2641,6 +2716,7 @@ private:
     bool fUniSnap = false;                                  // a note has just started
     int fUniMode = kUniOff, fUniPlaces = 1;                 // the mode sounding now; copies on the fuller side of the spread
     float sUniOn[kUniMax - 1] = {}, sUniPhase = 0, sUniDetune = 0, sUniBlend = 1;   // smoothed
+    float sModSustain = 0;
     float sSustain[3] = {};         // amp, filter and pitch envelope, smoothed
     bool fModActive = false;        // at least one slot routes something
     double fMasterRange = 2.0;      // MPE master channel (MIDI ch 1) bend range, semitones

@@ -16,7 +16,7 @@ want.update({"Lane %d Dest" % k: "kModDstNames" for k in (1, 2, 3)})
 want.update({"Lane %d Mode" % k: "kLaneModeNames" for k in (1, 2, 3)})
 for k in (1, 2): want.update({"LFO %d Shape" % k: "kLfoShapeNames", "LFO %d Rate" % k: "kLfoRateNames"})
 P = re.findall(r'"(P [^"]+)"', open("plugins/MONO/MonoPlaits.hpp").read())
-want.update({"Filter Mode": "kFilterModeNames", "Unison": "kUniModeNames", "Play Mode": "kPlayModeNames"})
+want.update({"Filter Mode": "kFilterModeNames", "Unison": "kUniModeNames", "Play Mode": "kPlayModeNames", "Mod Env Dest": "kModDstNames"})
 bad = [c for c, a in want.items() if ctl[c]["parameter_enum"] != names(a)]
 own = [n.replace("Square", "Sqr") for n in names("kWaveNames")]
 if ctl["Wave"]["parameter_enum"] != own + P or len(P) != 24: bad.append("Wave")

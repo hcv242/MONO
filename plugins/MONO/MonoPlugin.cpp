@@ -66,6 +66,7 @@ protected:
         case pUniMode:     setEnum(kUniModeCount, [](int i) { return String(kUniModeNames[i]); }); break;
         case pUniRate:     setEnum(kDetuneCount - 1, [](int i) { return String(kDetuneNames[i + 1]); }); break;
         case pOsc2Detune:  setEnum(kDetuneCount, [](int i) { return String(kDetuneNames[i]); }); break;
+        case pMDst:        setEnum(kModDstCount, [](int i) { return String(kModDstNames[i]); }); break;
         case pPlayMode:    setEnum(kPlayModeCount, [](int i) { return String(kPlayModeNames[i]); }); break;
         case pGlideMode:   setEnum(2, [](int i) { return String(kGlideModeNames[i]); }); break;
         case pSeqRate:     setEnum(kSeqRateCount, [](int i) { return String(kSeqRateNames[i]); }); break;
@@ -106,7 +107,6 @@ protected:
         case pLfo2Retrig:  p.hints |= kParameterIsBoolean; break;
         default: break;
         }
-        if (index >= pSeqPhase1 + kSeqMaxSteps && index <= pSeqPhaseLast) p.hints |= kParameterIsHidden;   // unused
         if (index >= pLane1Dst && index <= pLaneSettingsLast)
         {
             const int field = (index - pLane1Dst) % 4;    // destination, amount, length, mode

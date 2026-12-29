@@ -128,9 +128,8 @@ gain_db = lambda g: max(-60.0, 20 * math.log10(max(g, 1e-6)))
 def near(a, b): return len(a) == len(b) and all(x == y if isinstance(x, str) or isinstance(y, str) else abs(x - y) <= 1e-6 * max(1, abs(y)) for x, y in zip(a, b))
 sim = Sim(set(coll))
 # every length released so far (1.0.1, 1.0.3 .. 1.0.9, 1.1.0, 1.2.0), and this one
-lengths = [len(defaults), 193, 190, 189, 183, 123, 114, 108, 107, 101, 77, 76, FIRST]
+lengths = [len(defaults), 194, 193, 190, 189, 183, 123, 114, 108, 107, 101, 77, 76, FIRST]
 SEMI, CENTS, TUNE, NO_TUNE = 107, 108, 189, 0.01234567   # osc 2's semitones and cents, one value since 1.2.1
-STEPS = 43                                                 # Seq Steps: up to 32 before 1.1.0, 16 since
 for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer and back
     data = [["P%d" % s] + [s * 1000 + k for k in range(nv)] for s in range(32)]
     for s, d in enumerate(data):
@@ -148,7 +147,6 @@ for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer
     for w in want.values():                                # LP / BP / HP moved from Filter Type into Filter Mode
         if w[1 + MODE] < 9: w[1 + MODE] += 9 * w[1 + TYPE]
         w[1 + TYPE] = 0
-        w[1 + STEPS] = min(w[1 + STEPS], 16)
         if SEMI < nv <= TUNE:
             w[1 + TUNE] = w[1 + SEMI] + (w[1 + CENTS] * 0.01 if nv > CENTS else 0)
             w[1 + SEMI] = w[1 + CENTS] = NO_TUNE
@@ -231,7 +229,7 @@ for k, f in enumerate(frames):
                   and b["presentation_rect"][0] < 5000                    # not the knobs that are swapped in OSC
                   and x0 <= b["presentation_rect"][0] + b["presentation_rect"][2] / 2 < x1])
 # the tabs of ENVELOPES move by themselves
-pages = {n for n in names if n.startswith("page_")} | {"%s %s" % (e, k) for e in ("Amp", "Filter", "Pitch") for k in
+pages = {n for n in names if n.startswith("page_")} | {"%s %s" % (e, k) for e in ("Amp", "Filter", "Pitch", "Mod") for k in
          ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve")} | {"Pitch Env Depth"}
 parts = [[b for b in q if b.get("varname") not in pages] for q in parts]
 pos = {}
@@ -264,11 +262,11 @@ print("fold modules: %s, %d states checked" % (", ".join(box[b]["varname"] for b
 # ---- ENVELOPES: one tab in view while open, none while closed
 where = lambda n: pos.get(n, names[n]["presentation_rect"])[0]
 tab = named("Envelope Tab"); x0 = names["Amp Attack"]["presentation_rect"][0]
-for target, t in [(o, t) for o in (0, 1, 1, 0, 1) for t in (0, 1, 2, 0, 2)]:
+for target, t in [(o, t) for o in (0, 1, 1, 0, 1) for t in (0, 1, 2, 3, 0, 2)]:
     sim.got = []; sim.out(buttons[0], 0, [target]); sim.out(tab, 0, [t])
     for i, _, m in sim.got:
         if m[0] == "script": pos[m[2]] = m[4:]
-    for k, e in enumerate(("Amp", "Filter", "Pitch")):
+    for k, e in enumerate(("Amp", "Filter", "Pitch", "Mod")):
         for n, dx in ((e + " Attack", 0), (e + " Release", 123)):
             if (where(n) == x0 + dx) != bool(target and t == k) or not (where(n) == x0 + dx or where(n) > 5000):
                 bad.append("%s is at %g with the panel %s and tab %d" % (n, where(n), "open" if target else "closed", t))

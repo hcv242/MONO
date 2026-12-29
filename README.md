@@ -67,13 +67,13 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
   Para automatizar a fase nota a nota: no plugin VST3, uma mudança de parâmetro no mesmo bloco de áudio da nota (ou antes) é sempre aplicada antes da nota. No device Max for Live, as notas esperam 3 ms antes de chegar ao plugin, para que a automação enviada pelo Live ao mesmo tempo chegue primeiro (0 ms falhava, e buffers de áudio maiores precisavam de mais de 1 ms); o device declara esse atraso ao Live como latência (Defined Latency, em amostras), por isso a Delay Compensation do Live alinha o MONO com as outras pistas automaticamente.
   0° = passagem por zero a subir.
-* **Phase Seq** (módulo PHASE SEQ do device, aberto pelo botão SEQ): 16 passos, cada um com a sua fase de arranque (0–360°). Com ON ligado,
+* **Phase Seq** (módulo PHASE SEQ do device, aberto pelo botão SEQ): 1 a 32 passos (16 por defeito), cada um com a sua fase de arranque (0–360°). Com ON ligado,
   cada nota começa na fase do passo em que cai, mesmo com RESET desligado; o knob PHASE soma-se a todos os passos.
-  LENGTH (`Seq Rate`, 1 Bar … 1/64, com D e T) é a duração de cada passo e STEPS (`Seq Steps`, 1–16; até à 1.0.9 eram 32) o número de passos antes de repetir.
+  LENGTH (`Seq Rate`, 1 Bar … 1/64, com D e T) é a duração de cada passo e STEPS (`Seq Steps`, 1–32) o número de passos antes de repetir.
   O passo vem da posição da música: o passo 1 cai no início do compasso 1. Uma nota até 10 ms adiantada (no máximo 1/4 do passo) já conta para o passo seguinte.
   Em `Per Note` cada nota tocada avança um passo, a partir do passo 1 quando o transporte arranca. Parado não há posição da música, por isso avança também um passo por nota.
   As notas legato não reiniciam o oscilador, por isso não mudam de fase (mas em `Per Note` gastam o seu passo).
-  No device, desenha as barras com o rato (saltos de 5°) ou escolhe um passo em STEP e escreve a fase exacta em PHASE. O menu PRESETS preenche os 16 passos com um padrão (rampas, 0 180, Tresillo, Son Clave, Random…).
+  No device, desenha as barras com o rato (saltos de 5°) ou escolhe um passo em STEP e escreve a fase exacta em PHASE. O menu PRESETS preenche os passos com um padrão (rampas, 0 180, Tresillo, Son Clave, Random…).
 * **Play Mode** (menu em baixo no módulo UNISON / PLAY): `Legato` (por defeito) e `Retrig` tocam uma nota de cada vez; `Poly` toca acordes.
   * `Retrig`: cada nota recomeça os envelopes e o oscilador, mesmo com teclas sobrepostas, e desliza a partir do pitch que se ouve. Ao largar a última tecla com outras em baixo, volta à anterior sem recomeçar.
   * `Poly`: até `Poly Voices` (2 a 8) notas. Cada tecla acaba a sua nota, com o seu release. Quando faltam vozes, sai primeiro a mais antiga das que já foram largadas, depois a mais antiga. A mesma tecla outra vez substitui a sua nota.
@@ -93,7 +93,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   key tracking do filtro, e passa pelo mesmo atraso de 3 ms das notas, por isso fica alinhado com elas.
   No plugin VST3 sozinho, liga "MPE" no menu de contexto do plugin no Live.
 * **Monofónico** (`Legato` e `Retrig`): só soa uma nota de cada vez (a última tocada). Ao largar a última tecla começa o release dos três envelopes; com Amp Release a 0 a nota acaba logo (fade de 3 ms para não dar clique).
-* **Envelopes** (botão ENV): AMP, FILTER e PITCH são ADSR, um em cada separador. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
+* **Envelopes** (botão ENV): AMP, FILTER, PITCH e MOD são ADSR, um em cada separador. O MOD tem o seu próprio destino e quantidade no separador (qualquer destino da mod matrix, como HARM, TIMBRE, MORPH e AUX dos dois osciladores) e é também a origem `Mod Env` da mod matrix, para chegar a mais destinos. Cada voz tem o seu. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
 * **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Com Sustain acima de 0, o release começa sozinho no fim do decay. Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas. Com o Amp Decay em **inf**, a nota fica a soar até à próxima nota.
 
 `Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
@@ -112,6 +112,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Random | −1…1, um valor novo em cada nota |
 | Mod Wheel, Pressure, Slide | 0…1: CC 1, aftertouch (de canal ou polifónico) e CC 74; por nota com MPE |
 | Lane 1, Lane 2, Lane 3 | 0…1, os envelopes multiponto (ver Lanes) |
+| Mod Env | 0…1, o quarto envelope (ver Envelopes) |
 
 | Destino | O que faz uma origem a 1 com 100 % |
 |---|---|
@@ -137,12 +138,13 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 (0,1 … 10 Hz). As divisões ficam presas à posição da música com o transporte a tocar. Com RETRIG ligado, o LFO recomeça em cada nota nova (não nas legato).
 
 ## Lanes: três envelopes multiponto
-Por baixo dos passos do PHASE SEQ (botão SEQ), alinhadas com eles, há três lanes, cada uma um envelope desenhado à mão com até 16 pontos, com o seu destino e quantidade
+Por baixo dos passos do PHASE SEQ (botão SEQ), alinhadas com eles, há três lanes, cada uma um envelope desenhado à mão com até 32 pontos, com o seu destino e quantidade
 (−100…+100 %). O destino pode ser qualquer um da mod matrix, e as lanes também são origens da matriz. Tudo corre dentro do plugin.
-* **Desenhar**: clicar junta um ponto e arrastar move-o, shift-clique apaga, alt-arrastar (option no Mac) uma linha dobra-a. SNAP prende os pontos à grelha (16 passos, 1/4 da altura).
+* **Desenhar**: clicar junta um ponto e arrastar move-o, shift-clique apaga, alt-arrastar (option no Mac) uma linha dobra-a. SNAP prende os pontos à grelha (um passo, 1/4 da altura).
+* **Largura**: cada lane tem tantos passos como STEPS (até 32), alinhados com as barras. Com menos passos, os pontos à direita ficam guardados sem se verem nem ouvirem, e voltam ao subir STEPS; desenhar numa lane apaga os que estão fora da vista.
 * **Duração** (`Lane Length`): `Seq` (por defeito) dura o mesmo que os passos do PHASE SEQ (LENGTH × STEPS; em `Per Note`, 1/16 por passo), por isso cada nota do padrão cai por cima do seu passo. Ou 8 Bars … 1/32 ou 0,1 … 10 Hz.
 * **Modo**: `Loop` repete, preso à posição da música; `Retrig` recomeça em cada nota nova; `Once` toca uma vez por nota e fica no último ponto (as legato não recomeçam).
-* **RHYTHM**: 25 formas prontas (4 on the Floor, Offbeats, Tresillo, claves, Gallop, Acid, Pump, Gate, Stairs, rampas…), pensadas para 16 passos de 1/16.
+* **RHYTHM**: 25 formas prontas (4 on the Floor, Offbeats, Tresillo, claves, Gallop, Acid, Pump, Gate, Stairs, rampas…), pensadas para 16 passos de 1/16. Os ritmos repetem-se nos passos 17 a 32; Stairs, Ramp, Triangle e Swell ocupam a largura toda.
 * No destino `Volume` a lane é um gate: a +100 % a nota soa tão alto como a linha, a −100 % a linha baixa-a (ducking).
 
 As fases de início de nota (Osc Phase) e o Vel Sens só contam no começo de cada nota, por isso não são destinos.
@@ -198,11 +200,14 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Pitch Sustain, Release | 0 … 100 %, 0 … 5000 **ms** | por defeito 0 e 60 ms |
 | | Pitch Attack Curve / Decay Curve | ±100 % | |
 | | Pitch Env Depth | ±48 **semitons** | por defeito 0 (desligado) |
+| Mod Env | Mod Attack / Decay / Sustain / Release | 0 … 2000 / 1 … 10000 **ms** / 0 … 100 % / 0 … 10000 **ms** | |
+| | Mod A Curve / D Curve | ±100 % | |
+| | Mod Env Dst, Mod Env Amt | destino, ±100 % | por defeito Off e 50 % |
 | Saída | Output | −24 … +12 dB | |
 | Phase Seq | Phase Seq | on/off | o sequenciador dá a fase de arranque de cada nota |
 | | Seq Rate | Per Note, 1 Bar … 1/64 | duração de um passo; por defeito 1/16 |
-| | Seq Steps | 1 … 16 | número de passos |
-| | Seq 01 … Seq 16 | 0 … 360° | fase de cada passo (Seq 17 … 32 já não fazem nada) (no device guardadas com o set e os presets, sem automação) |
+| | Seq Steps | 1 … 32 | número de passos; por defeito 16. Também a largura das lanes |
+| | Seq 01 … Seq 32 | 0 … 360° | fase de cada passo (no device guardadas com o set e os presets, sem automação) |
 | Unison | Unison | Off, Phase Lock, Detune, Drift, Beat Sync, Octaves, Fifths, Harmonics | por defeito Off |
 | | Uni Voices | 2 … 8 | com o osc 1 incluído |
 | | Uni Phase | 0 … 360° | ângulo de cada cópia para a seguinte |
@@ -216,7 +221,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Mod matrix | LFO1/2 Shape, Rate, Retrig | | ver Mod matrix |
 | | Mod1 … Mod6 Src, Dst, Amt | origem, destino, ±100 % | por defeito Off |
 | Lanes | Lane1 … Lane3 Dst, Amt, Rate, Mode | destino, ±100 %, duração, Loop / Retrig / Once | por defeito Off |
-| | L1 … L3 P01 … P16 X, Y, C | −1 (sem ponto), 0 … 16; 0 … 1; −1 … 1 | posição, altura e curva de cada ponto |
+| | L1 … L3 P01 … P32 X, Y, C | −1 (sem ponto), 0 … 32 passos; 0 … 1; −1 … 1 | posição, altura e curva de cada ponto |
 | Presets (plugin) | Save Slot | 1 … 32 | slot onde o Save Preset grava (não faz parte dos presets) |
 | | Save Preset | botão | guarda o som actual no Save Slot |
 

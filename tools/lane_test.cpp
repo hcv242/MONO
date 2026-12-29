@@ -59,15 +59,21 @@ int main()
     report("parameter_names", names && std::string("Lane3 Mode") == kParamInfo[laneParam(2, 3)].name);
 
     // Max's function object: half way through a line from 0 to 1 with curve 0.5 it gives 0.196434
-    LaneShape s; float p[48]; for (int i = 0; i < 48; ++i) p[i] = i % 3 ? 0.0f : -1.0f;
-    s.set(p); report("no_points_is_zero", s.at(0.3) == 0.0);
-    p[0] = 0; p[1] = 0; p[3] = 16; p[4] = 1; p[5] = 0.5f; s.set(p);
+    LaneShape s; float all[kParamCount] = {}; float* const p = all + lanePoint(0, 0, 0);
+    for (int i = 0; i < kLanePoints; ++i) all[lanePoint(0, i, 0)] = -1.0f;
+    s.set(all, 0, 16); report("no_points_is_zero", s.at(0.3) == 0.0);
+    p[0] = 0; p[1] = 0; p[3] = 16; p[4] = 1; p[5] = 0.5f; s.set(all, 0, 16);
     std::snprintf(t, sizeof t, "%.4f", s.at(0.5)); report("curve_matches_max", std::fabs(s.at(0.5) - 0.196434) < 2e-3, t);
-    p[5] = -0.5f; s.set(p); report("curve_negative_mirrors", std::fabs(s.at(0.5) - (1 - 0.196434)) < 2e-3);
-    p[1] = 1; p[4] = 0; s.set(p); report("curve_falling", std::fabs(s.at(0.5) - 0.196434) < 2e-3);
+    p[5] = -0.5f; s.set(all, 0, 16); report("curve_negative_mirrors", std::fabs(s.at(0.5) - (1 - 0.196434)) < 2e-3);
+    p[1] = 1; p[4] = 0; s.set(all, 0, 16); report("curve_falling", std::fabs(s.at(0.5) - 0.196434) < 2e-3);
     bool ends = true;
-    for (float c : {-1.0f, -0.3f, 0.0f, 0.3f, 1.0f}) { p[5] = c; s.set(p); ends = ends && std::fabs(s.at(0) - 1) < 1e-9 && std::fabs(s.at(1 - 1e-9)) < 1e-4 && s.at(1) == 0 && std::isfinite(s.at(0.5)); }
+    for (float c : {-1.0f, -0.3f, 0.0f, 0.3f, 1.0f}) { p[5] = c; s.set(all, 0, 16); ends = ends && std::fabs(s.at(0) - 1) < 1e-9 && std::fabs(s.at(1 - 1e-9)) < 1e-4 && s.at(1) == 0 && std::isfinite(s.at(0.5)); }
     report("curve_reaches_both_ends", ends);
+
+    // 32 steps: the point in step 25 (one of points 17..32) counts there and is left out with 16 steps
+    p[0] = 0; p[1] = 1; p[3] = 8; p[4] = 1; p[5] = 0; const int q = lanePoint(0, 20, 0); all[q] = 24; all[q + 1] = 0;
+    s.set(all, 0, 32); const bool wide = std::fabs(s.at(20 / 32.0) - 0.25) < 1e-9 && s.at(30 / 32.0) == 0.0 && s.at(4 / 32.0) == 1.0;
+    s.set(all, 0, 16); report("points_beyond_the_steps", s.at(0.9) == 1.0 && s.n == 2 && wide);
 
     // settings without a destination change nothing
     auto plain = [](Engine&) {};
@@ -89,8 +95,11 @@ int main()
     report("source_in_the_mod_matrix", diff(viaMatrix, g) < 1e-6);
 
     // Seq: as long as the phase sequencer's steps, on or off
-    const Buf sq = play([&](Engine& e) { lane(e, 0, kDstVolume, 100, kLaneRateSeq, kLaneLoop, gate); e.params[pSeqRate] = 9; e.params[pSeqSteps] = 2; }, 2);
+    const Buf sq = play([&](Engine& e) { lane(e, 0, kDstVolume, 100, kLaneRateSeq, kLaneLoop, {{0, 1, 0}, {1, 1, 0}, {1.00125f, 0, 0}, {1.99875f, 0, 0}}); e.params[pSeqRate] = 9; e.params[pSeqSteps] = 2; }, 2);
     report("length_of_the_sequencer", diff(sq, g) < 1e-6 && kLaneRateSeq == kLfoRateCount);          // 2 x 1/8 = 1/4
+    const Buf s32 = play([&](Engine& e) { lane(e, 0, kDstVolume, 100, kLaneRateSeq, kLaneLoop, {{0, 1, 0}, {16, 1, 0}, {16.02f, 0, 0}, {31.98f, 0, 0}}); e.params[pSeqRate] = 15; e.params[pSeqSteps] = 32; }, 2);
+    report("32_steps_long", std::fabs(rms(s32, 0.02, 0.48) / full - 1) < 0.01 && rms(s32, 0.52, 0.98) < 1e-3 * full && rms(s32, 1.02, 1.48) > 0.99 * full);   // 32 x 1/64 = 2 beats, 1 s
+
     // a note on beat 0.5: Loop is shut there, Retrig opens with the note; Once plays a single time
     const std::vector<Note> late = {{0.5, 43, true}};
     const Buf lo = play(gated, 2, 64, true, late);
@@ -149,7 +158,28 @@ int main()
     x = adsr(80, 1000, false, {{0, 43, true}, {0.5, 50, true}, {0.8, 50, false}, {2, 43, false}});     // legato: back to the held key, no release yet
     report("adsr_legato_keeps_sustain", std::fabs(level(0.5, 0.98, x) - 0.8) < 0.01);
 
-    // presets keep the lanes, and a 1.0.x preset with 32 steps loads with 16
+    // the mod envelope: the same as the filter envelope with the same settings, on its own destination and in the matrix
+    const std::vector<Note> key1s = {{0, 43, true}, {1, 43, false}};
+    const auto envs = [&](Engine& e, int from) { const int f[] = { pFAttack, pFDecay, pFSustain, pFRelease, pFAttackCurve, pFDecayCurve }, m[] = { pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve };
+        const float v[] = { 30, 200, 40, 300, 20, 60 }; for (int i = 0; i < 6; ++i) e.params[(from ? m : f)[i]] = v[i];
+        e.params[pAmpSustain] = 100; e.params[pAmpRelease] = 400; e.params[pMod1Dst] = kDstVolume; e.params[pMod1Amt] = -80; };
+    const Buf viaF = play([&](Engine& e) { envs(e, 0); e.params[pMod1Src] = kSrcFilterEnv; }, 1.2, 64, false, key1s);
+    const Buf viaM = play([&](Engine& e) { envs(e, 1); e.params[pMod1Src] = kSrcModEnv; }, 1.2, 64, false, key1s);
+    const Buf own1 = play([&](Engine& e) { envs(e, 1); e.params[pMDst] = kDstVolume; e.params[pMAmt] = -80; }, 1.2, 64, false, key1s);
+    std::snprintf(t, sizeof t, "against the filter envelope %.4f", diff(viaF, viaM));
+    report("mod_env_shape", diff(viaF, viaM) < 0.01, t);
+    report("mod_env_own_destination", diff(viaM, own1) < 1e-6 && diff(viaM, play([&](Engine& e) { envs(e, 1); }, 1.2, 64, false, key1s)) > 0.1);
+    const int plaitsDst[] = { kDstO1Harm, kDstO1Timbre, kDstO1Morph, kDstO1Aux, kDstO2Harm, kDstO2Timbre, kDstO2Morph, kDstO2Aux };
+    bool moves = true;
+    for (int d : plaitsDst)
+    {
+        const auto on = [&](bool route) { return play([&](Engine& e) { e.params[pWave] = kWaveCount + 10; e.params[pOsc2Wave] = 1 + kWaveCount + 10; e.params[pOsc2Level] = 0; e.params[pMDst] = route ? float(d) : 0.0f; e.params[pMAmt] = 50; }, 0.4); };
+        const Buf a = on(false), b = on(true); bool fin = true; for (float v : b) fin = fin && std::isfinite(v);
+        moves = moves && fin && diff(a, b) > 0.01;
+    }
+    report("mod_env_on_the_plaits_knobs", moves);
+
+    // presets keep the lanes, and so does the number of steps
     PresetBank b1, b2; Engine e; lane(e, 2, kDstCutoff, -40, 5, 2, gate); b1.store(3, e.params); b2.deserialize(b1.serialize().c_str());
     bool same = true; for (int i = 0; i < kParamCount; ++i) same = same && std::fabs(b2.slots[3][i] - (isPresetParam(i) ? e.params[i] : b2.slots[3][i])) < 1e-6f;
     report("preset_round_trip", same);
@@ -158,7 +188,7 @@ int main()
     report("old_preset_semi_and_cents", b3.slots[0][pOsc2Tune] == 6.75f && b3.slots[0][pOsc2Semi] == 0 && b3.slots[1][pOsc2Tune] == 3.5f);
     auto tuned = [&](float semi, float cents, float tune) { return play([&](Engine& e) { e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = semi; e.params[pOsc2Cents] = cents; e.params[pOsc2Tune] = tune; }); };
     report("osc2_tune_same_as_before", diff(tuned(7, 0, 0), tuned(0, 0, 7)) == 0 && diff(tuned(-12, 25, 0), tuned(0, 0, -11.75f)) < 1e-3 && diff(tuned(0, 0, 0), tuned(0, 0, 0.5f)) > 0.1);
-    report("old_preset_with_32_steps", b2.slots[0][pSeqSteps] == 16 && b2.slots[0][lanePoint(0, 1, 0)] == 16);
+    report("preset_with_32_steps", b2.slots[0][pSeqSteps] == 32 && b2.slots[0][pSeqPhase1 + 19] == 90 && b2.slots[0][lanePoint(0, 1, 0)] == 16);
     printf(failures ? "%d FAILED\n" : "lanes: all tests passed\n", failures);
     return failures != 0;
 }
