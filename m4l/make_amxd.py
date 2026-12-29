@@ -228,7 +228,7 @@ DISC = 29          # black knob disc drawn behind the (transparent) live.dial ar
 # Live sends automation up to about once per ms; without this, every step also computed, formatted and redrew the text. The value sent to the plugin is not limited.
 LABEL_MS = 50
 
-def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None):
+def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None, whole=False):
     rx, ry, rw, rh = rect
     cx, cy = rx + rw / 2.0, ry + 12.5 * rw / 39.0
     dsz = DISC * rw / 39.0
@@ -247,7 +247,7 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
              "activeneedlecolor": NEEDLE, "needlecolor": NEEDLE,
              "textcolor": INK, "focusbordercolor": NOFOCUS,
              "triangle": 0,
-             "saved_attribute_attributes": limit_automation(saved(vst_name, short, 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent), vst_name)})
+             "saved_attribute_attributes": limit_automation(saved(vst_name, short, 1 if whole else 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent), vst_name)})
     vmn, vmx = vrange if vrange else (mn, mx)
     wire_param(d, vst_name, vmn, vmx, taper, x, y + 52)
     if label_src:
@@ -612,16 +612,18 @@ toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, 
 
 # 1b ── OSC DET: osc 2, a copy of the selected wave. DETUNE puts osc 2 a fixed number of Hz above osc 1 so the
 # two beat once per note division at the host tempo; BEAT sets where in that division the beating is loudest
-# (0 % = on the grid line); +1 OCT raises osc 2 an octave (it then beats against osc 1's 2nd harmonic).
+# (0 % = on the grid line); SEMI sets osc 2's pitch in semitones and +1 OCT adds an octave to it (it then
+# beats against osc 1's 2nd harmonic).
 x = 140; w = 86
 section("OSC DET", x, w)
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
 dd = menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(dd, len(DETUNES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
-knob_at(x + (w - K) / 2.0, ROW1_Y, "Osc 2 Level", "Osc2 Lvl", 0, 2, 0, "gain", "LEVEL", 99, vrange=(-60, 6.0206))   # off by default
+knob_at(x + 3, ROW1_Y, "Osc 2 Level", "Osc2 Lvl", 0, 2, 0, "gain", "LEVEL", 99, vrange=(-60, 6.0206))   # off by default
+knob_at(x + 3 + STEP, ROW1_Y, "Osc 2 Semi", "Osc2 Semi", -24, 24, 0, 0, "SEMI", 7, whole=True)   # whole semitones against osc 1
 knob_at(x + (w - K) / 2.0, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
-toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + (w - 52) / 2.0, CAP2 + 12, 52, 12], size=8.0, offcolor=SLATE)
+toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + (w - 52) / 2.0, KEY_Y, 52, 12], size=8.0, offcolor=SLATE)
 
 # 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
@@ -1018,6 +1020,8 @@ PRESET_ORDER = [
     "Mod 5 Source", "Mod 5 Dest", "Mod 5 Amount", "Mod 6 Source", "Mod 6 Dest", "Mod 6 Amount",
     # 1.0.6
     "Unison", "Unison Voices", "Unison Phase", "Unison Detune", "Unison Rate", "Unison Blend",
+    # 1.0.7
+    "Osc 2 Semi",
 ]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = {}

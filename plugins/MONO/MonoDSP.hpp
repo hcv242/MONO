@@ -59,6 +59,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pMod4Src, pMod4Dst, pMod4Amt, pMod5Src, pMod5Dst, pMod5Amt, pMod6Src, pMod6Dst, pMod6Amt,
     // UNISON, with pUniMode above
     pUniVoices, pUniPhase, pUniDetune, pUniRate, pUniBlend,
+    pOsc2Semi,         // OSC DET: osc 2's pitch against osc 1 in semitones (Osc 2 Octave adds 12)
     kParamCount
 };
 static constexpr int kSeqMaxSteps = pSeqPhaseLast - pSeqPhase1 + 1;
@@ -271,6 +272,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "uni_detune",   "Uni Detune",        "ct", 0, 50, 12,      0, false },
     { "uni_rate",     "Uni Rate",          "",   0, 15, 2,       0, true  },   // kDetuneNames without Off; default 1 Bar
     { "uni_blend",    "Uni Blend",         "%",  0, 100, 100,    0, false },   // level of the copies against osc 1
+    { "osc2_semi",    "Osc 2 Semi",        "st", -24, 24, 0,     0, true  },   // OSC DET
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -1339,7 +1341,9 @@ struct Voice {
     double uniOff[kUniMax - 1] = {};    // phase offset now: Uni Phase and, in Beat Sync, the beating
     float uniGain[kUniMax - 1] = {};    // level of each copy now
     float uniNorm = 1.0f;               // takes the level the copies add back out
-    OscState osc2;             // second oscillator: its phase is osc's plus the engine's beat phase
+    OscState osc2;             // second oscillator: its phase is osc2Pos plus the engine's beat phase
+    double osc2Pos = 0;        // osc 2's place in its cycle without the beating
+    bool osc2Snap = true;      // osc 2 is starting: take osc2Pos straight from osc 1
     Envelope amp, fenv, penv;
     MultiFilter filter;
     float choke = 1.0f;        // fades to 0 when stolen
@@ -1477,6 +1481,7 @@ public:
         }
         v.osc.resetFilters();
         v.osc2.resetFilters();
+        v.osc2Snap = true;
         // unison: with a set start phase every note's copies start together (plus Uni Phase); running free, Detune and
         // Drift go on from where the last note's copies were
         for (int c = 0; c < kUniMax - 1; ++c)
@@ -1703,7 +1708,10 @@ public:
         const float tOsc = dbToGain(params[pOscLevel]);
         const float tSub = dbToGain(params[pSubLevel]);
         const float tOsc2 = dbToGain(params[pOsc2Level]);
-        const bool osc2Up = params[pOsc2Octave] > 0.5f;
+        const int osc2Semi = std::clamp(int(std::lround(params[pOsc2Semi])), -24, 24) + (params[pOsc2Octave] > 0.5f ? 12 : 0);
+        const bool osc2Octaves = osc2Semi % 12 == 0;             // whole octaves keep an exact ratio to osc 1
+        const double osc2Ratio = osc2Octaves ? std::ldexp(1.0, osc2Semi / 12) : mm::exp2(osc2Semi / 12.0);
+        const double osc2Ease = 1.0 - mm::exp(-1.0 / (0.005 * fSr * kOversample));
         const double beatInc = beatHz() / (fSr * kOversample);   // beat phase per oversampled sample
         if (beatInc == 0.0) fBeatPhase = 0.0;                    // Off: osc 2 doubles osc 1 exactly
         // Beat: the beating's loudest point (both oscillators in phase) moves this far into each division
@@ -1744,10 +1752,10 @@ public:
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
-        // a saw's 2nd harmonic is inverted against its fundamental: one octave up, osc 2 starts half a cycle
-        // later so the loudest point of the beating stays where Beat puts it
+        // a saw's even harmonics are inverted against its fundamental: octaves up, osc 2 starts half a cycle later
+        // (an octave down, a quarter) so the loudest point of the beating stays where Beat puts it
         const bool sawWave = wave == kWaveFatSaw || wave == kWaveAcidSaw || wave == kWavePolySaw || wave == kWaveSHSaw || wave == kWaveMSSaw;
-        const double octFlip = (osc2Up && sawWave) ? 0.5 : 0.0;
+        const double octFlip = !sawWave || !osc2Octaves ? 0.0 : osc2Semi >= 12 ? 0.5 : osc2Semi == -12 ? 0.25 : 0.0;
         const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
@@ -1925,15 +1933,28 @@ public:
                         }
                         o = (o + sum * k.osc) * v.uniNorm;
                     }
-                    // osc 2: the same wave, beatHz above osc 1 (follows glide, pitch envelope and the 808 drop).
-                    // One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at the same rate.
+                    // osc 2: the same wave, beatHz above osc 1's pitch + Osc 2 Semi (follows glide, pitch envelope and
+                    // the 808 drop). One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at
+                    // the same rate. In unison and at -12, +12, +24 and +36 its cycle is locked to osc 1's; at the other
+                    // intervals there is no common cycle, so it starts with osc 1 and runs on at its own pitch.
                     if (k.osc2 > 0.00001f)
                     {
-                        const double mul = osc2Up ? 2.0 : 1.0;
-                        v.osc2.phase = wrap1(mul * v.osc.phase + fBeatPhase - double(sBeat) + octFlip);
-                        const double hz2 = mul * hz + beatInc * osSr;
+                        const bool locked = osc2Octaves && osc2Semi >= -12;
+                        if (locked || v.osc2Snap)
+                        {
+                            const double at = (osc2Semi == -12 ? v.osc.subPhase : osc2Ratio * v.osc.phase) + octFlip;
+                            double off = at - v.osc2Pos; off -= mm::floor(off + 0.5);
+                            // the interval was changed during the note: slide into lock over a few ms, without a click
+                            if (v.osc2Snap || std::fabs(off) < 1e-6) v.osc2Pos = at;
+                            else v.osc2Pos += off * osc2Ease;
+                            v.osc2Snap = false;
+                        }
+                        v.osc2.phase = wrap1(v.osc2Pos + fBeatPhase - double(sBeat));
+                        const double hz2 = osc2Ratio * hz + beatInc * osSr;
                         o += fOsc.main(v.osc2, wave, std::min(hz2 / osSr, 0.5), hz2, osSr) * k.osc2;
+                        v.osc2Pos = wrap1(v.osc2Pos + osc2Ratio * dt);
                     }
+                    else v.osc2Snap = true;
                     if (k.sub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * k.sub;
                     osc = float(o);
                     Oscillator::advance(v.osc, dt);

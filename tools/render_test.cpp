@@ -475,6 +475,56 @@ int main(int argc, char** argv)
         if (!ok) ++failures;
         printf("osc2_off_doubles               %+.2f dB (want +6.02)  %s\n", db, ok ? "ok" : "FAIL");
     }
+    // Osc 2 Semi: osc 2 alone plays at the interval set; Osc 2 Octave adds 12
+    for (int oct = 0; oct < 2; ++oct)
+        for (int semi : { -24, -12, -5, 0, 1, 7, 12, 19, 24 })
+        {
+            Engine e; e.setSampleRate(sr);
+            e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pPhaseReset] = 1;
+            e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pOscLevel] = -60;
+            e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = float(semi); e.params[pOsc2Octave] = float(oct);
+            std::vector<float> x(sr * 2); e.noteOn(57, 127); e.render(x.data(), uint32_t(x.size()));
+            double first = -1, last = -1; int n = 0;
+            for (size_t i = sr / 10; i < x.size(); ++i)
+                if (x[i - 1] < 0 && x[i] >= 0) { last = i - 1 + x[i - 1] / double(x[i - 1] - x[i]); if (first < 0) first = last; else ++n; }
+            const double hz = n ? n * double(sr) / (last - first) : 0, want = 220.0 * std::pow(2.0, (semi + 12 * oct) / 12.0);
+            const bool ok = std::fabs(1200 * std::log2(hz / want)) < 0.5;
+            if (!ok) ++failures;
+            printf("osc2_semi_%+03d%-17s %.2f Hz (want %.2f)  %s\n", semi, oct ? "_octave" : "", hz, want, ok ? "ok" : "FAIL");
+        }
+    {   // +12 st is the same sound as the +1 OCT button, and with RESET a repeated note sounds the same at any interval
+        auto play = [&](int semi, int oct, int notesBefore)
+        {
+            Engine e; e.setSampleRate(sr);
+            e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pPhaseReset] = 1;
+            e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = float(semi); e.params[pOsc2Octave] = float(oct); e.params[pAmpDecay] = 200;
+            std::vector<float> x(sr / 2);
+            for (int k = 0; k <= notesBefore; ++k) { e.noteOn(40, 127); std::fill(x.begin(), x.end(), 0.f); e.render(x.data(), uint32_t(x.size() - k * 777)); e.noteOff(40); }
+            x.resize(sr / 4); return x;
+        };
+        auto diff = [](const std::vector<float>& a, const std::vector<float>& b) { double d = 0; for (size_t i = 0; i < a.size(); ++i) d = std::max(d, std::fabs(double(a[i]) - b[i])); return d; };
+        const double dOct = diff(play(12, 0, 0), play(0, 1, 0)), dDown = diff(play(-12, 1, 0), play(0, 0, 0)), dRep = diff(play(7, 0, 0), play(7, 0, 2));
+        const bool ok = dOct == 0 && dDown == 0 && dRep < 2e-3;
+        if (!ok) ++failures;
+        printf("osc2_semi_same_sound           +12 = octave %.1e, -12 + octave = 0 %.1e, repeated note %.1e  %s\n", dOct, dDown, dRep, ok ? "ok" : "FAIL");
+    }
+    {   // changing the interval during a note doesn't click: no step larger than the steepest slope of the new pitch
+        double worst = 0; Engine e; e.setSampleRate(sr);
+        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
+        e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0;
+        std::vector<float> x(sr / 20); e.noteOn(45, 127); e.render(x.data(), uint32_t(x.size()));
+        double peak = 0; for (float v : x) peak = std::max(peak, std::fabs(double(v)));
+        float prev = x.back();
+        for (int semi : { 7, 0, 12, 5, 24, 0, -12, 3, 12, -24, 0 })
+        {
+            e.params[pOsc2Semi] = float(semi); std::fill(x.begin(), x.end(), 0.f); e.render(x.data(), uint32_t(x.size()));
+            for (float v : x) { worst = std::max(worst, std::fabs(double(v) - prev)); prev = v; }
+        }
+        const double limit = peak * 2 * 3.14159265 * (440.0 + 0.5 / 0.005) / sr * 1.1;   // highest pitch + the slide into lock
+        const bool ok = worst < limit;
+        if (!ok) ++failures;
+        printf("osc2_semi_change_no_click      largest step %.4f (limit %.4f)  %s\n", worst, limit, ok ? "ok" : "FAIL");
+    }
     {   // demo: Reese, Moog saw + osc 2 at 1/4, 140 bpm, Moog 24
         Engine e; e.setSampleRate(sr);
         e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltFat24; e.params[pCutoff] = knobFor(kFiltFat24, 900);

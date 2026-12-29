@@ -41,6 +41,10 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   50 % = a meio (com RESET e o transporte parado, conta a partir do início da nota). Com `Off` não faz nada.
   `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
   (nas ondas sem 2.º harmónico, os quadrados e os senos, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
+  `Osc 2 Semi` (o knob SEMI, ao lado do LEVEL, −24 … +24 semitons, 0 por defeito) muda a altura do osc 2 em relação ao osc 1; o +1 OCT soma-lhe 12.
+  Em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
+  4.º harmónico). Nos outros intervalos os dois não têm um ciclo comum: o desafino só soma esses Hz à altura do osc 2, sem pulsar com o tempo.
+  Com RESET ligado, todas as notas começam iguais.
   O osc 2 segue o glide, o envelope de pitch e a queda do 808 Sine (o batimento mantém-se durante o glide e a queda); o sub segue só o osc 1.
 * **Unison** (módulo UNISON): até 7 cópias do osc 1 (a mesma onda e o mesmo nível), 8 vozes no total. A fase de cada cópia é calculada a partir da fase
   do osc 1, por isso segue o glide, o bend e o envelope de pitch sem se soltar. PHASE é o ângulo de cada cópia para a seguinte; BLEND o nível das cópias.
@@ -126,6 +130,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Osc 2 Detune | Off, 4 Bars … 1/32 | batimento osc 1 / osc 2 sincronizado com o tempo do host |
 | | Osc 2 Beat | 0 … 100 % | onde cai o ponto mais forte do batimento dentro da divisão |
 | | Osc 2 Octave | on/off | on = osc 2 uma oitava acima |
+| | Osc 2 Semi | −24 … +24 st | altura do osc 2 em relação ao osc 1, em semitons |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |
