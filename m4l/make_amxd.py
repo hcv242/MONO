@@ -791,7 +791,39 @@ for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
     panel([sx, 28, 1, 132], hexc("8A8A85"))
 end_module()
 
-# 5 ── PHASE SEQ: 32 start phases, one per step. The plugin does the stepping (seqStepForNote in MonoDSP.hpp), so nothing
+# 5 ── MOD MATRIX: six rows of source, destination and amount, and two LFOs to use as sources. All of it runs inside the
+# plugin (Engine::render in MonoDSP.hpp): the device only sends these settings when they change, never the modulation.
+# The menus have the same order as kModSrcNames, kModDstNames, kLfoShapeNames and kLfoRateNames (tools/check_mod_menus.py).
+MOD_SOURCES = ["Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide"]
+MOD_DESTS = ["Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive", "Filter Env",
+             "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume"]
+LFO_SHAPES = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random"]
+LFO_RATES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
+             "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
+w = 292
+x = fold_module("MOD", "Mod Matrix Open", "Mod Open", w)
+section("MOD MATRIX", x, w)
+M0, M1, M2, M3 = x + 6, x + 80, x + 158, x + 212      # columns: source, destination, amount, LFOs
+MOD_Y, MOD_STEP = 42, 19.5
+for _t, _x, _w in (("SOURCE", M0, 71), ("DESTINATION", M1, 75), ("AMOUNT", M2, 42)):
+    label(_t, [_x, 28, _w, 13], size=8.5)
+for _k in range(1, 7):
+    _y = MOD_Y + (_k - 1) * MOD_STEP
+    VST_NAMES.update({"Mod %d Source" % _k: "Mod%d Src" % _k, "Mod %d Dest" % _k: "Mod%d Dst" % _k, "Mod %d Amount" % _k: "Mod%d Amt" % _k})
+    menu("Mod %d Source" % _k, "Mod%d Src" % _k, MOD_SOURCES, 0, [M0, _y, 71, 16], fontsize=9.0)
+    menu("Mod %d Dest" % _k, "Mod%d Dst" % _k, MOD_DESTS, 0, [M1, _y, 75, 16], fontsize=9.0)
+    numbox("Mod %d Amount" % _k, "Mod%d Amt" % _k, -100, 100, 0, [M2, _y, 42, 16], None)
+panel([x + 205.5, 28, 1, 132], hexc("8A8A85"))
+for _k, _y, _rate in ((1, 28, "1/4"), (2, 95, "1 Bar")):
+    VST_NAMES.update({"LFO %d Shape" % _k: "LFO%d Shape" % _k, "LFO %d Rate" % _k: "LFO%d Rate" % _k, "LFO %d Retrig" % _k: "LFO%d Retrig" % _k})
+    label("LFO %d" % _k, [M3, _y, 74, 13], size=8.5)
+    menu("LFO %d Shape" % _k, "LFO%d Shp" % _k, LFO_SHAPES, 0, [M3, _y + 14, 74, 16], fontsize=9.0)
+    menu("LFO %d Rate" % _k, "LFO%d Rate" % _k, LFO_RATES, LFO_RATES.index(_rate), [M3, _y + 32, 74, 16], fontsize=9.0)
+    # orange = starts again with every new note; off = follows the song position (Hz rates run freely)
+    toggle("LFO %d Retrig" % _k, "LFO%d Rtg" % _k, "RETRIG", 0, [M3, _y + 50, 74, 12], size=8.0, offcolor=SLATE)
+end_module()
+
+# 6 ── PHASE SEQ: 32 start phases, one per step. The plugin does the stepping (seqStepForNote in MonoDSP.hpp), so nothing
 # is sent while it plays, only when a value is edited or a preset changes it. The bars are a multislider that shows as many
 # steps as STEPS says; the values live in 32 hidden, stored-only number boxes (kept with the set and in the presets).
 SEQ_STEPS = 32
@@ -913,7 +945,7 @@ end_module()
 finish_folds()
 _restyle(BGPANEL, presentation_rect=[0, 0, COLLAPSED_W + sum(f["w"] for f in folds), H])
 
-# 6 ── PRESET module (between DRIVE and OUT): 32 named presets kept inside the device.
+# 7 ── PRESET module (between DRIVE and OUT): 32 named presets kept inside the device.
 #   * the top menu lists them ("01 Init" … "32 Init"); choosing one loads it
 #   * NAME: the name the next save uses (shows the loaded preset's name)
 #   * SAVE TO menu: choosing a preset stores the current sound there under NAME
@@ -939,6 +971,11 @@ PRESET_ORDER = [
     "Pitch Attack", "Pitch Decay", "Pitch Attack Curve", "Pitch Decay Curve", "Pitch Env Depth",
     # 1.0.3
     "Phase Seq", "Seq Rate", "Seq Steps"] + ["Seq %02d" % _k for _k in range(1, 33)] + [
+    # 1.0.4
+    "LFO 1 Shape", "LFO 1 Rate", "LFO 1 Retrig", "LFO 2 Shape", "LFO 2 Rate", "LFO 2 Retrig",
+    "Mod 1 Source", "Mod 1 Dest", "Mod 1 Amount", "Mod 2 Source", "Mod 2 Dest", "Mod 2 Amount",
+    "Mod 3 Source", "Mod 3 Dest", "Mod 3 Amount", "Mod 4 Source", "Mod 4 Dest", "Mod 4 Amount",
+    "Mod 5 Source", "Mod 5 Dest", "Mod 5 Amount", "Mod 6 Source", "Mod 6 Dest", "Mod 6 Amount",
 ]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = {}

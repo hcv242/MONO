@@ -52,9 +52,59 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSeqSteps,         // number of steps before the pattern starts again, 1..32
     pSeqPhase1,        // start phase of step 1, degrees, added to Osc Phase; steps 2..32 follow
     pSeqPhaseLast = pSeqPhase1 + 31,
+    // MOD: two LFOs and the matrix, kModSlots x (source, destination, amount)
+    pLfo1Shape, pLfo1Rate, pLfo1Retrig, pLfo2Shape, pLfo2Rate, pLfo2Retrig,
+    pMod1Src, pMod1Dst, pMod1Amt, pMod2Src, pMod2Dst, pMod2Amt, pMod3Src, pMod3Dst, pMod3Amt,
+    pMod4Src, pMod4Dst, pMod4Amt, pMod5Src, pMod5Dst, pMod5Amt, pMod6Src, pMod6Dst, pMod6Amt,
     kParamCount
 };
 static constexpr int kSeqMaxSteps = pSeqPhaseLast - pSeqPhase1 + 1;
+
+// ---- mod matrix. The lists are append-only: sets and presets store the index.
+static constexpr int kModSlots = 6;
+enum ModSource {
+    kSrcOff = 0, kSrcLfo1, kSrcLfo2,          // LFOs: -1..1
+    kSrcAmpEnv, kSrcFilterEnv, kSrcPitchEnv,  // envelopes: 0..1
+    kSrcVelocity,                             // 0..1
+    kSrcKey,                                  // semitones above G1 / 60 (glide and bend included): Key -> Cutoff 100 % tracks 1:1
+    kSrcRandom,                               // -1..1, a new value for each note
+    kSrcWheel, kSrcPressure, kSrcSlide,       // 0..1: CC 1, channel or poly pressure, CC 74; per note with MPE
+    kModSrcCount
+};
+static const char* const kModSrcNames[kModSrcCount] = {
+    "Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide"
+};
+enum ModDest {
+    kDstOff = 0, kDstPitch, kDstOscLevel, kDstOsc2Level, kDstSubLevel, kDstCutoff, kDstResonance, kDstFilterDrive,
+    kDstFilterEnv, kDstFilterDecay, kDstDrive, kDstDriveTone, kDstAmpDecay, kDstVolume,
+    kModDstCount
+};
+static const char* const kModDstNames[kModDstCount] = {
+    "Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive",
+    "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume"
+};
+// what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
+static const float kModScale[kModDstCount] = {
+    0, 12,          // semitones
+    1, 1, 1,        // linear gain (1 = 0 dB)
+    5,              // octaves
+    1, 24, 96,      // whole knob range: 0..1, dB, semitones
+    4,              // octaves of time: x16 / :16
+    36, 100, 4, 1   // dB, %, octaves of time, gain factor 1 + mod
+};
+
+enum LfoShape { kLfoSine = 0, kLfoTriangle, kLfoSawUp, kLfoSawDown, kLfoSquare, kLfoRandom, kLfoShapeCount };
+static const char* const kLfoShapeNames[kLfoShapeCount] = { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random" };
+// LFO rate: note divisions at the host tempo (locked to the song position while the host plays), then free rates in Hz
+static constexpr int kLfoRateCount = 25, kLfoSyncCount = 17;
+static const char* const kLfoRateNames[kLfoRateCount] = {
+    "8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
+    "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"
+};
+static const double kLfoRateValues[kLfoRateCount] = {   // quarter notes per cycle, then Hz
+    32, 16, 8, 4, 3, 2, 1.5, 4.0 / 3.0, 1, 0.75, 2.0 / 3.0, 0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125,
+    0.1, 0.25, 0.5, 1, 2, 4, 6, 10
+};
 
 enum Route { kRoutePreFilter = 0, kRoutePostFilter, kRouteCount };
 
@@ -168,6 +218,15 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "seq_phase_30", "Seq 30",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_31", "Seq 31",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_32", "Seq 32",            "deg", 0, 360, 0,     0, false },
+    // MOD
+    { "lfo1_shape", "LFO1 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo1_rate", "LFO1 Rate", "", 0, kLfoRateCount - 1, 8, 0, true }, { "lfo1_retrig", "LFO1 Retrig", "", 0, 1, 0, 0, true },
+    { "lfo2_shape", "LFO2 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo2_rate", "LFO2 Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lfo2_retrig", "LFO2 Retrig", "", 0, 1, 0, 0, true },
+    { "mod1_src", "Mod1 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod1_dst", "Mod1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod1_amt", "Mod1 Amt", "%", -100, 100, 0, 0, false },
+    { "mod2_src", "Mod2 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod2_dst", "Mod2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod2_amt", "Mod2 Amt", "%", -100, 100, 0, 0, false },
+    { "mod3_src", "Mod3 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod3_dst", "Mod3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod3_amt", "Mod3 Amt", "%", -100, 100, 0, 0, false },
+    { "mod4_src", "Mod4 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod4_dst", "Mod4 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod4_amt", "Mod4 Amt", "%", -100, 100, 0, 0, false },
+    { "mod5_src", "Mod5 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod5_dst", "Mod5 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod5_amt", "Mod5 Amt", "%", -100, 100, 0, 0, false },
+    { "mod6_src", "Mod6 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod6_dst", "Mod6 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod6_amt", "Mod6 Amt", "%", -100, 100, 0, 0, false },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -1146,6 +1205,8 @@ struct Voice {
     bool choking = false;
     int silentCount = 0;
     uint64_t age = 0;
+    float random = 0.0f;       // mod source Random: -1..1, drawn at note on
+    float mod[kModDstCount] = {};   // mod matrix: what is added to each destination now (0 when nothing is routed)
     double t808Ms = 0;         // time since the note started, for the 808 Sine pitch drop
     Saturator sat;
     ToneShelf tone;
@@ -1170,8 +1231,9 @@ public:
         fDec.reset();
         fBell.reset();
         fSmoothInit = false;
-        for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; }
+        for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; fWheel[c] = fPressure[c] = fSlide[c] = 0.0f; }
         fBendS = 0.0;
+        for (Lfo& l : fLfo) l = Lfo();
         fRpnMsb = fRpnLsb = 127;
     }
 
@@ -1188,10 +1250,15 @@ public:
         fBend[channel] = bendSt(channel, value14);
     }
 
+    // channel pressure, or the poly pressure of a note (MONO plays one note, so both are the channel's pressure)
+    void pressure(int channel, int value) { fPressure[channel & 15] = value / 127.0f; }
+
     void controlChange(int channel, int cc, int value)
     {
         channel &= 15;
-        if (cc == 101) fRpnMsb = value;
+        if (cc == 1) fWheel[channel] = value / 127.0f;
+        else if (cc == 74) fSlide[channel] = value / 127.0f;
+        else if (cc == 101) fRpnMsb = value;
         else if (cc == 100) fRpnLsb = value;
         else if (cc == 6 && fRpnMsb == 0 && fRpnLsb == 0)   // RPN 0: pitch bend sensitivity in semitones
         {
@@ -1203,6 +1270,7 @@ public:
         else if (cc == 121)                               // reset all controllers: bend back to centre
         {
             fBendRaw[channel] = 8192; fBend[channel] = 0.0;
+            fWheel[channel] = fPressure[channel] = 0.0f;
         }
     }
 
@@ -1273,6 +1341,10 @@ public:
         if (fTransport) fBeatPhase = beatPhaseAtNow();
         else if (seqOn || params[pPhaseReset] > 0.5f) fBeatPhase = 0.0;
         fFreeHz = baseHz(note);
+        v.random = float(randomBipolar(++fRandomCount));
+        for (float& m : v.mod) m = 0.0f;
+        for (int l = 0; l < 2; ++l)      // Retrig: the LFO starts again with every note that isn't legato
+            if (params[l ? pLfo2Retrig : pLfo1Retrig] > 0.5f) { fLfo[l].pos = 0.0; fLfo[l].seed = fRandomCount; }
         v.amp.trigger(); v.fenv.trigger(); v.penv.trigger();
         v.t808Ms = 0;
         v.filter.reset();
@@ -1392,7 +1464,55 @@ public:
         return wrap1((fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q);
     }
 
+    // ---- mod matrix sources
+    struct Lfo { double pos = 0; uint32_t seed = 0; float out = 0; };   // pos in cycles; out: value, edges rounded over 1 ms
+
+    static double randomBipolar(uint32_t n)          // the same n always gives the same value, -1..1
+    {
+        n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15;
+        return double(n) * (2.0 / 4294967295.0) - 1.0;
+    }
+
+    static double lfoShape(int shape, double pos, uint32_t seed)
+    {
+        const double p = wrap1(pos);
+        switch (shape)
+        {
+        default:
+        case kLfoSine:     return mm::sin(2.0 * kPi * p);
+        case kLfoTriangle: return p < 0.25 ? 4.0 * p : p < 0.75 ? 2.0 - 4.0 * p : 4.0 * p - 4.0;
+        case kLfoSawUp:    return 2.0 * p - 1.0;
+        case kLfoSawDown:  return 1.0 - 2.0 * p;
+        case kLfoSquare:   return p < 0.5 ? 1.0 : -1.0;
+        case kLfoRandom:   return randomBipolar(uint32_t(int64_t(mm::floor(pos))) + seed * 7919u + 1u);   // a step per cycle
+        }
+    }
+
+    // a controller for the note on this channel: its own channel's value or the MPE master channel's, whichever is higher
+    static float perNote(const float* values, int channel) { return std::max(values[channel & 15], values[0]); }
+
     void allNotesOff() { fHeldCount = 0; for (auto& v : fVoices) if (v.active) v.choking = true; }
+
+    struct ModKnobs { float osc, osc2, sub, res, filterDrive, filterEnv, filterDecay, drive, ampDecay, volume; };
+    ModKnobs modulated(const float* m) const
+    {
+        const float fEnv = std::max(0.0f, params[pFilterEnvAmt]);
+        ModKnobs k = { sOsc, sOsc2, sSub, sRes, sFDrive, fEnv, params[pFDecay], sDrive, params[pAmpDecay], 1.0f };
+        if (!fModActive) return k;
+        k.osc = std::clamp(sOsc + m[kDstOscLevel], 0.0f, 2.0f);
+        k.osc2 = std::clamp(sOsc2 + m[kDstOsc2Level], 0.0f, 2.0f);
+        k.sub = std::clamp(sSub + m[kDstSubLevel], 0.0f, 2.0f);
+        k.res = std::clamp(sRes + m[kDstResonance], 0.0f, 1.0f);
+        k.filterDrive = std::clamp(sFDrive + m[kDstFilterDrive], 0.0f, 24.0f);
+        k.filterEnv = std::clamp(fEnv + m[kDstFilterEnv], 0.0f, 96.0f);
+        k.drive = std::clamp(sDrive + m[kDstDrive], 0.0f, 36.0f);
+        k.volume = std::clamp(1.0f + m[kDstVolume], 0.0f, 2.0f);
+        if (m[kDstFilterDecay] != 0.0f) k.filterDecay = std::clamp(k.filterDecay * float(mm::exp2(double(m[kDstFilterDecay]))), 1.0f, 10000.0f);
+        // an endless amp decay stays endless, and a modulated one never becomes it
+        if (m[kDstAmpDecay] != 0.0f && !decayIsInf(k.ampDecay))
+            k.ampDecay = std::clamp(k.ampDecay * float(mm::exp2(double(m[kDstAmpDecay]))), 1.0f, kAmpDecayInf - 1.0f);
+        return k;
+    }
 
     // renders mono into out (adds nothing; overwrites)
     void render(float* out, uint32_t frames)
@@ -1439,17 +1559,89 @@ public:
         const double bendTarget = bendFor(bendVoice ? bendVoice->channel : fLastChannel());
         const double bendA = 1.0 - mm::exp(-1.0 / (0.002 * fSr));   // 2 ms: smooths stepped bend messages
 
+        // mod matrix: the slots in use. Nothing routed = no extra work, and the sound is exactly the one without it.
+        struct { int src, dst; float target; float* amt; } slots[kModSlots];
+        int slotCount = 0;
+        for (int i = 0; i < kModSlots; ++i)
+        {
+            const int src = std::clamp(int(params[pMod1Src + 3 * i] + 0.5f), 0, kModSrcCount - 1);
+            const int dst = std::clamp(int(params[pMod1Dst + 3 * i] + 0.5f), 0, kModDstCount - 1);
+            const float target = (src == kSrcOff || dst == kDstOff) ? 0.0f : params[pMod1Amt + 3 * i] * 0.01f * kModScale[dst];
+            // the amount glides like a knob, but not when the slot is switched to something else
+            if (src != fModSrc[i] || dst != fModDst[i]) { fModSrc[i] = src; fModDst[i] = dst; fModAmt[i] = target; }
+            if (target == 0.0f && std::fabs(fModAmt[i]) < 1e-4f) { fModAmt[i] = 0.0f; continue; }
+            slots[slotCount++] = { src, dst, target, &fModAmt[i] };
+        }
+        if (slotCount == 0 && fModActive)
+            for (auto& v : fVoices) for (float& m : v.mod) m = 0.0f;
+        fModActive = slotCount > 0;
+        double lfoInc[2]; int lfoSh[2];
+        for (int l = 0; l < 2; ++l)
+        {
+            const int first = l ? pLfo2Shape : pLfo1Shape;
+            lfoSh[l] = int(params[first] + 0.5f);
+            const int rate = std::clamp(int(params[first + 1] + 0.5f), 0, kLfoRateCount - 1);
+            const bool sync = rate < kLfoSyncCount;
+            const double q = kLfoRateValues[rate];
+            lfoInc[l] = (sync ? fBpm / 60.0 / q : q) / fSr;
+            if (sync && fTransport && params[first + 2] < 0.5f)      // locked to the song position
+            {
+                fLfo[l].pos = (fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q;
+                fLfo[l].seed = 0;
+            }
+        }
+        const float lfoA = float(1.0 - mm::exp(-1.0 / (0.001 * fSr)));
+        const int modCh = bendVoice ? bendVoice->channel : fLastChannel();
+        const float tWheel = perNote(fWheel, modCh), tPressure = perNote(fPressure, modCh), tSlide = perNote(fSlide, modCh);
+
         for (uint32_t n = 0; n < frames; ++n)
         {
+            float toneNow = 0.0f;                    // Drive Tone modulation, from the newest voice
+            for (int l = 0; l < 2; ++l) fLfo[l].pos += lfoInc[l];
+            if (fModActive)
+            {
+                for (int l = 0; l < 2; ++l)
+                    fLfo[l].out += (float(lfoShape(lfoSh[l], fLfo[l].pos, fLfo[l].seed)) - fLfo[l].out) * lfoA;
+                sWheel += (tWheel - sWheel) * a; sPressure += (tPressure - sPressure) * a; sSlide += (tSlide - sSlide) * a;
+                for (int i = 0; i < slotCount; ++i) *slots[i].amt += (slots[i].target - *slots[i].amt) * a;
+                uint64_t newest = 0;
+                for (auto& v : fVoices)
+                {
+                    if (!v.active) continue;
+                    for (float& m : v.mod) m = 0.0f;
+                    for (int i = 0; i < slotCount; ++i)
+                    {
+                        float x = 0.0f;
+                        switch (slots[i].src)
+                        {
+                        case kSrcLfo1:      x = fLfo[0].out; break;
+                        case kSrcLfo2:      x = fLfo[1].out; break;
+                        case kSrcAmpEnv:    x = v.amp.value; break;
+                        case kSrcFilterEnv: x = v.fenv.value; break;
+                        case kSrcPitchEnv:  x = v.penv.value; break;
+                        case kSrcVelocity:  x = v.velNorm; break;
+                        case kSrcKey:       x = float((gliding(v) + v.lastBend - kRootNote) / 60.0); break;
+                        case kSrcRandom:    x = v.random; break;
+                        case kSrcWheel:     x = sWheel; break;
+                        case kSrcPressure:  x = sPressure; break;
+                        case kSrcSlide:     x = sSlide; break;
+                        default: break;
+                        }
+                        v.mod[slots[i].dst] += x * *slots[i].amt;
+                    }
+                    if (v.age >= newest) { newest = v.age; toneNow = v.mod[kDstDriveTone]; }
+                }
+            }
             sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOsc2 += (tOsc2 - sOsc2) * a; sBeat += (tBeat - sBeat) * a; sOut += (tOut - sOut) * a;
             sCut += (tCut - sCut) * a; sRes += (tRes - sRes) * a; sDrive += (tDrive - sDrive) * a; sFDrive += (tFDrive - sFDrive) * a; sTone += (tTone - sTone) * a;
+            const float tone = std::clamp(sTone + toneNow, -100.0f, 100.0f);
             // brighter: shelf +0..+12 dB at 1.5 kHz / darker: low pass 20 kHz .. 400 Hz (exponential)
-            const double toneBoost = sTone > 0.0f ? mm::pow(10.0, 0.12 * double(sTone) / 20.0) : 1.0;
-            const bool toneDark = sTone < -0.05f;
+            const double toneBoost = tone > 0.0f ? mm::pow(10.0, 0.12 * double(tone) / 20.0) : 1.0;
+            const bool toneDark = tone < -0.05f;
             double toneLpG = 1.0;
             if (toneDark)
             {
-                const double hz = 20000.0 * mm::pow(400.0 / 20000.0, -double(sTone) * 0.01);
+                const double hz = 20000.0 * mm::pow(400.0 / 20000.0, -double(tone) * 0.01);
                 const double g = mm::tan(kPi * std::min(hz, osSr * 0.45) / osSr);
                 toneLpG = g / (1.0 + g);
             }
@@ -1458,19 +1650,27 @@ public:
             const bool bellOn = std::fabs(sBellG) > 0.01f;
             if (bellOn) fBell.set(sBellF, sBellG, sBellQ, osSr);
 
+            // each voice's knobs with its modulation added, limited to the knob's range
+            ModKnobs knobs[kMaxVoices];
+            for (int vi = 0; vi < kMaxVoices; ++vi)
+                if (fVoices[vi].active)
+                    knobs[vi] = modulated(fVoices[vi].mod);
+
             for (int os = 0; os < kOversample; ++os)
             {
             // the free-running oscillator keeps turning between notes, at the last note's pitch
             Oscillator::advance(fFree, std::min(fFreeHz / osSr, 0.5));
             fBeatPhase += beatInc; if (fBeatPhase >= 1.0) fBeatPhase -= 1.0;
             float mix = 0.0f;
-            for (auto& v : fVoices)
+            for (int vi = 0; vi < kMaxVoices; ++vi)
             {
+                Voice& v = fVoices[vi];
                 if (!v.active) continue;
+                const ModKnobs& k = knobs[vi];
 
-                const float ampE = v.amp.process(osSr, params[pAmpAttack], params[pAmpDecay],
+                const float ampE = v.amp.process(osSr, params[pAmpAttack], k.ampDecay,
                                                  params[pAmpAttackCurve] * 0.01f, params[pAmpDecayCurve] * 0.01f, true);
-                const float filE = v.fenv.process(osSr, params[pFAttack], params[pFDecay],
+                const float filE = v.fenv.process(osSr, params[pFAttack], k.filterDecay,
                                                   params[pFAttackCurve] * 0.01f, params[pFDecayCurve] * 0.01f);
                 const float pitE = v.penv.process(osSr, params[pPAttack], params[pPDecay],
                                                   params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f);
@@ -1484,21 +1684,21 @@ public:
                     const double bend = v.choking ? v.lastBend : fBendS;
                     v.lastBend = bend;
                     double note = gliding(v) + bend
-                                + params[pTune] + double(pitE) * params[pPitchDepth];
+                                + params[pTune] + double(pitE) * params[pPitchDepth] + double(v.mod[kDstPitch]);
                     if (wave == kWave808Sine) { note += drop808(v.t808Ms); v.t808Ms += msPerOs; }
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
-                    double o = fOsc.main(v.osc, wave, dt, hz, osSr) * sOsc;
+                    double o = fOsc.main(v.osc, wave, dt, hz, osSr) * k.osc;
                     // osc 2: the same wave, beatHz above osc 1 (follows glide, pitch envelope and the 808 drop).
                     // One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at the same rate.
-                    if (sOsc2 > 0.00001f)
+                    if (k.osc2 > 0.00001f)
                     {
                         const double mul = osc2Up ? 2.0 : 1.0;
                         v.osc2.phase = wrap1(mul * v.osc.phase + fBeatPhase - double(sBeat) + octFlip);
                         const double hz2 = mul * hz + beatInc * osSr;
-                        o += fOsc.main(v.osc2, wave, std::min(hz2 / osSr, 0.5), hz2, osSr) * sOsc2;
+                        o += fOsc.main(v.osc2, wave, std::min(hz2 / osSr, 0.5), hz2, osSr) * k.osc2;
                     }
-                    if (sSub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * sSub;
+                    if (k.sub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * k.sub;
                     osc = float(o);
                     Oscillator::advance(v.osc, dt);
                 }
@@ -1506,19 +1706,19 @@ public:
                 float s = osc;
                 s *= ampE;
 
-                if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
+                if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
                 const double keyOct = params[pFilterKeyTrack] * 0.01
                                     * (gliding(v) + v.lastBend - kRootNote) / 12.0;
-                const double envOct = double(filE) * std::max(0.0f, params[pFilterEnvAmt]) / 12.0;
+                const double envOct = double(filE) * k.filterEnv / 12.0;
                 // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
                 const double velOct = (double(v.velNorm) - 1.0) * params[pFilterVel] * 0.01 * 4.0;
-                const double cutoff = mm::exp2(double(sCut) + keyOct + envOct + velOct);
-                s = float(v.filter.process(s, mode, cutoff, sRes, osSr, sFDrive));
+                const double cutoff = mm::exp2(double(sCut) + keyOct + envOct + velOct + double(v.mod[kDstCutoff]));
+                s = float(v.filter.process(s, mode, cutoff, k.res, osSr, k.filterDrive));
 
-                if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, sDrive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
+                if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
-                s *= v.vel;
+                s *= v.vel * k.volume;
 
                 if (v.choking)
                 {
@@ -1553,6 +1753,13 @@ private:
     int fHeldCh[128];               // their MIDI channels (MPE: each note has its own)
     double fBend[16] = {};          // pitch bend per MIDI channel, semitones
     int fBendRaw[16] = {8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192};
+    float fWheel[16] = {}, fPressure[16] = {}, fSlide[16] = {};   // mod sources per MIDI channel, 0..1
+    float sWheel = 0, sPressure = 0, sSlide = 0;                    // smoothed, for the sounding note
+    Lfo fLfo[2];
+    uint32_t fRandomCount = 0;
+    int fModSrc[kModSlots] = {}, fModDst[kModSlots] = {};
+    float fModAmt[kModSlots] = {};  // smoothed amounts, in the destination's unit
+    bool fModActive = false;        // at least one slot routes something
     double fMasterRange = 2.0;      // MPE master channel (MIDI ch 1) bend range, semitones
     double fMemberRange = 48.0;     // MPE member channels (2-16) bend range, semitones (MPE default)
     double fBendS = 0.0;            // smoothed bend of the sounding note
