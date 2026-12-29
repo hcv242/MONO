@@ -29,7 +29,7 @@ static std::unique_ptr<SfzInstrument> load(const std::string& name) { static con
 typedef std::function<void(Engine&)> Fn;
 static void setup(Engine& e, const SfzInstrument* in, double rate = sr)
 {
-    e.setSampleRate(rate); e.params[pWave] = kWaveSfz; e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pPhaseReset] = 1; e.params[pSubLevel] = -60; e.setSfz(in);
+    e.setSampleRate(rate); e.params[pWave] = kWaveSfz; e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pOscPhase] = 1; e.params[pSubLevel] = -60; e.setSfz(in);
 }
 static Buf play(const SfzInstrument* in, int note, int vel, double secs, const Fn& f = nullptr, double rate = sr)
 {
@@ -76,7 +76,7 @@ int main(int argc, char** argv)
         double a = 0, b = 0, c = 0; const int n0 = 4800, n1 = 24000; for (int i = n0; i < n1; ++i) { const double w = 2 * 3.14159265358979 * midi(60) * i / sr; a += y[size_t(i)] * std::sin(w); b += y[size_t(i)] * std::cos(w); }
         a *= 2.0 / (n1 - n0); b *= 2.0 / (n1 - n0); for (int i = n0; i < n1; ++i) { const double w = 2 * 3.14159265358979 * midi(60) * i / sr, d = y[size_t(i)] - a * std::sin(w) - b * std::cos(w); other += d * d; c += double(y[size_t(i)]) * y[size_t(i)]; }
         snprintf(t, sizeof t, "everything but the sine: %.1f dB", 10 * std::log10(other / c)); report("clean", 10 * std::log10(other / c) < -40, t);
-        Engine e; setup(e, in.get()); e.params[pPhaseReset] = 1; e.params[pPlayMode] = kPlayPoly; Buf p(24000); for (int n : { 48, 55, 64 }) e.noteOn(n, 100); e.render(p.data(), 24000);
+        Engine e; setup(e, in.get()); e.params[pOscPhase] = 1; e.params[pPlayMode] = kPlayPoly; Buf p(24000); for (int n : { 48, 55, 64 }) e.noteOn(n, 100); e.render(p.data(), 24000);
         bool all = true; for (int n : { 48, 55, 64 }) { double s = 0, q = 0; for (int i = 4800; i < 24000; ++i) { const double w = 2 * 3.14159265358979 * midi(n) * i / sr; s += p[size_t(i)] * std::sin(w); q += p[size_t(i)] * std::cos(w); } all = all && 2 * std::hypot(s, q) / 19200 > 0.02; } report("chord", all);
     }
     {   // loops: from the opcodes, from the file; until the note ends or only while it is held
@@ -110,10 +110,16 @@ int main(int argc, char** argv)
         report("define_include", df->regions.size() == 1 && std::fabs(pitch(play(df.get(), 69, 100, 0.2), 0.03, 0.18) - 880) < 3);
         write("drum.sfz", "<region> sample=r2.wav pitch_keytrack=0 key=40 pitch_keycenter=60 <region> sample=r2.wav key=41 end=-1"); auto dr = load("drum.sfz"); report("no_keytrack", dr->regions.size() == 1 && std::fabs(pitch(play(dr.get(), 40, 100, 0.3), 0.05, 0.28) - 440) < 2);
     }
-    {   // PHASE: where a note starts. PHASE RESET doesn't matter here
+    {   // PHASE: where a note starts
         Buf x(48000); for (int i = 0; i < 48000; ++i) x[size_t(i)] = float(0.5 * std::sin(2 * 3.14159265358979 * (i < 24000 ? 220 : 880) * i / 48000.0)); wav("two.wav", x, 48000); auto in = load("two.wav");
-        const Fn half = [](Engine& e) { e.params[pOscPhase] = 187; };
+        const Fn half = [](Engine& e) { e.params[pOscPhase] = 188; };
         report("start_by_phase", std::fabs(cents(pitch(play(in.get(), 60, 100, 0.3), 0.05, 0.25), 220)) < 3 && std::fabs(cents(pitch(play(in.get(), 60, 100, 0.3, half), 0.05, 0.25), 880)) < 3);
+        // leaving 0 during a note: the sample starts over, also when it had ended
+        for (double when : { 0.2, 1.5 })
+        {
+            Engine e; setup(e, in.get()); e.params[pOscPhase] = 0; Buf y(size_t(when * sr)), z(9600); e.noteOn(60, 100); e.render(y.data(), uint32_t(y.size())); e.params[pOscPhase] = 188; e.render(z.data(), 9600);
+            const double a = rms(y, when - 0.1, when); snprintf(t, sizeof t, "level before %.4f, after %.4f, %.1f Hz", a, rms(z, 0.05, 0.19), pitch(z, 0.05, 0.19)); report("restart_during_a_note", (when < 1 ? a > 0.1 : a < 1e-4) && std::fabs(cents(pitch(z, 0.05, 0.19), 880)) < 5, t);
+        }
         report("one_audio_file", in->opened && in->wanted == 1 && std::fabs(cents(pitch(play(in.get(), 72, 100, 0.2), 0.03, 0.18), 440)) < 3);
     }
     {   // bad files: silent, nothing breaks

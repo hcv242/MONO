@@ -22,7 +22,7 @@ typedef std::vector<float> Buf;
 static Buf play(const std::function<void(Engine&)>& set, int samples = sr / 2, int note = 43, int vel = 90, int block = 64, bool song = false)
 {
     Engine e; e.setSampleRate(sr);
-    e.params[pPhaseReset] = 1;
+    e.params[pOscPhase] = 1;
     set(e);
     Buf x(static_cast<size_t>(samples));
     for (int p = 0; p < samples; p += block)
@@ -97,7 +97,7 @@ int main()
     }
     {   // Random: a new value for each note
         double lv[6]; bool differ = true;
-        Engine e; e.setSampleRate(sr); e.params[pPhaseReset] = 1; route(e, 0, kSrcRandom, kDstVolume, 100);
+        Engine e; e.setSampleRate(sr); e.params[pOscPhase] = 1; route(e, 0, kSrcRandom, kDstVolume, 100);
         for (int i = 0; i < 6; ++i)
         {
             Buf x(size_t(sr / 4)); e.noteOn(43, 127); e.render(x.data(), uint32_t(x.size())); e.noteOff(43);
@@ -119,6 +119,7 @@ int main()
                 auto f = [&](bool on) { return play([&](Engine& e) {
                     e.params[pFilterMode] = float(m); if (plaits) for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscWave)] = kWaveCount + 10; else if (dst >= kDstUniPhase && !late) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } if (dst >= kDstPitchAttack && !late) { e.params[pPitchDepth] = 12; e.params[pPAttack] = 20; } for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscSubLevel)] = -6; if (dst >= kDstCutoff2) { e.params[pF2Mode] = float(m); e.params[pFilterMode] = kFiltBypass; e.params[pF2Env] = 40; e.params[pF2Cutoff] = 300; e.params[pF2Key] = 50; e.params[pF2Vel] = 50; e.params[pF2Resonance] = 50; e.params[pF2Drive] = 10; } e.params[pDrive] = 10;
                     e.params[pFilterDrive] = 10; e.params[pAmpDecay] = dst == kDstAmpDecay || dst == kDstAmpDCurve ? 100 : 600;
+                    if (dst == kDstOsc1Phase) e.params[pOscPhase] = 181;            // from 0 or 1 degrees down there is only "free"
                     if (dst == kDstDriveTone && !on) e.params[pDriveTone] = amt;    // the knob itself at its ends
                     for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscAux)] = 50; e.params[pFilterKeyTrack] = 50; e.params[pFilterVel] = 50; e.params[pBellGain] = -12;
                     if (on) route(e, 0, kSrcVelocity, dst, amt); }, sr / 8); };

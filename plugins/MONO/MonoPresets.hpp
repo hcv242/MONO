@@ -77,6 +77,7 @@ struct PresetBank {
             c = eol ? eol + 1 : c + line.size();
             const int s = std::atoi(line.c_str()) - 1;
             if (s < 0 || s >= kPresetCount) continue;
+            float oldPhase = 0.0f; bool oldReset = false;      // up to 1.9.0 the phase counted from 0, with a switch for starting there
             int oldType = 0;      // versions 1.0.4 and 1.0.5 had LP / BP / HP as a parameter of its own
             size_t pos = line.find(' ');
             while (pos != std::string::npos)
@@ -91,6 +92,8 @@ struct PresetBank {
                     int (*change)(int) = nullptr;
                     if (sym == "filter_mode" || sym == "f2_mode") { change = newFilter; sym = sym == "f2_mode" ? "f2_model" : "filter_model"; }
                     else if (sym == "menv_dst" || (sym.size() == 8 && sym.compare(0, 3, "mod") == 0 && sym.compare(4, 4, "_dst") == 0)) { change = newDest; sym = sym.substr(0, 5) + "to"; }
+                    if (sym == "osc_phase") oldPhase = float(std::atof(tok.c_str() + eq + 1));
+                    if (sym == "phase_reset") oldReset = std::atof(tok.c_str() + eq + 1) > 0.5;
                     if (sym == "filter_type") oldType = std::max(0, std::min(2, std::atoi(tok.c_str() + eq + 1)));
                     for (int p = 0; p < kParamCount; ++p)
                     {
@@ -105,6 +108,7 @@ struct PresetBank {
                 pos = next;
             }
             if (oldType > 0 && slots[s][pFilterMode] >= 1.0f && slots[s][pFilterMode] <= float(kFiltModeCount)) slots[s][pFilterMode] += float(oldType * kFiltModeCount);
+            if (oldReset) slots[s][pOscPhase] = std::max(1.0f, std::min(360.0f, float(int(oldPhase + 1.5f))));
             saved[s] = true;
         }
     }

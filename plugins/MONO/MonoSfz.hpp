@@ -103,10 +103,10 @@ struct SfzVoice {
     static constexpr int kLayers = 8;
     struct Layer { const SfzRegion* r; double pos, rate, slack; float gain; bool looped; };
     Layer l[kLayers];
-    int count = 0;
+    int count = 0, chosen = 0;                  // still playing; all for this note (the finished ones are behind the others)
     bool started = false;
 
-    void clear() { count = 0; started = false; }
+    void clear() { count = chosen = 0; started = false; }
     static float fade(int v, const int* in, const int* out)
     {
         float g = 1.0f;
@@ -131,12 +131,14 @@ struct SfzVoice {
             l[count++] = { &r, double(r.offset), base, 1.0 - r.keytrack, g, false };
             if (count == kLayers) break;
         }
+        chosen = count;
     }
     void start(double part)                     // where in the samples to begin, 0..1
     {
         started = true;
         for (int i = 0; i < count; ++i) l[i].pos = l[i].r->offset + std::clamp(part, 0.0, 0.9999) * (l[i].r->end - l[i].r->offset);
     }
+    void again(double part) { count = chosen; for (int i = 0; i < count; ++i) l[i].looped = false; start(part); }
     // hz: the pitch now; key: the played note, with its glide
     double next(double hz, double key, double osSr, bool released, const SfzSinc& sinc)
     {
@@ -147,7 +149,7 @@ struct SfzVoice {
             const bool loop = r.loop == kSfzLoopOn || (r.loop == kSfzLoopSustain && !released);
             const double len = r.loopEnd - r.loopStart;
             if (loop && a.pos >= r.loopEnd) { a.pos = r.loopStart + std::fmod(a.pos - r.loopStart, len); a.looped = true; }
-            if (a.pos >= r.end) { l[i] = l[--count]; continue; }
+            if (a.pos >= r.end) { std::swap(l[i], l[--count]); continue; }
             const int at = int(a.pos), first = at - (SfzSinc::kTaps / 2 - 1), n = int(r.s->x.size());
             const double f = (a.pos - at) * SfzSinc::kSteps; const int k = int(f); const float m = float(f - k);
             const float* const h0 = sinc.h[k]; const float* const h1 = sinc.h[k + 1]; const float* const x = r.s->x.data();

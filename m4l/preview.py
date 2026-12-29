@@ -52,6 +52,7 @@ for b in bx:
         cy = y + 25.5 * w / 39.0 - r - S if b['activedialcolor'][3] == 0 else cy
         val = v['parameter_initial'][0]; us = v.get('parameter_unitstyle', 1)
         txt = (v['parameter_units'] % val) if us == 9 else {3: ('%.1f kHz' % (val / 1000) if val >= 1000 else '%.0f Hz' % val), 4: ('-inf dB' if val <= -60 else '%.1f dB' % val), 7: '%+d st' % val}.get(us, '%g' % val)
+        if b['varname'] == 'Osc Phase': txt = '%d deg' % (val - 0.5) if val >= 0.5 else 'FREE'
         ptext(txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30))
     elif mc == 'live.numbox':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)

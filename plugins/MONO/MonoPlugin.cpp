@@ -100,7 +100,6 @@ protected:
             p.hints |= kParameterIsBoolean | kParameterIsTrigger;
             break;
         case pVersion:      setEnum(2, [](int) { return String(MONO_VERSION); }); break;   // reads the same whatever its value
-        case pPhaseReset:
         case pOutPhase:
         case pIgnoreNoteOff:
             p.hints |= kParameterIsBoolean;
@@ -117,6 +116,7 @@ protected:
             else if (field == kLfoBipolar) p.hints |= kParameterIsBoolean;
         }
         if (index >= pSfzFirst && index <= pSfzLast) p.hints |= kParameterIsHidden;      // the device writes them
+        if (index == pSongDelay) p.hints |= kParameterIsHidden;
         if (index == pSfzState) p.hints = kParameterIsInteger | kParameterIsOutput;
         if (index >= pMod1Src && index <= pMod6Amt)
         {
@@ -182,6 +182,7 @@ protected:
         if (tp.bbt.valid && tp.bbt.ticksPerBeat > 0.0 && tp.bbt.beatType > 0.0f)
             ppq = (tp.bbt.barStartTick / tp.bbt.ticksPerBeat + (tp.bbt.beat - 1) + tp.bbt.tick / tp.bbt.ticksPerBeat)
                 * 4.0 / tp.bbt.beatType;
+        ppq -= double(fEngine.params[pSongDelay]) * tp.bbt.beatsPerMinute / 60000.0;
         fEngine.setTransport(tp.playing && tp.bbt.valid, ppq, tp.bbt.beatsPerMinute);
 
         for (uint32_t m = 0; m <= midiCount; ++m)

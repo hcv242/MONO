@@ -21,7 +21,7 @@ struct Note { double beat; int note; bool on; };
 static Buf play(const std::function<void(Engine&)>& set, double seconds = 1, int block = 64, bool song = true, std::vector<Note> notes = {{0, 43, true}})
 {
     Engine e; e.setSampleRate(sr);
-    e.params[pPhaseReset] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pWave] = kWaveSine; e.params[pAmpDecay] = kAmpDecayInf; e.params[pVelSens] = 0;
+    e.params[pOscPhase] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pWave] = kWaveSine; e.params[pAmpDecay] = kAmpDecayInf; e.params[pVelSens] = 0;
     set(e);
     Buf x(size_t(seconds * sr)); size_t next = 0;
     for (int p = 0; p < int(x.size()); p += block)
@@ -135,7 +135,7 @@ int main()
         {
             const bool plaits = l >= kLfoHarm && l <= kLfoAux;
             auto sound = [&](Engine& e) {
-                for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscWave)] = plaits ? float(kWaveCount + 10) : float(kWavePolySaw); e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscHarm)] = 30; e.params[oscParam(q, kOscTimbre)] = 30; e.params[oscParam(q, kOscMorph)] = 30; e.params[oscParam(q, kOscAux)] = 30; e.params[oscParam(q, kOscTune)] = float(q * 5); e.params[oscParam(q, kOscReset)] = 1; }
+                for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscWave)] = plaits ? float(kWaveCount + 10) : float(kWavePolySaw); e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscHarm)] = 30; e.params[oscParam(q, kOscTimbre)] = 30; e.params[oscParam(q, kOscMorph)] = 30; e.params[oscParam(q, kOscAux)] = 30; e.params[oscParam(q, kOscTune)] = float(q * 5); e.params[oscParam(q, kOscPhase)] = 1; }
                 e.params[pFilterMode] = kFiltFat24; e.params[pCutoffHz] = 300; e.params[pResonance] = 30; e.params[pFilterEnvAmt] = 30; };
             const Buf a = play(sound, 0.6);
             for (float dir : { 1.0f, -1.0f })
@@ -154,9 +154,47 @@ int main()
     // LFO 4 without a Plaits wave: the phase, 100 % = 360 degrees
     for (int o = 0; o < kOscs; ++o)
     {
-        auto two = [&, o](Engine& e) { for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscReset)] = 1; e.params[oscParam(q, kOscWave)] = q == o ? float(kWavePolySaw) : float(kWaveCount + 10); } };
-        const Buf a = play([&](Engine& e) { two(e); lfo(e, kLfoMorph, o, 25, 8, kLfoSync, {{0, 100, 0}}); }, 0.6), b = play([&](Engine& e) { two(e); e.params[oscParam(o, kOscPhase)] = 90; }, 0.6), c = play(two, 0.6);
+        auto two = [&, o](Engine& e) { for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscPhase)] = 1; e.params[oscParam(q, kOscWave)] = q == o ? float(kWavePolySaw) : float(kWaveCount + 10); } };
+        const Buf a = play([&](Engine& e) { two(e); lfo(e, kLfoMorph, o, 25, 8, kLfoSync, {{0, 100, 0}}); }, 0.6), b = play([&](Engine& e) { two(e); e.params[oscParam(o, kOscPhase)] = 91; }, 0.6), c = play(two, 0.6);
         std::snprintf(t, sizeof t, "osc %d: %.1e, against no LFO %.3f", o + 1, diff(a, b), diff(a, c)); report("lfo_4_morph_or_phase", diff(a, b) < 0.05 && diff(a, c) > 0.2, t);
+    }
+    // Osc Phase at 0 is free running; an LFO that takes it off 0 starts the oscillator over at that moment
+    {
+        // the LFO opens at beat 1 (0.5 s): what follows is the wave as at the start of a note, whatever came before
+        const Shape kick = {{0, 100, 0}, {383, 100, 0}, {384, 0, 0}, {767, 0, 0}};       // half a beat on, half free, every beat
+        for (int w : { int(kWavePolySaw), int(kWaveSine), int(kWaveAcidSaw) })
+            for (int uni = 0; uni < 2; ++uni)
+            {
+                auto sound = [&](Engine& e) { e.params[pWave] = float(w); e.params[pOscPhase] = 0; e.params[pSubLevel] = -6; e.params[pAmpDecay] = kAmpDecayInf; e.params[pFilterMode] = kFiltBypass;
+                    if (uni) { e.params[pUniMode] = kUniDetune; e.params[pUniVoices] = 3; e.params[pUniBlend] = 50; } };
+                // two notes of another pitch and start: with the restart, both sound the same in the same beat
+                auto run = [&](bool on, double at) { return play([&](Engine& e) { sound(e); if (on) lfo(e, kLfoMorph, 0, 0.5f, 8, kLfoSync, kick); }, 2, 64, true, {{0, 50, true}, {at, 50, false}, {at + 0.05, 43, true}}); };
+                auto apart = [&](const Buf& x, const Buf& y) { double d = 0; for (size_t i = size_t(1.01 * 48000); i < size_t(1.24 * 48000); ++i) d = std::max(d, std::fabs(double(x[i]) - y[i])); return d; };
+                const double locked = apart(run(true, 0.301), run(true, 0.4037)), free = apart(run(false, 0.301), run(false, 0.4037));
+                std::snprintf(t, sizeof t, "wave %d%s: apart %.5f with the restart, %.3f without", w, uni ? ", unison" : "", locked, free);
+                report("lfo_restarts_the_osc", locked < 2e-3 && free > 0.1, t);
+                const Buf x = run(true, 0.301), y = run(false, 0.301); double jx = 0, jy = 0;
+                if (w == kWaveSine) { for (size_t i = 24000; i < x.size(); ++i) { jx = std::max(jx, std::fabs(double(x[i]) - x[i - 1])); jy = std::max(jy, std::fabs(double(y[i]) - y[i - 1])); }
+                    std::snprintf(t, sizeof t, "largest step %.4f, without it %.4f", jx, jy); report("restart_does_not_click", jx < 4 * jy, t); }
+            }
+        // the phase it starts at: a knob at 91 with the LFO taking it to 0 (free) between the kicks starts at 90 degrees
+        const Shape gap = {{0, 0, 0}, {383, 0, 0}, {384, 100, 0}, {767, 100, 0}};
+        auto at = [&](float knob) { return play([&](Engine& e) { e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pOscPhase] = knob; lfo(e, kLfoMorph, 0, -100, 8, kLfoSync, gap); }, 2); };
+        for (float knob : { 1.0f, 91.0f, 181.0f })
+        {
+            // the same as a note that starts there at that moment
+            const Buf x = at(knob), y = play([&](Engine& e) { e.params[pOscPhase] = knob; }, 0.5); double d = 0, other = 0;
+            const Buf z = play([&](Engine& e) { e.params[pOscPhase] = knob + 4; }, 0.5);
+            for (size_t i = 960; i < 11000; ++i) { d = std::max(d, std::fabs(double(x[48000 + i]) - y[i])); other = std::max(other, std::fabs(double(z[i]) - y[i])); }
+            std::snprintf(t, sizeof t, "knob %.0f: %.5f from a note starting there, 4 degrees are %.3f", knob, d, other); report("restarts_at_the_knobs_phase", d < 0.1 * other, t);
+        }
+    }
+    // from locked to free by hand: the wave goes on where it is
+    {
+        Engine e; e.setSampleRate(48000); e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pOscPhase] = 91;
+        Buf x(24000); e.noteOn(43, 100); for (int i = 0; i < 24000; i += 64) { if (i == 12800) e.params[pOscPhase] = 0; e.render(&x[size_t(i)], uint32_t(std::min(64, 24000 - i))); }
+        double before = 0, after = 0; for (size_t i = 6000; i < 12000; ++i) before = std::max(before, std::fabs(double(x[i]) - x[i - 1])); for (size_t i = 12000; i < 20000; ++i) after = std::max(after, std::fabs(double(x[i]) - x[i - 1]));
+        std::snprintf(t, sizeof t, "largest step %.4f before, %.4f after", before, after); report("going_free_does_not_jump", after < 1.05 * before, t);
     }
     // ---- two filters
     auto filters = [&](float route, int m1, int m2, float hz1, float hz2, float q = 0) { return play([=](Engine& e) { e.params[pWave] = kWaveFatSaw; e.params[pFilterEnvAmt] = 0; e.params[pFilterMode] = float(m1); e.params[pCutoffHz] = hz1; e.params[pResonance] = q;
@@ -201,6 +239,7 @@ int main()
                 if (d >= kDstAmpSustain) { e.params[pFDecay] = 60; e.params[pPDecay] = 60; e.params[pAmpDecay] = 60; e.params[pAmpAttack] = e.params[pFAttack] = e.params[pPAttack] = 5;
                     e.params[pAmpSustain] = e.params[pFSustain] = e.params[pPSustain] = 50; e.params[pAmpRelease] = 200; e.params[pFRelease] = 100; e.params[pPRelease] = 100; }
                 e.params[pO1Aux] = 50;
+                if (d == kDstOsc1Phase) e.params[pOscPhase] = 181;
                 if (d >= kDstUniPhase && d <= kDstUniBlend) e.params[pUniMode] = d == kDstUniPhase ? kUniLock : kUniDetune;
             };
             const std::vector<Note> two = d >= kDstAmpSustain ? std::vector<Note>{{0, 43, true}, {0.7, 43, false}, {1, 48, true}, {1.6, 48, false}}

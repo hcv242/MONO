@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the device in the simulation of maxsim.py:
-  * presets: saved and restored; the ones saved with 1.6.0 to 1.8.0 are taken over
+  * presets: saved and restored; the ones saved with 1.6.0 to 1.9.0 are taken over
   * the file of the SFZ wave: chosen, sent, kept with the set and the presets, and what the plugin says about it
   * the ENV / MOD / LFO buttons: open panels sit side by side without gaps, closed ones are out of sight, the width fits
   * the tabs of OSC, FILTER, ENVELOPES and LFO, and the Plaits knobs: what belongs in view is there, and nothing lies over it
@@ -10,10 +10,10 @@ from maxsim import Device, LIVE, atoms, load
 P = load(); bad = []; new = Device(P).start(); new.take(); box = new.box
 
 # ---- presets of 1.6.0 to 1.8.0: 32 of them, in the order of that time (its device is in the repository's history; the names are repeated here)
-src = open("m4l/make_amxd.py").read(); a = src.index("PRESET_ORDER = ["); env = {}
+src = open("m4l/make_amxd.py").read(); a = src.index("V3_ORDER = ["); env = {}
 exec(src[a:src.index("_found = {}", a)], env)
-OLD, NEW = env["OLD_ORDER"], env["PRESET_ORDER"]
-assert len(OLD) == 115
+OLD, V3, NEW = env["OLD_ORDER"], env["V3_ORDER"], env["PRESET_ORDER"]
+assert len(OLD) == 115 and len(V3) == 91
 lim = {}
 for b in box.values():
     v = b.get("saved_attribute_attributes", {}).get("valueof", {})
@@ -25,20 +25,22 @@ DEST = ("Off", "Pitch", "Osc Level", None, "Sub Level", "Cutoff", "Resonance", "
         "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve", "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
         None, "Osc Phase") + (None,) * 9 + ("Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel")
 enum = lambda n: box[new.name[n]]["saved_attribute_attributes"]["valueof"]["parameter_enum"]
-for nv in (115, 109):                                    # the lengths there were
+for ORDER, key, nv in ((V3, "Preset Data 3", 91), (OLD, "Preset Data 2", 115), (OLD, "Preset Data 2", 109)):      # the lengths there were
     data, want = [], []
     for s in range(32):
         row, w = [], dict(start)
-        for k, n in enumerate(OLD[:nv]):
+        for k, n in enumerate(ORDER[:nv]):
             if not n: row.append(s * k % 7); continue
+            if n == "Phase Reset": row.append(s % 2); w["Osc Phase"] = min(360, int(w["Osc Phase"] + 1.5)) if s % 2 else 0; continue
             lo, hi = lim[n]; v = lo + (s * 7 + k * 3) % 32 / 31 * (hi - lo)
             if isinstance(start[n], int): v = int(v)
-            if n.endswith(" To"): v = (s * 5 + k) % 66; w[n] = enum(n).index(DEST[v] or "Off")
+            if ORDER is V3: w[n] = v
+            elif n.endswith(" To"): v = (s * 5 + k) % 66; w[n] = enum(n).index(DEST[v] or "Off")
             elif n in ("Filter Type", "F2 Type"): v = (s * 3 + k) % 41; w[n] = 0 if v == 27 else v + (v < 27)
             else: w[n] = v
             row.append(v)
         data += ["Old%d" % (s + 1)] + row; want.append(w)
-    d = Device(P, {"Preset Data 2": data}).start(); d.flush()
+    d = Device(P, {key: data}).start(); d.flush()
     for s in (0, 5, 17, 31):
         d.out(top(d), 0, [s]); d.flush()
         for n in NEW:
@@ -58,7 +60,7 @@ d = Device(P, kept).start(); d.out(top(d), 0, [6]); d.flush()
 if any(abs(d.value(n) - chosen[n]) > 1e-6 * abs(chosen[n]) for n in NEW): bad.append("a saved preset doesn't come back")
 d.out(top(d), 0, [5]); d.flush()
 if any(abs(d.value(n) - want[5][n]) > 1e-6 * max(1, abs(want[5][n])) for n in NEW): bad.append("the old presets are gone after a save")
-print("presets: %d values each; those of 1.6.0 to 1.8.0 are taken over" % len(NEW))
+print("presets: %d values each; those of 1.6.0 to 1.9.0 are taken over" % len(NEW))
 
 # ---- the file of the SFZ wave
 d = Device(P).start(); have = {}
@@ -96,6 +98,17 @@ kept_ = {v["parameter_longname"]: d.S[i]["v"] for i, b in box.items() for v in [
 have.clear(); d = Device(P, kept_).start(); check(sent(d) >= 120 and path() == B, "the file isn't there after opening the set"); d.out(top(d), 0, [2]); sent(d); check(path() == A, "the file of a preset isn't there after opening the set")
 check(pick(d, "/" + "x" * 300) == 0 and path() == A, "a path that is too long is sent"); check(pick(d, "/" + "é" * 119 + "x") == 120 and len(path()) == 121, "240 bytes don't fit")
 print("SFZ file: checked"); Device._send = keep
+
+# ---- PHASE: 0 reads FREE, from there on degrees + 1
+d = Device(P).start(); d.flush(); r = box[d.name["Osc Phase"]]["presentation_rect"]; texts = []
+lab = [i for i, b in box.items() if b["maxclass"] == "live.comment" and b.get("presentation") and abs(b["presentation_rect"][0] - (r[0] - 10)) < .1 and abs(b["presentation_rect"][1] - (r[1] + 25.2)) < .1]
+def spy2(self, i, n, m):
+    if i in lab: texts.append(" ".join(map(str, m[1:])))
+    keep(self, i, n, m)
+Device._send = spy2
+for v in (0, 1, 91, 360, 0): d.set("Osc Phase", v); d.flush()
+Device._send = keep
+if [q for q in texts if q][-5:] != ["FREE", "0 deg", "90 deg", "359 deg", "FREE"]: bad.append("PHASE reads %s" % texts)
 
 # ---- every control shows its own unit in Live's automation: nothing but these may be a bare number
 for b in box.values():

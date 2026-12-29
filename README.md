@@ -17,7 +17,7 @@ Todo o processamento (oscilador, envelopes, filtros e drive) corre a **4x** a ta
 e é decimado com um FIR de 127 coeficientes (Kaiser). Latência: ~15 samples (0,3 ms a 44,1 kHz).
 
 ## Oscilador
-Onda, LEVEL, TUNE, VEL, SUB, PHASE, a onda do sub e RESET. Desde a 1.9.0 há só um: os osc 2 e 3 saíram, e com eles os seus parâmetros, automação e destinos na mod matrix.
+Onda, LEVEL, TUNE, VEL, SUB, PHASE e a onda do sub. Desde a 1.9.0 há só um: os osc 2 e 3 saíram, e com eles os seus parâmetros, automação e destinos na mod matrix.
 
 Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
 
@@ -35,13 +35,13 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Com uma destas ondas os knobs VEL, SUB e PHASE passam a HARM, TIMBRE e MORPH, e aparece AUX (da saída principal do modelo
   para a segunda). LEVEL e TUNE ficam. Os três valores escondidos mantêm-se e continuam a actuar.
   Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
-  As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). RESET e PHASE funcionam nos modelos contínuos.
+  As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). PHASE funciona nos modelos contínuos.
   O Unison não actua nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
 * **SFZ** (a última onda): um instrumento de samples. O botão LOAD escolhe um ficheiro `.sfz`, ou um único ficheiro de áudio, que fica em todas as teclas. O nome aparece na barra do módulo e por baixo do botão o resultado (`12 LOADED`, `10 OF 12`, `NOT FOUND`…).
   * Samples em WAV, AIFF, FLAC, MP3 e OGG, em mono (o stereo é somado). Limite: 1 GB por instrumento depois de descodificado; tudo fica na memória.
   * Do formato SFZ: `sample`, `default_path`, `#define`, `#include`, teclas e velocities (`lokey`…`hivel`), crossfades, `pitch_keycenter`, `pitch_keytrack`, `tune`, `transpose`, `volume`, `amplitude`, `offset`, `end`, loops (também os do ficheiro WAV), round robin (`seq_*`), aleatório (`lorand`, `hirand`), key switches (`sw_*`) e regiões por CC na posição inicial. Até 8 camadas por nota.
   * Fica de fora: os envelopes, filtros, LFOs, pan e efeitos do ficheiro (usam-se os do MONO), as amostras de release (`trigger=release`), os `*sine` / `*silence` e o streaming do disco. O Unison não actua.
-  * O knob PHASE chama-se START: em que parte do sample a nota começa (360° = o fim). O LFO 4, `Osc Phase` na matriz e a automação mexem no mesmo.
+  * O knob PHASE chama-se START: em que parte do sample a nota começa (1 ou FREE = o início, 360 = o fim). Quando sai de 0 a meio de uma nota, o sample recomeça. O LFO 4, `Osc Phase` na matriz e a automação mexem no mesmo.
   * **Cópia própria**: ao carregar, o MONO guarda uma cópia de todos os ficheiros do instrumento em `~/Library/Application Support/MONO/Samples` (Windows: `%APPDATA%\MONO\Samples`), um `.monosfz` por instrumento. Se os originais mudarem de sítio ou forem apagados, usa a cópia. A cópia fica neste computador, não dentro do set: num outro computador é preciso ter lá os ficheiros. Os `.monosfz` que já não sirvam podem ser apagados à mão.
   * O ficheiro escolhido fica guardado com o set e com cada preset. Um preset gravado antes de escolher um ficheiro não o muda.
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
@@ -50,12 +50,15 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   do osc 1, por isso segue o glide, o bend e o envelope de pitch sem se soltar. PHASE é o ângulo de cada cópia para a seguinte; BLEND o nível das cópias.
   O nível total é compensado. Com `Off` o som é exactamente o de antes.
   * `Phase Lock`: todas na mesma altura, presas ao osc 1. PHASE muda o timbre (2 saws a 180° = uma oitava acima); com um envelope em `Uni Phase` na mod matrix soa a PWM. Com vozes e fase que se cancelam (2 a 180° num seno, 3 a 120°) o som desaparece ou fica fino.
-  * `Detune`: cópias espalhadas até ±DETUNE cents. PHASE é a fase com que começam. Com RESET desligado continuam de nota para nota.
+  * `Detune`: cópias espalhadas até ±DETUNE cents. PHASE é a fase com que começam. Com o PHASE do oscilador a 0 (FREE) continuam de nota para nota.
   * `Drift`: cada cópia vagueia devagar até ±DETUNE cents, como VCOs antigos.
   * `Beat Sync`: cópias a um número fixo de Hz umas das outras: o som repete-se uma vez por RATE, em qualquer nota, preso à posição da música.
   * `Octaves`, `Fifths`, `Harmonics`: razões exactas (oitavas acima e abaixo; quintas e oitavas; harmónicos 2 a 8), presas em fase ao osc 1.
-* **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
-  Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
+* **Fase** (knob PHASE, parâmetro `Osc Phase`): **0 = FREE**, o oscilador corre livre e cada nota apanha-o onde ele estiver. **1 = 0°, 2 = 1°, … 360 = 359°**: cada nota começa nessa fase.
+  (Até à 1.9.0 havia um botão RESET; os presets antigos são convertidos, a automação da fase não: precisa de mais 1.)
+  * **Recomeçar com o kick**: sempre que o valor (knob, automação, LFO 4 ou matriz, tudo somado) sai de 0, o oscilador recomeça nesse instante, também a meio de uma nota, com o sub, o unison, o modelo Plaits ou o sample. Enquanto não volta a 0, mudar o valor roda a onda; de volta a 0 a onda continua de onde está, sem salto.
+  * Com o LFO 4 em `Sync`: PHASE a 0 e um impulso desenhado em cima de cada kick; a fase é DEPTH × 360 − 1 graus. Para uma fase exacta: PHASE no valor desejado (1 = 0°, 91 = 90°), DEPTH a −100 % e a forma no máximo, caindo a 0 em cima do kick. O recomeço não espera pelo SMOOTH.
+  * Os LFOs em `Sync` seguem a posição da música atrasada os mesmos 3 ms das notas do device (parâmetro `Song Delay`, enviado pelo device), para que o recomeço caia em cima do kick depois da compensação de latência do Live.
   Para automatizar a fase nota a nota: no plugin VST3, uma mudança de parâmetro no mesmo bloco de áudio da nota (ou antes) é sempre aplicada antes da nota. No device Max for Live, as notas esperam 3 ms antes de chegar ao plugin, para que a automação enviada pelo Live ao mesmo tempo chegue primeiro (0 ms falhava, e buffers de áudio maiores precisavam de mais de 1 ms); o device declara esse atraso ao Live como latência (Defined Latency, em amostras), por isso a Delay Compensation do Live alinha o MONO com as outras pistas automaticamente.
   0° = passagem por zero a subir.
 * **Play Mode** (menu do módulo PLAY): `Legato` (por defeito) e `Retrig` tocam uma nota de cada vez; `Poly` toca acordes.
@@ -107,7 +110,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Volume | o dobro (+6 dB); −1 = silêncio |
 | Uni Phase, Uni Detune, Uni Blend | +180°, +50 cents, +100 % |
 | Harmonics, Timbre, Morph, Aux | a gama inteira do knob (só nas ondas Plaits) |
-| Osc Phase | +360° (na onda SFZ: onde o sample começa) |
+| Osc Phase | +360 (somado ao knob: 0 = livre, 1 = 0°; na onda SFZ: onde o sample começa) |
 | Glide, Amp / Flt / Pit Attack, Sustain e Release, Pit Decay | o knob do princípio ao fim |
 | Filter Key, Filter Vel, Flt 2 Key, Flt 2 Vel | +100 % |
 | Mud | +24 dB (negativo: mais corte) |
@@ -136,7 +139,7 @@ Oito LFOs, um em cada separador do painel LFO (botão LFO). Tudo corre dentro do
 | 7 | Resonance do filtro 1 | ±100 % |
 | 8 | Env do filtro 1 (quanto o envelope abre o cutoff) | ±96 st |
 
-* Com `Sync`, uma forma em degraus (Stairs, Random Steps) no LFO 4 dá a cada passo a sua fase; com RESET ligado, a nota começa na fase do knob PHASE mais a do LFO.
+* Com `Sync`, uma forma em degraus (Stairs, Random Steps) no LFO 4 dá a cada passo a sua fase; a nota começa na fase do knob PHASE mais a do LFO, e quando a soma sai de 0 o oscilador recomeça.
 * As quantidades e as definições são parâmetros do Live (automatizáveis). As formas ficam guardadas com o set e com os presets.
 
 O Vel Sens só conta no começo de cada nota, por isso não é um destino.
@@ -160,9 +163,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
 | | O1 Harmonics, Timbre, Morph, Aux | 0 … 100 % | controlos das ondas Plaits |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
-| | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |
-| | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
+| | Osc Phase | 0 … 360 | 0 = corre livre (por defeito); 1 = 0°, 2 = 1°, … 360 = 359° |
 | | Glide | 0 … 2000 **ms** | só nas notas sobrepostas; em todas com `Glide Mode` em Always |
 | | Tune | ±12 st | semitons; as casas decimais são cents (7,25 = 7 semitons e 25 cents) |
 | | Velocity Sens | 0 … 100 % | |
@@ -320,7 +322,7 @@ depois corre `python3 m4l/make_amxd.py m4l/MONO.amxd`. `python3 tools/check_vers
 * `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros, MIDI e programas).
 * `plugins/MONO/MonoPresets.hpp`: os 32 slots de preset (guardar, chamar, gravar no estado do plugin).
 * `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3) e liga o Program Change MIDI aos programas no VST3.
-* `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e do Phase Reset).
+* `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e da fase de arranque).
 * `tools/sfz_test.cpp`: testes da onda SFZ (afinação, camadas, loops, key switches, a cópia própria, ficheiros estragados).
 * `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros.
 

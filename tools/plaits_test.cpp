@@ -21,7 +21,7 @@ static std::unique_ptr<Engine> engine(int model, double sr)
 {
     auto e = std::make_unique<Engine>(); e->setSampleRate(sr);
     e->params[pWave] = float(kWaveCount + model); e->params[pFilterMode] = kFiltBypass; e->params[pPitchDepth] = 0;
-    e->params[pAmpDecay] = kAmpDecayInf; e->params[pPhaseReset] = 1;
+    e->params[pAmpDecay] = kAmpDecayInf; e->params[pOscPhase] = 1;
     return e;
 }
 static Buf play(Engine& e, int note, size_t n, int block = 256)
@@ -91,7 +91,7 @@ int main()
         const Buf a = play(*e, 40, 9600); e->noteOff(40); play(*e, 52, 7777); e->noteOff(52);
         Buf gap(2400); e->render(gap.data(), 2400);
         const Buf b = play(*e, 40, 9600);
-        auto e2 = engine(m, sr); e2->params[pAmpDecay] = 300; e2->params[pOscPhase] = 120;
+        auto e2 = engine(m, sr); e2->params[pAmpDecay] = 300; e2->params[pOscPhase] = 121;
         const Buf c = play(*e2, 40, 9600);
         snprintf(t, sizeof t, "%s: repeated note differs by %.1e, phase 120 deg by %.2f", kPlaitsNames[m], diff(a, b), diff(a, c));
         report("reset_and_phase", diff(a, b) < 2e-3 && diff(a, c) > 0.02, t);
@@ -110,13 +110,20 @@ int main()
         report(std::string("to_") + kModDstNames[kDstO1Harm + k], diff(run(0), run(60)) > 0.05, t);
     }
     {   // a new note cuts the last one without a click: a low sine-like tone, no step above what its waves make
-        auto e = engine(10, sr); e->params[pPhaseReset] = 0; e->params[pAmpAttack] = 5; e->params[pO1Timbre] = 0; e->params[pO1Harm] = 50;
+        auto e = engine(10, sr); e->params[pOscPhase] = 0; e->params[pAmpAttack] = 5; e->params[pO1Timbre] = 0; e->params[pO1Harm] = 50;
         Buf x = play(*e, 33, 9600); double inside = 0; for (size_t i = 2401; i < x.size(); ++i) inside = std::max(inside, std::fabs(double(x[i]) - x[i - 1]));
         double step = 0; float last = x.back();
         for (int n = 0; n < 8; ++n) { e->noteOff(33); const Buf y = play(*e, 33, 3000 + size_t(n) * 111); for (size_t i = 0; i < y.size(); ++i) { step = std::max(step, std::fabs(double(y[i]) - last)); last = y[i]; } }
         snprintf(t, sizeof t, "largest step %.4f, inside a note %.4f", step, inside); report("retrigger", step < std::max(0.03, 2.5 * inside), t);
     }
+    {   // Osc Phase leaving 0 during a note starts the model over: two different pasts, the same from there on
+        auto run = [&](size_t before) { auto e = engine(10, sr); e->params[pOscPhase] = 0; e->params[pO1Harm] = 50; e->params[pAmpDecay] = kAmpDecayInf; play(*e, 45, before); e->params[pOscPhase] = 1; Buf y(4800); e->render(y.data(), 4800); return y; };
+        const Buf a = run(9600), b = run(9984); double d = 0, m = 0; for (size_t i = 2400; i < 4800; ++i) { d = std::max(d, std::fabs(double(a[i]) - b[i])); m = std::max(m, std::fabs(double(a[i]))); }
+        snprintf(t, sizeof t, "apart %.4f of %.3f", d, m); report("restart_during_a_note", m > 0.05 && d < 0.05 * m, t);
+    }
     {   // plugin presets: old ones load, new ones come back
+        { PresetBank bank; bank.deserialize("1 osc_phase=90 phase_reset=1\n2 osc_phase=90 phase_reset=0\n4 osc_phase=360 phase_reset=1\n5 osc_start=91\n"); float q[5][kParamCount]; for (int s : { 0, 1, 3, 4 }) bank.recall(s, q[s]);
+          report("old_phase_presets", q[0][pOscPhase] == 91 && q[1][pOscPhase] == 0 && q[3][pOscPhase] == 360 && q[4][pOscPhase] == 91); }
         PresetBank bank; float p[kParamCount]; bank.deserialize("3 osc_wave=5\n"); bank.recall(2, p);
         const bool old = p[pWave] == 5 && p[pO1Timbre] == 50;
         p[pWave] = 30; p[pO1Morph] = 12; bank.store(4, p); PresetBank again; again.deserialize(bank.serialize().c_str()); again.recall(4, p);

@@ -38,7 +38,7 @@ int main(int argc, char** argv)
     std::vector<Test> tests = {
         {"01_all_waves", {}, {}, true},
         {"01b_all_waves_sub_sine", {{pSubLevel, -6}, {pSubWave, kSubSine}}, {}, true},
-        {"01c_all_waves_sub_square_reset90", {{pSubLevel, -6}, {pSubWave, kSubSquare}, {pPhaseReset, 1}, {pOscPhase, 90}}, {}, true},
+        {"01c_all_waves_sub_square_reset90", {{pSubLevel, -6}, {pSubWave, kSubSquare}, {pOscPhase, 91}}, {}, true},
         {"02_pitch_env_+24st", {{pPitchDepth, 24}, {pPDecay, 40}, {pPDecayCurve, 70}}, {}, false},
         {"03_amp_short_decay", {{pAmpDecay, 120}, {pAmpDecayCurve, -80}}, {}, false},
         {"04_juno24_env_sweep", {{pFilterMode, kFiltJuno24}, {pCutoff, 80}, {pResonance, 60}, {pFilterEnvAmt, 72}, {pFDecay, 150}}, {}, false},
@@ -106,7 +106,7 @@ int main(int argc, char** argv)
     {
         Engine e;
         e.setSampleRate(sr);
-        e.params[pWave] = kWaveAcidSaw; e.params[pSubLevel] = -6; e.params[pPhaseReset] = float(reset); e.params[pOscPhase] = 45; e.params[pAmpDecay] = 200;
+        e.params[pWave] = kWaveAcidSaw; e.params[pSubLevel] = -6; e.params[pOscPhase] = reset ? 46 : 0; e.params[pAmpDecay] = 200;
         std::vector<float> a(sr / 4), b(sr / 4);
         e.noteOn(kRootNote, 110); e.render(a.data(), uint32_t(a.size()));
         for (int k = 0; k < 3; ++k) e.render(b.data(), uint32_t(b.size()));   // let it run so the voice is gone
@@ -216,7 +216,7 @@ int main(int argc, char** argv)
     // Sine: on pitch from the first cycle (no 808 drop) and free of harmonics
     {
         Engine e; e.setSampleRate(sr);
-        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pAmpAttack] = 0; e.params[pPhaseReset] = 1;
+        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pAmpAttack] = 0; e.params[pOscPhase] = 1;
         e.params[pAmpDecay] = kAmpDecayInf;
         std::vector<float> x(static_cast<size_t>(sr));
         e.noteOn(45, 127); e.render(x.data(), uint32_t(x.size()));   // 110 Hz
@@ -301,7 +301,7 @@ int main(int argc, char** argv)
         Engine e;
         e.setSampleRate(sr);
         e.params[pWave] = kWave808Sine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0;
-        e.params[pAmpDecay] = 2000; e.params[pAmpDecayCurve] = 0; e.params[pPhaseReset] = 1;
+        e.params[pAmpDecay] = 2000; e.params[pAmpDecayCurve] = 0; e.params[pOscPhase] = 1;
         std::vector<float> x(size_t(sr / 2));
         e.noteOn(45, 127);   // 110 Hz
         e.render(x.data(), uint32_t(x.size()));
@@ -421,7 +421,7 @@ int main(int argc, char** argv)
         auto play = [&](float knob, float hz, float res)
         {
             Engine e; e.setSampleRate(sr);
-            e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = float(mode); e.params[pPhaseReset] = 1; e.params[pResonance] = res;
+            e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = float(mode); e.params[pOscPhase] = 1; e.params[pResonance] = res;
             e.params[pCutoff] = knob; e.params[pCutoffHz] = hz;
             std::vector<float> x(sr / 4); e.noteOn(40, 127); e.render(x.data(), uint32_t(x.size())); return x;
         };
@@ -439,7 +439,7 @@ int main(int argc, char** argv)
         auto setup = [&](Engine& e) {
             e.setSampleRate(sr);
             e.params[pWave] = kWavePolySquare; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0;
-            e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pPhaseReset] = 1;
+            e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pOscPhase] = 1;
         };
         auto hz = [&](const std::vector<float>& x, size_t a, size_t b) {
             size_t first = 0, last = 0; int c = 0;

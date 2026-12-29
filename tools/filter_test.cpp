@@ -17,7 +17,7 @@ static double db(const D& y, double hz) { std::complex<double> s = 0, w = std::p
 static std::string fmt(std::initializer_list<double> v) { std::string s; char t[32]; for (double x : v) { std::snprintf(t, sizeof t, "%.1f ", x); s += t; } return s; }
 static std::vector<float> play(const std::function<void(Engine&)>& set, double secs = 0.6, double sr = 48000, int note = 40)
 {
-    Engine e; e.setSampleRate(sr); e.params[pWave] = kWaveFatSaw; e.params[pAmpDecay] = kAmpDecayInf; e.params[pFilterEnvAmt] = 0; e.params[pPhaseReset] = 1; set(e);
+    Engine e; e.setSampleRate(sr); e.params[pWave] = kWaveFatSaw; e.params[pAmpDecay] = kAmpDecayInf; e.params[pFilterEnvAmt] = 0; e.params[pOscPhase] = 1; set(e);
     std::vector<float> x(size_t(sr * secs)); e.noteOn(note, 110); for (size_t i = 0; i < x.size(); i += 64) e.render(x.data() + i, uint32_t(std::min<size_t>(64, x.size() - i))); return x;
 }
 static double rms(const std::vector<float>& x, size_t a = 0) { double s = 0; for (size_t i = a; i < x.size(); ++i) s += double(x[i]) * x[i]; return std::sqrt(s / double(x.size() - a)); }
@@ -83,7 +83,7 @@ int main()
     report("everything_up_stays_sane", wild == 0 && dead == 0);
     for (int t = 0; t < kFxCount; ++t)
     {   // the second note of an engine is the same as the first of a new one: nothing is left in the filter
-        auto set = [=](Engine& e) { e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = float(kFiltFx + t); e.params[pCutoffHz] = 200; e.params[pResonance] = 70; e.params[pPhaseReset] = 1; e.params[pAmpDecay] = kAmpDecayInf; };
+        auto set = [=](Engine& e) { e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = float(kFiltFx + t); e.params[pCutoffHz] = 200; e.params[pResonance] = 70; e.params[pOscPhase] = 1; e.params[pAmpDecay] = kAmpDecayInf; };
         Engine a, b; a.setSampleRate(48000); b.setSampleRate(48000); set(a); set(b); std::vector<float> x(9600), y(9600), z(19200);
         a.noteOn(52, 100); a.render(z.data(), 9600); a.noteOff(52); a.render(z.data(), 19200); a.noteOn(40, 100); b.render(z.data(), 19200); b.noteOn(40, 100); a.render(x.data(), 9600); b.render(y.data(), 9600);
         double d = 0; for (size_t i = 0; i < 9600; ++i) d = std::max(d, std::fabs(double(x[i]) - y[i])); if (d > 1e-3) { ++block; std::printf("  %s: %.4f\n", kFxNames[t], d); }

@@ -21,6 +21,7 @@ print("%d plugin parameters, %d sent by the device" % (len(params), len(sent)))
 d.start(); start = {}
 for n, v in d.take(): start[n] = v
 for n in sent & set(info):
+    if n == "Song Delay": continue             # as long as the device holds the notes back
     if n not in start: n.startswith("SFZ ") or bad.append("%s isn't sent on load" % n)
     elif n.startswith("SFZ "): bad.append("a path is sent, but no file was chosen")
     elif n == "Cutoff Hz": pass                # the lowest value in the plugin means "use Cutoff" (sets from before 1.0.8)
@@ -28,12 +29,13 @@ for n in sent & set(info):
 seen = set()
 for i, b in d.box.items():
     v = b.get("saved_attribute_attributes", {}).get("valueof", {}); ln = v.get("parameter_longname")
+    # (the Note Delay control is hidden; the plugin's Song Delay has to follow it)
     if b["maxclass"] not in LIVE or not ln or v.get("parameter_invisible"): continue
     was = d.S[i]["v"]
     lo, hi = (0, len(v["parameter_enum"]) - 1) if "parameter_enum" in v else (v["parameter_mmin"], v["parameter_mmax"])
     for x in (lo, hi, was):
         d.take(); d.send(i, 0, [x]); got = [q for q in d.take() if q[0] in info]; d.flush(); d.take()
-        if ln in ("Note Delay", "Preset Slot"): continue
+        if ln == "Preset Slot": continue
         if len(got) != 1: bad.append("%s sends %s" % (ln, got)); break
         n, y = got[0]; seen.add(n)
         if not -1e-6 <= y <= 1 + 1e-6: bad.append("%s = %g sends %g" % (ln, x, y)); break

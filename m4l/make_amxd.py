@@ -340,6 +340,13 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
         dec1_signed(dial, "dB")
     elif unitstyle == 5:
         integer(dial, "", appendsym="%")
+    elif unitstyle == 96:                      # Osc Phase: 0 is free, from there on degrees + 1
+        sp = o("split 0. 0.4999", outs=2, ins=3)
+        inf = o("t b"); msg = message("set FREE", P[0] + 120, P[1], 90)
+        connect(dial, 0, sp, 0); connect(sp, 0, inf, 0); connect(inf, 0, msg, 0); connect(msg, 0, lab, 0)
+        k = o("expr $f1 - 1.")
+        connect(sp, 1, k, 0)
+        integer(k, "deg")
     elif unitstyle == 97:                      # semitones and cents
         dec1_signed(dial, "st", 100)
     elif unitstyle == 7:
@@ -642,13 +649,12 @@ WAVEM = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(WAVEM, len(WAVES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 level_knob(O0, ROW1_Y, "Osc Level dB", "Level", 0, "LEVEL")   # silence .. 0 dB (centre) .. +6 dB
 knob_at(O1, ROW1_Y, "Tune", "Tune", -12, 12, 0, 0, "TUNE", 97, "%.2f st", saved_style=9)      # semitones, the decimals are cents
-# bottom row: sub wave, one octave down (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
+# bottom row: sub wave, one octave down (SQR / SINE)
 cycle_box("Sub Wave", "SubWave", ["Square", "Sine"], ["SQR", "SINE"], 1, [O0, KEY_Y, 39, 12], 3400, 700)
-toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 _b = len(boxes)
 knob_at(O2, ROW1_Y, "Velocity Sens", "Vel", 0, 100, 50, 0,  "VEL", 5)
 level_knob(O0, ROW2_Y, "Sub Level dB", "Sub", -60, "SUB")
-knob_at(O1, ROW2_Y, "Osc Phase", "Phase", 0, 360, 0, 0, "PHASE", 9, "%.0f deg")         # start phase when RESET is on
+knob_at(O1, ROW2_Y, "Osc Phase", "Phase", 0, 360, 0, 0, "PHASE", 96, "%.0f", saved_style=9)     # 0 = free running, 1 = 0 degrees, 2 = 1 degree ...
 _c = len(boxes)
 for _n, _s, _i, _cx, _cy, _t in (("Harmonics", "Harmo", 50, O2, ROW1_Y, "HARM"), ("Timbre", "Timbre", 50, O0, ROW2_Y, "TIMBRE"),
                                  ("Morph", "Morph", 50, O1, ROW2_Y, "MORPH"), ("Aux", "Aux", 0, O2, ROW2_Y, "AUX")):
@@ -676,6 +682,7 @@ _nd = add({"maxclass": "live.numbox", "varname": "Note Delay",
            "tricolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
            "saved_attribute_attributes": saved("Note Delay", "NoteDly", 0, 0, 20, NOTE_DELAY, 9, "DLY %.0f")})
 connect(_nd, 0, NPIPE, 3)
+wire_param(_nd, "Song Delay", 0, 20, 0, _ndx, _ndy + 700, refresh=False)       # the LFOs follow the song: they wait as long as the notes
 connect(TRIG, 0, _nd, 0)                     # re-send the saved delay on load
 # report the delay to Live as the device's latency (in samples) so Delay Compensation lines MONO up with the
 # other tracks: Note Delay ms x sample rate -> "latency N" -> thispatcher (deferred, as on device load the
@@ -1376,8 +1383,7 @@ INT_CLASSES = ("live.menu", "live.tab", "live.text")
 # The order of the values inside a stored preset. Append-only: sets and device presets saved by an older version hold
 # a shorter list, and get the default values for whatever was added since. Never reorder, rename or remove an entry;
 # put a new sound control at the end. The LFOs are kept apart (see below).
-PRESET_ORDER = [
-    # 1.9.0
+V3_ORDER = [                                   # 1.9.0, kept in the pattr "presetdata3"
     "Wave", "Osc Level dB", "Tune", "Velocity Sens", "Sub Level dB", "Osc Phase", "Sub Wave", "Phase Reset",
     "O1 Harmonics", "O1 Timbre", "O1 Morph", "O1 Aux",
     "Ignore Note Off", "Unison", "Unison Voices", "Unison Phase", "Unison Detune", "Unison Rate", "Unison Blend",
@@ -1387,10 +1393,11 @@ PRESET_ORDER = [
     "Drive Type", "Drive", "Drive Tone", "Drive Position", "Output", "Output Phase", "Bell Gain"] + [
     "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch", "Mod") for _n in ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve")] + [
     "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")]
-PRESET_FIRST = 91                              # number of values in the oldest presets of this kind
+PRESET_ORDER = [_n for _n in V3_ORDER if _n != "Phase Reset"]     # since 1.10.0 a part of Osc Phase
+PRESET_FIRST = 90                              # number of values in the oldest presets of this kind
 # The list of 1.6.0 to 1.8.0 (kept in the pattr "presetdata2"): it had two more oscillators, which are left out, and other lists of
 # filters and destinations.
-OLD_ORDER = PRESET_ORDER[:12] + [""] * 24 + PRESET_ORDER[12:91]
+OLD_ORDER = V3_ORDER[:12] + [""] * 24 + V3_ORDER[12:]
 OLD_FIRST = 109                                # number of values in the oldest of those
 OLD_FILTER = "expr ($i1 < 27) * ($i1 + 1) + ($i1 > 27) * $i1"
 _gone = [3, 17, 21, 22, 23, 25, 26, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59]            # as newDest() in the plugin
@@ -1419,10 +1426,10 @@ def pmsg(text, dx, dy, w=110):
 
 # -- storage
 COLL = pobj("coll ---monopresets", 0, 0, 130, ins=1, outs=4, outtype=["", "", "", "bang"])
-PDATA = pobj("pattr presetdata3", 0, 400, 120, ins=1, outs=3)
+PDATA = pobj("pattr presetdata4", 0, 400, 120, ins=1, outs=3)
 _restyle(PDATA, parameter_enable=1,
          saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0},
-         saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Data 3", "parameter_shortname": "Presets",
+         saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Data 4", "parameter_shortname": "Presets",
                                                  "parameter_type": 3, "parameter_invisible": 1,
                                                  "parameter_initial_enable": 0}})
 # current values of every sound control (each control's output keeps its inlet up to date). pack, not pak: pak
@@ -1602,48 +1609,58 @@ connect(RSCH, 0, RSACC, 0); connect(RSACC, 0, RSINC, 0); connect(RSINC, 0, RSACC
 connect(RSJOIN, 0, COLL, 0)                                          # "n name v…" stores entry n
 connect(RSGO, 0, RF, 0)                                              # then rebuild the menus
 
-# -- presets saved with 1.6.0 to 1.8.0 are in a pattr of their own, which is only read. They are taken over like above, value by value, before
-# the ones in PDATA (if this set has been saved since) take their places.
-OX_, ONV = 2400, len(OLD_ORDER)
-OLDP = pobj("pattr presetdata2", OX_, 400, 120, ins=1, outs=3)
-_restyle(OLDP, parameter_enable=1, saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0},
-         saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Data 2", "parameter_shortname": "Old Presets",
-                                                 "parameter_type": 3, "parameter_invisible": 1, "parameter_initial_enable": 0}})
-_omax = PRESET_SLOTS * (ONV + 1)
-OT = pobj("t l l", OX_, 460, 50, outs=2)
-OLEN = pobj("zl len @zlmaxsize %d" % (_omax + 64), OX_ + 60, 485, 150, ins=2, outs=2)
-OOK = pobj("expr ($i1 %% %d == 0) && ($i1 >= %d) && ($i1 <= %d)" % (PRESET_SLOTS, PRESET_SLOTS * (OLD_FIRST + 1), _omax), OX_ + 60, 510, 320)
-OG = pobj("gate", OX_, 535, 40, ins=2)
-OGO = pobj("t b l b", OX_, 560, 60, outs=3, outtype=["bang", "", "bang"])
-ON_ = pobj("expr max(1\\, $i1 / %d)" % PRESET_SLOTS, OX_ + 400, 485, 120)
-ONT = pobj("t b i i", OX_ + 400, 510, 60, outs=3, outtype=["bang", "int", "int"])
-_olddef = " ".join("27" if _n == "F2 Type" else "0" if _n == "Filter Type" else _fmt(*_found[_n][1:]) if _n else "0" for _n in OLD_ORDER)
-ODEF = pmsg("0 " + _olddef + " 0", OX_ + 400, 535, 600)
-OTAIL = pobj("zl slice 1", OX_ + 400, 560, 70, ins=2, outs=2)
-OITER = pobj("zl iter %d @zlmaxsize %d" % (ONV + 1, _omax + 64), OX_ + 60, 585, 160, ins=2, outs=2)
-OPAD = pobj("zl join", OX_ + 230, 610, 60, ins=2, outs=2)
-OCUT = pobj("zl slice %d" % (ONV + 1), OX_ + 230, 635, 80, ins=2, outs=2)
-ONAME = pobj("zl slice 1", OX_ + 230, 660, 70, ins=2, outs=2)
-OVALS = pobj("unpack " + " ".join("0" if not _n or _found[_n][2] else "0." for _n in OLD_ORDER), OX_ + 230, 710, 600, outs=ONV)
-OBACK = pobj("pack " + DEFAULT_VALUES, OX_ + 230, 760, 600, ins=NV)
-OWHOLE = pobj("zl join", OX_ + 230, 785, 60, ins=2, outs=2)
-OCH = pobj("t b l b", OX_ + 230, 640 + 170, 50, outs=3, outtype=["bang", "", "bang"])
-connect(OLDP, 0, OT, 0); connect(OT, 1, OLEN, 0); connect(OLEN, 0, OOK, 0); connect(OOK, 0, OG, 0); connect(OT, 0, OG, 1)
-connect(OLEN, 0, ON_, 0); connect(ON_, 0, ONT, 0)
-connect(ONT, 2, OITER, 1); connect(ONT, 1, OTAIL, 1); connect(ONT, 0, ODEF, 0); connect(ODEF, 0, OTAIL, 0); connect(OTAIL, 1, OPAD, 1)
-connect(OG, 0, OGO, 0); connect(OGO, 2, RSONE, 0); connect(OGO, 2, RSZERO, 0); connect(OGO, 1, OITER, 0); connect(OGO, 0, RF, 0)
-connect(OITER, 0, OPAD, 0); connect(OPAD, 0, OCUT, 0); connect(OCUT, 0, ONAME, 0)
-# the values come out from right to left; the new list goes out once all are in (its first place is Wave, as in the old one)
-assert OLD_ORDER[0] == PRESET_ORDER[0]
-connect(ONAME, 1, OVALS, 0); connect(ONAME, 0, OWHOLE, 0)
-for k, _n in enumerate(OLD_ORDER):
-    if not _n: continue
-    _m = OLD_FILTER if _n in ("Filter Type", "F2 Type") else OLD_DEST if _n.endswith(" To") else None
-    if _m:
-        _q = pobj(_m, OX_ + 900 + k * 5, 735, 330, outtype=["int"])
-        connect(OVALS, k, _q, 0); connect(_q, 0, OBACK, PRESET_ORDER.index(_n))
-    else: connect(OVALS, k, OBACK, PRESET_ORDER.index(_n))
-connect(OBACK, 0, OWHOLE, 1); connect(OWHOLE, 0, RSCH, 0)
+# -- presets saved with an older version are in a pattr of their own, which is only read. They are taken over like above, value by value, oldest
+# first, before the ones in PDATA (if this set has been saved since) take their places.
+def take_over(which, ORDER, first, OX_, defaults, change):
+    """which: number of the pattr; first: number of values in the shortest of its presets; change(name): the expr for its values, or None"""
+    ONV = len(ORDER)
+    OLDP = pobj("pattr presetdata%d" % which, OX_, 400, 120, ins=1, outs=3)
+    _restyle(OLDP, parameter_enable=1, saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0},
+             saved_attribute_attributes={"valueof": {"parameter_longname": "Preset Data %d" % which, "parameter_shortname": "Old Presets %d" % which,
+                                                     "parameter_type": 3, "parameter_invisible": 1, "parameter_initial_enable": 0}})
+    _omax = PRESET_SLOTS * (ONV + 1)
+    OT = pobj("t l l", OX_, 460, 50, outs=2)
+    OLEN = pobj("zl len @zlmaxsize %d" % (_omax + 64), OX_ + 60, 485, 150, ins=2, outs=2)
+    OOK = pobj("expr ($i1 %% %d == 0) && ($i1 >= %d) && ($i1 <= %d)" % (PRESET_SLOTS, PRESET_SLOTS * (first + 1), _omax), OX_ + 60, 510, 320)
+    OG = pobj("gate", OX_, 535, 40, ins=2)
+    OGO = pobj("t b l b", OX_, 560, 60, outs=3, outtype=["bang", "", "bang"])
+    ON_ = pobj("expr max(1\\, $i1 / %d)" % PRESET_SLOTS, OX_ + 400, 485, 120)
+    ONT = pobj("t b i i", OX_ + 400, 510, 60, outs=3, outtype=["bang", "int", "int"])
+    whole = lambda n: not n or n == "Phase Reset" or _found[n][2]
+    _olddef = " ".join(defaults[_n] if _n in defaults else _fmt(*_found[_n][1:]) if _n else "0" for _n in ORDER)
+    ODEF = pmsg("0 " + _olddef + " 0", OX_ + 400, 535, 600)
+    OTAIL = pobj("zl slice 1", OX_ + 400, 560, 70, ins=2, outs=2)
+    OITER = pobj("zl iter %d @zlmaxsize %d" % (ONV + 1, _omax + 64), OX_ + 60, 585, 160, ins=2, outs=2)
+    OPAD = pobj("zl join", OX_ + 230, 610, 60, ins=2, outs=2)
+    OCUT = pobj("zl slice %d" % (ONV + 1), OX_ + 230, 635, 80, ins=2, outs=2)
+    ONAME = pobj("zl slice 1", OX_ + 230, 660, 70, ins=2, outs=2)
+    OVALS = pobj("unpack " + " ".join("0" if whole(_n) else "0." for _n in ORDER), OX_ + 230, 710, 600, outs=ONV)
+    OBACK = pobj("pack " + DEFAULT_VALUES, OX_ + 230, 760, 600, ins=NV)
+    OWHOLE = pobj("zl join", OX_ + 230, 785, 60, ins=2, outs=2)
+    OCH = pobj("t b l b", OX_ + 230, 640 + 170, 50, outs=3, outtype=["bang", "", "bang"])
+    connect(OLDP, 0, OT, 0); connect(OT, 1, OLEN, 0); connect(OLEN, 0, OOK, 0); connect(OOK, 0, OG, 0); connect(OT, 0, OG, 1)
+    connect(OLEN, 0, ON_, 0); connect(ON_, 0, ONT, 0)
+    connect(ONT, 2, OITER, 1); connect(ONT, 1, OTAIL, 1); connect(ONT, 0, ODEF, 0); connect(ODEF, 0, OTAIL, 0); connect(OTAIL, 1, OPAD, 1)
+    connect(OG, 0, OGO, 0); connect(OGO, 2, RSONE, 0); connect(OGO, 2, RSZERO, 0); connect(OGO, 1, OITER, 0); connect(OGO, 0, RF, 0)
+    connect(OITER, 0, OPAD, 0); connect(OPAD, 0, OCUT, 0); connect(OCUT, 0, ONAME, 0)
+    # the values come out from right to left; the new list goes out once all are in (its first place is Wave, as in the old one)
+    assert ORDER[0] == PRESET_ORDER[0]
+    connect(ONAME, 1, OVALS, 0); connect(ONAME, 0, OWHOLE, 0)
+    for k, _n in enumerate(ORDER):
+        if not _n or _n == "Phase Reset": continue
+        _m = change(_n)
+        if _n == "Osc Phase":                                            # degrees and a switch; the switch comes first
+            _q = pobj("expr ($i2 != 0) * min(int($f1 + 1.5)\\, 360)", OX_ + 900 + k * 5, 735, 330, ins=2, outtype=["int"])
+            connect(OVALS, ORDER.index("Phase Reset"), _q, 1); connect(OVALS, k, _q, 0); connect(_q, 0, OBACK, PRESET_ORDER.index(_n))
+        elif _m:
+            _q = pobj(_m, OX_ + 900 + k * 5, 735, 330, outtype=["int"])
+            connect(OVALS, k, _q, 0); connect(_q, 0, OBACK, PRESET_ORDER.index(_n))
+        else: connect(OVALS, k, OBACK, PRESET_ORDER.index(_n))
+    connect(OBACK, 0, OWHOLE, 1); connect(OWHOLE, 0, RSCH, 0)
+    return OLDP
+OLDP2 = take_over(2, OLD_ORDER, OLD_FIRST, 2400, {"F2 Type": "27", "Phase Reset": "0", "Filter Type": "0"},           # 1.6.0 to 1.8.0
+                  lambda n: OLD_FILTER if n in ("Filter Type", "F2 Type") else OLD_DEST if n.endswith(" To") else None)
+OLDP3 = take_over(3, V3_ORDER, len(V3_ORDER), 2400 + 1500, {"Phase Reset": "0"}, lambda n: None)                    # 1.9.0
 
 # -- the LFOs of the presets: a coll of their own, entry (preset - 1) * 8 + LFO = "that number, 37 values, 32 points". A preset that was
 # never saved has no entry and gets the default LFO. The pattr keeps the entries one after the other, and entry 0, all zeros.
@@ -1703,11 +1720,11 @@ DEFM = pmsg("$1 Init " + DEFAULT_VALUES, 700, 525, 600)
 DEFT = pobj("t b b", 640, 500, 40, ins=1, outs=2, outtype=["bang", "bang"])
 connect(THIS, 0, LD, 0); connect(LD, 0, LDT, 0)
 connect(LDT, 2, LDZ, 0); connect(LDZ, 0, RSFLAG, 1)
-LDX = pobj("t b b b b", 800, 475, 70, outs=4, outtype=["bang"] * 4)
+LDX = pobj("t b b b b b", 800, 475, 80, outs=5, outtype=["bang"] * 5)
 LDL = pobj("delay 1000", 900, 485, 70, ins=2, outtype=["bang"])
 LDG = pmsg("1", 900, 510, 30); connect(LDL, 0, LDG, 0)     # later than the last of what loading sends, or that would be written back
 connect(LDT, 1, LDX, 0)                                              # bang: the pattrs output their data -> restore
-connect(LDX, 3, OLDP, 0); connect(LDX, 2, PDATA, 0); connect(LDX, 1, LPD, 0); connect(LDX, 0, LDL, 0)
+connect(LDX, 4, OLDP2, 0); connect(LDX, 3, OLDP3, 0); connect(LDX, 2, PDATA, 0); connect(LDX, 1, LPD, 0); connect(LDX, 0, LDL, 0)
 for _p, _g in LFO_PAT: connect(LDX, 1, _p, 0); connect(LDG, 0, _g, 0)   # the LFOs' points; from now on changes to them are kept
 connect(LDT, 0, RSFLAG, 0); connect(RSFLAG, 0, LDSEL, 0)
 connect(LDSEL, 0, DEFT, 0)

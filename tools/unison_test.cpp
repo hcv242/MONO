@@ -19,7 +19,7 @@ typedef std::function<void(Engine&)> Set;
 static Buf play(const Set& set, double seconds = 0.5, int note = 45, bool song = false, int block = 64)   // note 45 = 110 Hz
 {
     Engine e; e.setSampleRate(sr);
-    e.params[pPhaseReset] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pAmpAttack] = 0;
+    e.params[pOscPhase] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pAmpAttack] = 0;
     set(e);
     Buf x(size_t(seconds * sr));
     for (size_t p = 0; p < x.size(); p += size_t(block))
@@ -115,7 +115,7 @@ int main()
     {   // free running: detuned copies go on from where they were; with RESET every note is the same
         for (int reset = 0; reset < 2; ++reset)
         {
-            Engine e; e.setSampleRate(sr); e.params[pFilterMode] = kFiltBypass; e.params[pPhaseReset] = float(reset); uni(kUniDetune, 2, 0, 30)(e);
+            Engine e; e.setSampleRate(sr); e.params[pFilterMode] = kFiltBypass; e.params[pOscPhase] = float(reset); uni(kUniDetune, 2, 0, 30)(e);
             Buf a(size_t(sr / 5)), b(a); e.noteOn(45, 127); e.render(a.data(), uint32_t(a.size())); e.noteOff(45); Buf g(size_t(sr / 10)); e.render(g.data(), uint32_t(g.size()));
             e.noteOn(45, 127); e.render(b.data(), uint32_t(b.size()));
             const double la = rms(a, 0.01, 0.03), lb = rms(b, 0.01, 0.03);

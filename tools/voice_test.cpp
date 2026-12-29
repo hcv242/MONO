@@ -23,7 +23,7 @@ static Ev par(double t, int p, float v) { return { t, [=](Engine& e) { e.params[
 static Buf play(int mode, const Fn& set, std::vector<Ev> evs, double seconds = 1, Buf* right = nullptr)
 {
     Engine e; e.setSampleRate(sr);
-    e.params[pPhaseReset] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pWave] = kWaveSine; e.params[pAmpDecay] = kAmpDecayInf;
+    e.params[pOscPhase] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pWave] = kWaveSine; e.params[pAmpDecay] = kAmpDecayInf;
     e.params[pVelSens] = 0; e.params[pPlayMode] = float(mode);
     set(e);
     Buf x(size_t(seconds * sr)); size_t next = 0;
@@ -150,7 +150,7 @@ int main()
                && tone(x, midi(64), 0.7, 1.1) > one * 0.9 && tone(x, midi(72), 0.7, 1.1) > one * 0.9);
     }
     {   // free running: the notes of a chord don't all start in the same place
-        const Buf x = play(kPlayPoly, [](Engine& e) { e.params[pPhaseReset] = 0; e.params[pWave] = 2; }, { on(0, 48), on(0, 55), on(0, 64), { 0.5, [](Engine& e) { e.allNotesOff(); } } }, 1);
+        const Buf x = play(kPlayPoly, [](Engine& e) { e.params[pOscPhase] = 0; e.params[pWave] = 2; }, { on(0, 48), on(0, 55), on(0, 64), { 0.5, [](Engine& e) { e.allNotesOff(); } } }, 1);
         report("free_running_and_all_off", finite(x) && tone(x, midi(55), 0.1, 0.45) > 0.05 && tone(x, midi(55), 0.6, 0.95) < 1e-4);
     }
     {   // Spread: lowest left, middle in the centre, highest right, in any order of playing
