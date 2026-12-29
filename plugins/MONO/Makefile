@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 NAME = MONO
-FILES_DSP = MonoPlugin.cpp MonoPlaits.cpp jc303/dfl_DiodeLadderFilter.cpp
+FILES_DSP = MonoPlugin.cpp MonoPlaits.cpp MonoSfz.cpp jc303/dfl_DiodeLadderFilter.cpp
 DPF_PATH ?= ../../dpf
 DPF_TARGET_DIR = ../../bin
 DPF_BUILD_DIR = ../../build/MONO

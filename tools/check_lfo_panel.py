@@ -2,7 +2,7 @@
 """Runs the LFO panel in the simulation of maxsim.py: drawing, the shapes and rhythms, the tabs, keeping the points with the set and
 the LFOs with the presets, recall by menu and by program change. The plugin must get the right values, and nothing else.
 Usage: python3 tools/check_lfo_panel.py   (from the repository root)"""
-import re
+import math, re
 from maxsim import Device, load, plugin_params
 P = load(); info = dict(plugin_params()); MAX = info["L1 P01"][1]
 SHAPE = [1 + x * 2121 + y * 21 + c + 10 for x, y, c in ((0, 0, 0), (384, 100, 0), (768, 0, 0))] + [0] * 29      # a triangle
@@ -56,8 +56,35 @@ assert len(seen) == len(titles)
 assert fn(d)["snap2grid"] == [3]; d.set("LFO Snap", 0); assert fn(d)["snap2grid"] == [0]; d.out(menu, 0, [2]); take(d); assert fn(d)["snap2grid"] == [0]
 d.set("LFO Snap", 1); d.out(menu, 0, [3]); take(d); assert fn(d)["snap2grid"] == [3]
 d.set("LFO Grid", 0); assert abs(fn(d)["gridstep_x"][0] - 4) < 1e-6
+# the arrows: a quarter of the shape at a time, one LFO only, round and back to exactly what was drawn
+def turn(d, by): d.out(d.name["LFO Turn " + ("Right" if by > 0 else "Left")], 0, "bang"); return take(d)
+d.set("LFO Tab", 2); edit(d, TRI); take(d); other = pts(1)
+for by, want_ in ((1, [[0, .5, 0], [4, 0, 0], [12, 1, 0], [16, .5, 0]]), (1, [[0, 1, 0], [8, 0, 0], [16, 1, 0]]), (-1, [[0, .5, 0], [4, 0, 0], [12, 1, 0], [16, .5, 0]]), (-1, TRI), (-1, [[0, .5, 0], [4, 1, 0], [12, 0, 0], [16, .5, 0]]), (1, TRI)):
+    assert turn(d, by) == 32 and close(pts(3), want_) and close(fn(d)["p"], want_) and pts(1) == other, (by, pts(3))
+def level(p, x):
+    i = sum(q[0] <= x for q in p)
+    if i in (0, len(p)): return p[min(i, len(p) - 1)][1]
+    a, b = p[i - 1], p[i]; g = (x - a[0]) / (b[0] - a[0]); h = .91 * (1.2 * abs(b[2])) ** .41 if b[2] else 0; k = h / (1 - h)      # as LfoShape in the plugin
+    if k: g = (math.exp(k * g) - 1) / (math.exp(k) - 1) if b[2] > 0 else 1 - (math.exp(k * (1 - g)) - 1) / (math.exp(k) - 1)
+    return a[1] + (b[1] - a[1]) * g
+turned = 0
+for g, lines in enumerate((4, 6, 8, 12, 16, 24, 32)):
+    d.set("LFO Grid", g)
+    for k in list(range(1, len(titles) + 1)) + [0]:
+        if k: d.out(menu, 0, [k])
+        else: edit(d, [[2, .3, 0], [5, 1, -.6], [5.5, .2, 0], [13, .9, .4]])
+        take(d); p = pts(3); last = p
+        for n in range(1, lines + 1):
+            turn(d, 1); q = pts(3); assert all(a[0] < b[0] for a, b in zip(q, q[1:])) and len(q) <= 32
+            if q == last and n < lines and len(p) > 28: continue             # no room for the points it takes
+            for j in range(97):
+                x = (j + .5) / 97 * 16; y = (x + 16. * n / lines) % 16
+                if min(abs(y - z[0]) for z in q) > .05: assert abs(level(p, x) - level(q, y)) < .05, (titles[k - 1], lines, n, x, level(p, x), level(q, y))
+            last = q; turned += 1
+        assert close(pts(3), p), (titles[k - 1], lines)
+d.set("LFO Grid", 0); edit(d, SH); take(d); d.set("LFO Tab", 0); take(d); turn(d, 1); d.set("LFO Tab", 2); assert close(pts(3), SH); turn(d, 1); turn(d, -1); assert close(pts(3), SH); d.set("LFO Tab", 7)      # another tab begins anew
 # with the set and back
-want = {l: pts(l) for l in range(1, 9)}; d.set("L6 F1 Cutoff", 36.); d.set("L2 O3 Harm", -40); d.set("L1 O1 Level", 70); d.set("L3 Rate", 8); d.set("L8 F1 Env", 40.); d.set("L8 Rate", 5); take(d); kept = dict(have)
+want = {l: pts(l) for l in range(1, 9)}; d.set("L6 F1 Cutoff", 36.); d.set("L2 O1 Harm", -40); d.set("L1 O1 Level", 70); d.set("L3 Rate", 8); d.set("L8 F1 Env", 40.); d.set("L8 Rate", 5); take(d); kept = dict(have)
 s = keeps(d); assert sum(k.startswith("LFO ") and k.endswith("Data") for k in s) == 8
 have.clear(); d = Device(P, s).start(); take(d); assert have == kept and all(pts(l) == want[l] for l in want) and close(fn(d)["p"], pts(8)) and keeps(d) == s
 
@@ -69,7 +96,7 @@ def prog(d, n): m = d.find("midiin")[0]; d.out(m, 0, [192]); d.out(m, 0, [n - 1]
 snd = lambda: {k: v for k, v in have.items()}
 save(d, 5); assert take(d) == 0; five = snd()
 loadp(d, 1); take(d); init = snd(); assert all(close(pts(l), TRI) for l in want) and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)
-loadp(d, 5); n5 = take(d); assert snd() == five and d.value("L3 Rate") == 8 and d.value("L8 F1 Env") == 40 and d.value("L2 O3 Harm") == -40 and d.value("L1 O1 Level") == 70 and close(fn(d)["p"], pts(8))
+loadp(d, 5); n5 = take(d); assert snd() == five and d.value("L3 Rate") == 8 and d.value("L8 F1 Env") == 40 and d.value("L2 O1 Harm") == -40 and d.value("L1 O1 Level") == 70 and close(fn(d)["p"], pts(8))
 loadp(d, 5); assert take(d) == 0, "loading the same preset again sends something"
 prog(d, 1); now = {k: v for k, v in d.vst if isinstance(k, str)}; assert {**five, **now} == init, "not all there before the note"
 assert take(d) == len(now) and snd() == init and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)
@@ -84,4 +111,4 @@ loadp(d, 5); take(d); assert snd() == five
 for n in range(1, 33): save(d, n)
 take(d); s = keeps(d); assert len(s["Preset LFO Data"]) == 70 * 257
 d = Device(P, s).start(); take(d); loadp(d, 32); take(d); assert snd() == five
-print("LFO panel: all checks passed (%d shapes)" % len(titles))
+print("LFO panel: all checks passed (%d shapes, %d turned)" % (len(titles), turned))

@@ -126,7 +126,7 @@ int main(int argc, char** argv)
             for (size_t i = a + 1; i < a + n; ++i) { d += double(x[i] - x[i - 1]) * (x[i] - x[i - 1]); r += double(x[i]) * x[i]; }
             return std::sqrt(d / std::max(r, 1e-12));
         };
-        for (int mode = 0; mode < kFiltModeCount; ++mode)
+        for (int mode = 1; mode <= kFiltModeCount; ++mode)
         {
             double b[2];
             for (int k = 0; k < 2; ++k)
@@ -151,7 +151,7 @@ int main(int argc, char** argv)
             const double flat = bright(x0, size_t(sr / 100), size_t(sr / 25)) / bright(x0, size_t(sr / 10), size_t(sr / 25));
             const bool ok = b[1] > 3.0 * b[0] && flat < 1.3;
             if (!ok) ++failures;
-            printf("%-30s attack x%.1f brighter at Env 84 st; Env 0 attack/later %.2f  %s\n", (std::string("filter_env_") + fn[mode]).c_str(), b[1] / b[0], flat, ok ? "ok" : "FAIL");
+            printf("%-30s attack x%.1f brighter at Env 84 st; Env 0 attack/later %.2f  %s\n", (std::string("filter_env_") + fn[mode - 1]).c_str(), b[1] / b[0], flat, ok ? "ok" : "FAIL");
         }
     }
 
@@ -171,7 +171,7 @@ int main(int argc, char** argv)
     }
 
     // band pass / high pass versions: small-signal gain 4 octaves below, at, and 4 octaves above the cutoff
-    for (int mode = 0; mode < kFiltModeCount; ++mode)
+    for (int mode = 1; mode <= kFiltModeCount; ++mode)
         for (int type = kFiltBP; type < kFiltTypeCount; ++type)
         {
             const double osSr = double(sr) * kOversample, fc = 640.0;
@@ -195,7 +195,7 @@ int main(int argc, char** argv)
                    (std::string("response_") + kFilterModeNames[mode + type * kFiltModeCount]).c_str(), db[0], db[1], db[2], ok ? "ok" : "FAIL");
         }
     // ... and they stay finite and at a sane level with everything at the top: resonance, drive, a full envelope sweep
-    for (int mode = 0; mode < kFiltModeCount; ++mode)
+    for (int mode = 1; mode <= kFiltModeCount; ++mode)
         for (int type = kFiltBP; type < kFiltTypeCount; ++type)
         {
             double peak = 0; bool bad = false;
@@ -416,7 +416,7 @@ int main(int argc, char** argv)
         printf("moog_selfosc_%-17.0f res 90 %.4f / res 100 %.3f at %.0f Hz  %s\n", fc, amp[0], amp[1], hz, ok ? "ok" : "FAIL");
     }
     // Cutoff Hz: the same sound as the panel knob set to that frequency, and every filter stays sane over the whole range
-    for (int mode = 0; mode < kFilterCount; ++mode)
+    for (int mode = 1; mode <= kFilterCount; ++mode)
     {
         auto play = [&](float knob, float hz, float res)
         {
@@ -425,7 +425,7 @@ int main(int argc, char** argv)
             e.params[pCutoff] = knob; e.params[pCutoffHz] = hz;
             std::vector<float> x(sr / 4); e.noteOn(40, 127); e.render(x.data(), uint32_t(x.size())); return x;
         };
-        const auto a = play(60, kCutoffHzOff, 50), b = play(10, float(cutoffKnobHz(mode % kFiltModeCount, 0.6)), 50);
+        const auto a = play(60, kCutoffHzOff, 50), b = play(10, float(cutoffKnobHz(1 + (mode - 1) % kFiltModeCount, 0.6)), 50);
         double d = 0, peak = 0; bool finite = true;
         for (size_t i = 0; i < a.size(); ++i) d = std::max(d, std::fabs(double(a[i]) - b[i]));
         for (float hz : { 5.f, 20000.f }) for (float v : play(0, hz, 100)) { finite = finite && std::isfinite(v); peak = std::max(peak, std::fabs(double(v))); }

@@ -102,17 +102,9 @@ int main()
         const double off = pitch(Buf(x.begin() + long(rate / 4), x.begin() + long(rate * 0.65)), rate, 110, &how);
         snprintf(t, sizeof t, "%.0f Hz: %+.1f ct", rate, off); report("sample_rate", std::fabs(off) < 6, t);
     }
-    for (int o = 1; o < kOscs; ++o)                             // osc 2 and osc 3 play them as osc 1 does
+    for (int k = 0; k < 4; ++k)                                 // mod matrix
     {
-        auto a = engine(8, sr), b = engine(0, sr); b->params[pWave] = 0; b->params[pOscLevel] = -60;
-        b->params[oscParam(o, kOscLevel)] = 0; b->params[oscParam(o, kOscWave)] = a->params[pWave]; b->params[oscParam(o, kOscReset)] = a->params[pPhaseReset];
-        for (int k = 0; k < 4; ++k) b->params[oscParam(o, kOscHarm + k)] = a->params[pO1Harm + k];
-        const double d = diff(play(*a, 45, 24000), play(*b, 45, 24000));
-        snprintf(t, sizeof t, "osc %d against osc 1: %.1e", o + 1, d); report("same_on_every_osc", d < 1e-6, t);
-    }
-    for (int k = 0; k < 6; ++k)                                 // mod matrix
-    {
-        auto run = [&](float amt) { auto e = engine(10, sr); if (k >= 3) { e->params[pWave] = 0; e->params[pOscLevel] = -60; e->params[oscParam(1, kOscLevel)] = 0; e->params[oscParam(1, kOscWave)] = float(kWaveCount + 10); }
+        auto run = [&](float amt) { auto e = engine(10, sr);
             e->params[pMod1Src] = kSrcFilterEnv; e->params[pMod1Dst] = float(kDstO1Harm + k); e->params[pMod1Amt] = amt; return play(*e, 45, 9600); };
         snprintf(t, sizeof t, "changes the sound by %.2f", diff(run(0), run(60)));
         report(std::string("to_") + kModDstNames[kDstO1Harm + k], diff(run(0), run(60)) > 0.05, t);
@@ -124,11 +116,11 @@ int main()
         for (int n = 0; n < 8; ++n) { e->noteOff(33); const Buf y = play(*e, 33, 3000 + size_t(n) * 111); for (size_t i = 0; i < y.size(); ++i) { step = std::max(step, std::fabs(double(y[i]) - last)); last = y[i]; } }
         snprintf(t, sizeof t, "largest step %.4f, inside a note %.4f", step, inside); report("retrigger", step < std::max(0.03, 2.5 * inside), t);
     }
-    {   // plugin presets: old ones load with osc 2 off, new ones come back
+    {   // plugin presets: old ones load, new ones come back
         PresetBank bank; float p[kParamCount]; bank.deserialize("3 osc_wave=5\n"); bank.recall(2, p);
-        const bool old = p[pWave] == 5 && p[oscParam(1, kOscLevel)] == -60 && p[pO1Timbre] == 50;
-        p[pWave] = 30; p[oscParam(1, kOscWave)] = 35; p[oscParam(2, kOscMorph)] = 12; bank.store(4, p); PresetBank again; again.deserialize(bank.serialize().c_str()); again.recall(4, p);
-        report("plugin_presets", old && p[pWave] == 30 && p[oscParam(1, kOscWave)] == 35 && p[oscParam(2, kOscMorph)] == 12);
+        const bool old = p[pWave] == 5 && p[pO1Timbre] == 50;
+        p[pWave] = 30; p[pO1Morph] = 12; bank.store(4, p); PresetBank again; again.deserialize(bank.serialize().c_str()); again.recall(4, p);
+        report("plugin_presets", old && p[pWave] == 30 && p[pO1Morph] == 12);
     }
     printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures ? 1 : 0;

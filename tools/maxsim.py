@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A small simulation of the Max objects m4l/MONO.amxd uses, because Max isn't available in the build. The whole device runs in it.
 qlim, deferlow and delay hold their messages until flush(). Used by check_device_logic.py and check_lfo_panel.py."""
-import json, math, re, shlex, subprocess, sys, tempfile, os
+import ast, json, math, re, shlex, subprocess, sys, tempfile, os
 
 def load(path="m4l/MONO.amxd"):
     raw = open(path, "rb").read()
@@ -32,13 +32,20 @@ def num(w):
         except ValueError: pass
     return w
 def atoms(text): return [num(w) for w in shlex.split(text)]
+class CInts(ast.NodeTransformer):
+    """/ and % as in C: whole numbers give whole numbers, cut towards 0"""
+    def visit_BinOp(self, n):
+        self.generic_visit(n); f = {ast.Div: "_div", ast.Mod: "_mod"}.get(type(n.op))
+        return ast.copy_location(ast.Call(ast.Name(f, ast.Load()), [n.left, n.right], []), n) if f else n
+def _div(a, b):
+    if isinstance(a, float) or isinstance(b, float): return a / b
+    q = abs(a) // abs(b) if b else 0; return q if (a < 0) == (b < 0) else -q
+def _mod(a, b): return math.fmod(a, b) if isinstance(a, float) or isinstance(b, float) else a - b * _div(a, b)
 def compile_expr(text):
     t = text.replace("\\,", ",").replace("&&", " and ").replace("||", " or ")
     t = re.sub(r"\$([if])(\d+)", lambda m: "%s(A[%s])" % ({"i": "int", "f": "float"}[m[1]], int(m[2]) - 1), t)
-    if "$f" not in text and "." not in text: t = t.replace("/", "//")
-    # C: int / int inside a mixed expression ("int(($i1 - 1) / 2121) / 48.")
-    t = re.sub(r"/ (2121|21)\)", r"// \1)", t)
-    code = compile(t.strip(), text, "eval"); env = {"max": max, "min": min, "int": int, "float": float, "exp": math.exp, "pow": pow, "abs": abs, "log": math.log, "log10": math.log10}
+    env = {"max": max, "min": min, "int": int, "float": float, "exp": math.exp, "pow": pow, "abs": abs, "log": math.log, "log10": math.log10, "_div": _div, "_mod": _mod}
+    code = compile(ast.fix_missing_locations(CInts().visit(ast.parse(t.strip(), mode="eval"))), text, "eval")
     def f(a):
         r = eval(code, env, {"A": a}); return r if isinstance(r, float) else int(r)
     return f
@@ -55,6 +62,7 @@ class Device:
         pos = lambda i: self.box[i]["patching_rect"]
         for c in self.W.values(): c.sort(key=lambda t: (-pos(t[0])[0], -pos(t[0])[1], -t[1]))     # Max: right to left, then bottom to top
         self.S = {}; self.Q = []; self.now = 0; self.vst = []; self.coll = {}; self.depth = 0; self.width = self.P["devicewidth"]; self.menu = {}
+        self.reply = {}; self.dialog = None                  # what the plugin answers to "get", by name (0..1); the file chosen in the dialog
         self.at = {n: list(self.box[i]["presentation_rect"]) for n, i in self.name.items() if self.box[i].get("presentation")}
         self.T = {}; stored = stored or {}
         for i, b in self.box.items():
@@ -122,17 +130,26 @@ class Device:
             return
         if mc != "newobj": return
         t = self.T[i]; op = t[0]
-        if op == "vst~": self.vst.append(m)
+        if op == "vst~":
+            if m[0] == "get": m[1] in self.reply and out(3, [77, self.reply[m[1]]])
+            else: self.vst.append(m)
         elif op == "t":
             for k in range(len(t) - 2, -1, -1):
-                q = t[k + 1]; out(k, "bang" if q == "b" else m if q == "l" or m == "bang" else [int(m[0])] if q == "i" else [float(m[0])] if q == "f" else [num(q)])
+                q = t[k + 1]; out(k, "bang" if q == "b" else m if q == "l" or m == "bang" else [int(m[0])] if q == "i" else [str(m[0])] if q == "s" else [float(m[0])] if q == "f" else [num(q)])
         elif op == "gate":
             s.setdefault("g", int(t[2]) if len(t) > 2 else 0)
             if n == 0: s["g"] = first()
             elif s["g"]: out(s["g"] - 1, m)
         elif op in ("expr", "vexpr"):
-            f = s.get("f") or s.setdefault("f", compile_expr(b["text"].split(" ", 1)[1]))
-            if op == "vexpr": out(0, [f([q]) for q in m]); return
+            f = s.get("f") or s.setdefault("f", compile_expr(b["text"].split(" ", 1)[1].split(" @")[0]))
+            if op == "vexpr":
+                L = s.setdefault("L", {})
+                if m != "bang": L[n] = list(m)
+                if n: return
+                k = 1 + max(map(int, re.findall(r"\$[if](\d)", b["text"]))); a = [L.get(q, []) for q in range(k - 1)]
+                assert all(a) and all(len(q) <= 256 for q in a), (b["text"], [len(q) for q in a])
+                if "@scalarmode" in t: z = max(map(len, a)); a = [q * z if len(q) == 1 else q for q in a]
+                out(0, [f(q) for q in zip(*a)]); return
             a = s.setdefault("a", [0] * 9)
             if m != "bang": a[n:n + len(m)] = m
             if n == 0: out(0, [f(a)])
@@ -165,9 +182,9 @@ class Device:
             if n == 0 and len(m) > 1: out(2, [m[2]]) if len(m) > 2 else 0; out(1, [m[1]]); out(0, [m[0]])
         elif op == "prepend":
             out(0, [num(q) if '"' not in b["text"] else q for q in t[1:]] + (m if m != "bang" else ["bang"]))
-        elif op in ("+", "-", "/", "=="):
+        elif op in ("+", "-", "/", "==", "<="):
             if n: s["r"] = first(); return
-            r = s.get("r", num(t[1])); q = first(); out(0, [q + r if op == "+" else q - r if op == "-" else q / r if op == "/" else int(q == r)])
+            r = s.get("r", num(t[1])); q = first(); out(0, [q + r if op == "+" else q - r if op == "-" else q / r if op == "/" else int(q <= r) if op == "<=" else int(q == r)])
         elif op == "i":
             if m != "bang": s["v"] = int(first())
             if n == 0: out(0, [s.get("v", num(t[1]) if len(t) > 1 else 0)])
@@ -194,6 +211,15 @@ class Device:
             assert m[:2] == ["script", "sendbox"] and m[3] == "presentation_rect" and len(m) == 8 and m[2] in self.name, m; self.at[m[2]] = m[4:]
         elif op == "live.thisdevice":
             if m[0] == "setwidth": self.width = m[1]
+        elif op == "opendialog": out(0, [self.dialog]) if self.dialog else out(1, "bang")
+        elif op == "strippath": out(0, [m[0].split("/")[-1]])
+        elif op == "fromsymbol": out(0, [num(q) for q in str(m[0]).split()])
+        elif op == "atoi": out(0, list(str(m[0]).encode("utf-8")))
+        elif op == "maximum": out(0, [max(m)])
+        elif op == "sprintf":
+            f = b["text"].split(" ", 1)[1]; k = len(re.findall(r"%\w|%\d+\w", f)); a = s.setdefault("a", [0] * k)
+            if m != "bang": a[n:n + len(m)] = m; del a[k:]
+            if n == 0: out(0, [num(q) for q in (f % tuple(int(q) if isinstance(q, float) and "%d" in f else q for q in a)).split()])
         elif op == "tosymbol": out(0, [" ".join(map(str, m))])
         elif op == "zl":
             k = t[1]; arg = num(t[2]) if len(t) > 2 and t[2][0] != "@" else 0; size = int(t[t.index("@zlmaxsize") + 1]) if "@zlmaxsize" in t else 256
@@ -218,8 +244,11 @@ class Device:
                 if m[:a]: out(0, m[:a])
             elif k == "nth":
                 if len(m) >= a: out(0, [m[a - 1]])
+            elif k == "delace": out(1, m[1::2]); out(0, m[::2])
+            elif k == "sort": assert len({len(str(q)) for q in m}) == 1, m[:5]; out(0, sorted(m))       # so that it doesn't matter if it sorts text or numbers
+            elif k == "rev": out(0, m[::-1])
             elif k == "iter":
                 for q in range(0, len(m), a): out(0, m[q:q + a])
             else: raise SystemExit("not simulated: " + b["text"])
-        elif op in ("sprintf", "append", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
+        elif op in ("append", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
         else: raise SystemExit("not simulated: " + b["text"])

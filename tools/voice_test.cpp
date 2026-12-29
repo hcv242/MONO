@@ -125,14 +125,14 @@ int main()
         double d = 0; for (size_t i = size_t(0.34 * sr); i < b.size(); ++i) d = std::max(d, double(std::fabs(b[i] - a[i] - c[i])));
         snprintf(t, sizeof t, "largest difference %.4f", d); report("lfo_per_note", d < 0.02, t);
     }
-    {   // Plaits: a chord has all its notes, on both oscillators; every model with 8 voices stays finite
-        const Fn va = [](Engine& e) { e.params[pWave] = kWaveCount + 8; e.params[oscParam(1, kOscWave)] = kWaveCount + 8; e.params[oscParam(1, kOscLevel)] = 0; };
+    {   // Plaits: a chord has all its notes; every model with 8 voices stays finite
+        const Fn va = [](Engine& e) { e.params[pWave] = kWaveCount + 8; };
         const auto lvl = [&](std::vector<Ev> ev, int n) { return tone(play(kPlayPoly, va, ev), midi(n), 0.4, 0.9); };
         bool ok = true; double worst = 1;
         for (int n : { 48, 55, 64 }) { const double q = lvl({ on(0, 48), on(0, 55), on(0, 64) }, n) / lvl({ on(0, n) }, n); worst = std::fabs(q - 1) > std::fabs(worst - 1) ? q : worst; ok = ok && q > 0.7 && q < 1.4; }
         snprintf(t, sizeof t, "furthest level against the note alone %.2f", worst); report("plaits_chord", ok, t);
         bool fin = true;
-        for (int m = 0; m < kWaveTotal - kWaveCount; ++m)
+        for (int m = 0; m < kPlaitsCount; ++m)
         {
             std::vector<Ev> ev; for (int i = 0; i < 12; ++i) ev.push_back(on(i * 0.02, 36 + 5 * i));
             fin = fin && finite(play(kPlayPoly, [=](Engine& e) { e.params[pWave] = float(kWaveCount + m); }, ev, 0.3));

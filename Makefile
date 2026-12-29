@@ -25,6 +25,8 @@ test:
 	./build/plaits_test
 	$(CXX) -O3 -std=c++17 tools/voice_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/voice_test
 	./build/voice_test
+	$(CXX) -O3 -std=c++17 tools/sfz_test.cpp $(PLAITS) plugins/MONO/MonoSfz.cpp plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/sfz_test -lpthread
+	./build/sfz_test
 	$(CXX) -O3 -ffast-math -std=c++17 tools/math_test.cpp -o build/math_test
 	./build/math_test
 

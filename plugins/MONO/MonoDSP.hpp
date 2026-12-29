@@ -6,6 +6,7 @@
 #include "MonoMath.hpp"
 #include "MonoFx.hpp"
 #include "MonoPlaits.hpp"
+#include "MonoSfz.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -61,22 +62,22 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSpread,            // the notes of a chord from left (lowest) to right (highest)
     // MOD ENV: a fourth envelope, for a destination of its own and for the mod matrix
     pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve, pMDst, pMAmt,
-    // OSC 2 and OSC 3: all that osc 1 has (oscParam finds them)
-    pOsc2First, pOsc3Last = pOsc2First + 2 * 12 - 1,
     // FILTER 2, and how the two filters are connected
     pF2Mode, pF2Cutoff, pF2Resonance, pF2Drive, pF2Env, pF2Vel, pF2Key, pFilterRoute,
     // LFO 1..8 (lfoParam, lfoAmount and lfoPoint find them): settings, hard-wired amounts and drawn points of each
-    pLfo1First, pLfoLast = pLfo1First + 8 * (7 + 32) + 5 * 3 + 3 * 1 - 1,     // an amount for each oscillator, or one for the filter
+    pLfo1First, pLfoLast = pLfo1First + 8 * (6 + 1 + 32) - 1,
+    // the file of the SFZ shape (sfzPath), and what became of it (SfzState), which only the plugin sets
+    pSfzFirst, pSfzLast = pSfzFirst + kSfzPathParams - 1, pSfzState,
     kParamCount
 };
 
-// ---- three oscillators with the same controls. Osc 1's are spread over the list above
-static constexpr int kOscs = 3, kFilters = 2;
+// ---- one oscillator (1.6.0 to 1.8.0 had three with the same controls: the engine can still do that)
+static constexpr int kOscs = 1, kFilters = 2;
 enum OscField { kOscWave = 0, kOscLevel, kOscPhase, kOscTune, kOscVelSens, kOscReset, kOscSubLevel, kOscSubWave, kOscHarm, kOscTimbre, kOscMorph, kOscAux, kOscFieldCount };
-static inline int oscParam(int osc, int field)
+static inline int oscParam(int, int field)
 {
     static const int first[kOscFieldCount] = { pWave, pOscLevel, pOscPhase, pTune, pVelSens, pPhaseReset, pSubLevel, pSubWave, pO1Harm, pO1Timbre, pO1Morph, pO1Aux };
-    return osc == 0 ? first[field] : pOsc2First + kOscFieldCount * (osc - 1) + field;
+    return first[field];
 }
 enum FilterRoute { kFiltersSerial = 0, kFiltersParallel, kFilterRouteCount };
 static const char* const kFilterRouteNames[kFilterRouteCount] = { "Serial", "Parallel" };
@@ -90,12 +91,11 @@ enum PlayMode {
 static const char* const kPlayModeNames[kPlayModeCount] = { "Legato", "Retrig", "Poly" };
 static const char* const kGlideModeNames[2] = { "Legato", "Always" };   // glide only while a key is held, or from every note to the next
 
-// ---- LFOs: eight, each with a drawn shape, each of them always connected to one thing (kLfoWires): of the three oscillators, with
-// an amount for each, or of filter 1.
+// ---- LFOs: eight, each with a drawn shape, each of them always connected to one thing (kLfoWires), of the oscillator or of filter 1.
 static constexpr int kLfos = 8, kLfoPoints = 32;
-enum LfoField { kLfoRate = 0, kLfoMode, kLfoPhase, kLfoRise, kLfoDelay, kLfoSmooth, kLfoBipolar, kLfoFieldCount };
+enum LfoField { kLfoRate = 0, kLfoMode, kLfoRise, kLfoDelay, kLfoSmooth, kLfoBipolar, kLfoFieldCount };
 enum LfoNumber { kLfoLevel = 0, kLfoHarm, kLfoTimbre, kLfoMorph, kLfoAux, kLfoCutoff, kLfoRes, kLfoFEnv };
-static inline int lfoAmounts(int lfo) { return lfo >= kLfoCutoff ? 1 : 3; }   // kOscs
+static inline int lfoAmounts(int) { return 1; }
 static inline int lfoParam(int lfo, int field)
 {
     int at = pLfo1First + field;
@@ -133,60 +133,61 @@ static const char* const kModSrcNames[kModSrcCount] = {
     "Mod Env"
 };
 enum ModDest {
-    kDstOff = 0, kDstPitch, kDstOscLevel, kDstOsc2Level, kDstSubLevel, kDstCutoff, kDstResonance, kDstFilterDrive,
+    kDstOff = 0, kDstPitch, kDstOscLevel, kDstSubLevel, kDstCutoff, kDstResonance, kDstFilterDrive,
     kDstFilterEnv, kDstFilterDecay, kDstDrive, kDstDriveTone, kDstAmpDecay, kDstVolume,
     kDstUniPhase, kDstUniDetune, kDstUniBlend,
-    kDstOsc2Pitch,                             // osc 2 only
-    kDstO1Harm, kDstO1Timbre, kDstO1Morph, kDstO2Harm, kDstO2Timbre, kDstO2Morph,   // the Plaits waves
-    kDstO1Aux, kDstO2Aux,
-    kDstOsc2Phase,
+    kDstO1Harm, kDstO1Timbre, kDstO1Morph, kDstO1Aux,     // the Plaits waves
+    kDstOsc1Phase,
     kDstGlide, kDstFilterKey, kDstFilterVel, kDstMud,
     kDstAmpAttack, kDstFilterAttack, kDstPitchAttack, kDstPitchDecay, kDstPitchDepth,
     kDstAmpACurve, kDstAmpDCurve, kDstFilterACurve, kDstFilterDCurve, kDstPitchACurve, kDstPitchDCurve,
     kDstAmpSustain, kDstAmpRelease, kDstFilterSustain, kDstFilterRelease, kDstPitchSustain, kDstPitchRelease,
     kDstSpread,
-    kDstOsc1Pitch, kDstOsc1Phase,              // osc 1 only (its unison and sub too)
-    kDstOsc3Level, kDstSub2Level, kDstSub3Level, kDstOsc3Pitch, kDstOsc3Phase, kDstO3Harm, kDstO3Timbre, kDstO3Morph, kDstO3Aux,
     kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Key, kDstFilter2Vel,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
-    "Off", "Pitch", "Osc 1 Level", "Osc 2 Level", "Sub 1 Level", "Cutoff", "Resonance", "Filter Drive",
+    "Off", "Pitch", "Osc Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive",
     "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume",
-    "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch",
-    "O1 Harmonics", "O1 Timbre", "O1 Morph", "O2 Harmonics", "O2 Timbre", "O2 Morph",
-    "O1 Aux", "O2 Aux", "Osc 2 Phase", "Glide", "Filter Key", "Filter Vel", "Mud",
+    "Uni Phase", "Uni Detune", "Uni Blend",
+    "Harmonics", "Timbre", "Morph", "Aux", "Osc Phase", "Glide", "Filter Key", "Filter Vel", "Mud",
     "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
     "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
     "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
-    "Osc 1 Pitch", "Osc 1 Phase", "Osc 3 Level", "Sub 2 Level", "Sub 3 Level", "Osc 3 Pitch", "Osc 3 Phase",
-    "O3 Harmonics", "O3 Timbre", "O3 Morph", "O3 Aux",
     "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel"
 };
+// the lists of 1.6.0 to 1.8.0, for the presets of that time: what an entry is now
+static inline int newDest(int d)
+{
+    static const signed char gone[] = { 3, 17, 21, 22, 23, 25, 26, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59 };
+    int by = 0;
+    for (int g : gone) { if (d == g) return kDstOff; if (d > g) ++by; }
+    if (d == 50) return kDstOsc1Phase;                            // the only one that has another place in the list
+    if (d == 24) return kDstO1Aux;
+    return std::clamp(d - by + (d > 26 && d < 50 ? 1 : 0), 0, kModDstCount - 1);
+}
+static inline int newFilter(int m) { return m == 27 ? 0 : m < 27 ? m + 1 : m; }     // Off was the 28th
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
 static const float kModScale[kModDstCount] = {
     0, 12,          // semitones
-    1, 1, 1,        // linear gain (1 = 0 dB)
+    1, 1,           // linear gain (1 = 0 dB)
     5,              // octaves
     1, 24, 96,      // whole knob range: 0..1, dB, semitones
     4,              // octaves of time: x16 / :16
     36, 100, 4, 1,  // dB, %, octaves of time, gain factor 1 + mod
     0.5f, 50, 1,    // cycles (180 degrees), cents, 0..1
-    24,             // semitones
-    1, 1, 1, 1, 1, 1,  // whole knob range
-    1, 1, 1,           // whole knob range, cycles
+    1, 1, 1, 1,     // whole knob range
+    0.5f,           // cycles
     1, 100, 100, 24,   // the knob's travel (kDstGlide and the times below), %, %, dB
     1, 1, 1, 1, 48,    // the knobs' travel, semitones
     1, 1, 1, 1, 1, 1,  // curves: from the middle to the end of the knob
     1, 1, 1, 1, 1, 1,  // the knobs' travel
     1,                 // 0..1
-    24, 0.5f, 1, 1, 1, 24, 0.5f, 1, 1, 1, 1,     // the oscillators: semitones, cycles, linear gain, whole knob range
     5, 1, 24, 96, 100, 100                       // filter 2, as filter 1
 };
 // the same knob of each oscillator and filter
-static const int kDstLevelOf[kOscs] = { kDstOscLevel, kDstOsc2Level, kDstOsc3Level }, kDstSubOf[kOscs] = { kDstSubLevel, kDstSub2Level, kDstSub3Level };
-static const int kDstPitchOf[kOscs] = { kDstOsc1Pitch, kDstOsc2Pitch, kDstOsc3Pitch }, kDstPhaseOf[kOscs] = { kDstOsc1Phase, kDstOsc2Phase, kDstOsc3Phase };
-static const int kDstHarmOf[kOscs] = { kDstO1Harm, kDstO2Harm, kDstO3Harm }, kDstAuxOf[kOscs] = { kDstO1Aux, kDstO2Aux, kDstO3Aux };   // timbre and morph follow harmonics
+static const int kDstLevelOf[kOscs] = { kDstOscLevel }, kDstSubOf[kOscs] = { kDstSubLevel }, kDstPhaseOf[kOscs] = { kDstOsc1Phase };
+static const int kDstHarmOf[kOscs] = { kDstO1Harm }, kDstAuxOf[kOscs] = { kDstO1Aux };   // timbre and morph follow harmonics
 static const int kDstFilterOf[kFilters][6] = { { kDstCutoff, kDstResonance, kDstFilterDrive, kDstFilterEnv, kDstFilterVel, kDstFilterKey },
                                                { kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Vel, kDstFilter2Key } };
 
@@ -194,10 +195,8 @@ static const int kDstFilterOf[kFilters][6] = { { kDstCutoff, kDstResonance, kDst
 // LFO 4 moves what the knob in MORPH's place does: morph in the Plaits waves, the phase in the others (100 % = 360 degrees)
 struct LfoWires { int dst[kOscs]; float scale; };
 static const LfoWires kLfoWires[kLfos] = {
-    { { kDstOscLevel, kDstOsc2Level, kDstOsc3Level }, 0.01f }, { { kDstO1Harm, kDstO2Harm, kDstO3Harm }, 0.01f },
-    { { kDstO1Timbre, kDstO2Timbre, kDstO3Timbre }, 0.01f }, { { kDstO1Morph, kDstO2Morph, kDstO3Morph }, 0.01f },
-    { { kDstO1Aux, kDstO2Aux, kDstO3Aux }, 0.01f }, { { kDstCutoff }, 1.0f / 12 }, { { kDstResonance }, 0.01f },
-    { { kDstFilterEnv }, 1 }
+    { { kDstOscLevel }, 0.01f }, { { kDstO1Harm }, 0.01f }, { { kDstO1Timbre }, 0.01f }, { { kDstO1Morph }, 0.01f },
+    { { kDstO1Aux }, 0.01f }, { { kDstCutoff }, 1.0f / 12 }, { { kDstResonance }, 0.01f }, { { kDstFilterEnv }, 1 }
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -243,12 +242,12 @@ enum Route { kRoutePreFilter = 0, kRoutePostFilter, kRouteCount };
 // Juno-60 = IR3109 OTA cascade, SH-101 = IR3109 with diode-limited resonance, Fat = Moog-style transistor ladder, Acid = TB-303-style diode ladder
 enum FilterMode {
     // grouped by machine: Moog, TB-303, Juno-60, Juno-106, SH-101
-    kFiltFat12 = 0, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101, kFiltMS20,
-    kFiltModeCount,
-    kFilterCount = 3 * kFiltModeCount,    // the filters in the Filter Mode parameter: model + kFiltModeCount * FilterType
-    kFiltBypass = kFilterCount,           // Off
-    kFiltFx = kFiltBypass + 1,            // then the ones that aren't models of a synthesizer's (MonoFx.hpp)
-    kFilterTotal = kFiltFx + kFxCount     // append-only: sets and presets store the index
+    kFiltBypass = 0,                      // Off
+    kFiltFat12, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101, kFiltMS20,
+    kFiltModeCount = kFiltMS20,           // how many models
+    kFilterCount = 3 * kFiltModeCount,    // Filter Mode: Off, then model + kFiltModeCount * FilterType
+    kFiltFx = 1 + kFilterCount,           // then the ones that aren't models of a synthesizer's (MonoFx.hpp)
+    kFilterTotal = kFiltFx + kFxCount
 };
 
 // every filter model comes as low pass (the original circuit), band pass and high pass
@@ -270,7 +269,7 @@ struct ParamInfo {
 #define MONO_LFO_P(N, K, def) { "lfo" N "_p" K, "L" N " P" K, "", 0, kLfoPointMax, def, 0, true }
 #define MONO_LFO_F(N) \
     { "lfo" N "_rate", "L" N " Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lfo" N "_mode", "L" N " Mode", "", 0, kLfoModeCount - 1, 0, 0, true }, \
-    { "lfo" N "_phase", "L" N " Phase", "deg", 0, 360, 0, 0, false }, { "lfo" N "_rise", "L" N " Rise", "ms", 0, 5000, 0, 3, false }, \
+    { "lfo" N "_rise", "L" N " Rise", "ms", 0, 5000, 0, 3, false }, \
     { "lfo" N "_delay", "L" N " Delay", "ms", 0, 5000, 0, 3, false }, { "lfo" N "_smooth", "L" N " Smooth", "ms", 0, 500, 0, 3, false }, \
     { "lfo" N "_bipolar", "L" N " Bipolar", "", 0, 1, 0, 0, true }
 #define MONO_LFO_S(N) \
@@ -279,12 +278,11 @@ struct ParamInfo {
     MONO_LFO_P(N, "17", 0), MONO_LFO_P(N, "18", 0), MONO_LFO_P(N, "19", 0), MONO_LFO_P(N, "20", 0), MONO_LFO_P(N, "21", 0), MONO_LFO_P(N, "22", 0), MONO_LFO_P(N, "23", 0), MONO_LFO_P(N, "24", 0), \
     MONO_LFO_P(N, "25", 0), MONO_LFO_P(N, "26", 0), MONO_LFO_P(N, "27", 0), MONO_LFO_P(N, "28", 0), MONO_LFO_P(N, "29", 0), MONO_LFO_P(N, "30", 0), MONO_LFO_P(N, "31", 0), MONO_LFO_P(N, "32", 0)
 #define MONO_LFO_CUT(N, sym, name, unit, most) MONO_LFO_F(N), MONO_LFO_A(N, sym, name, unit, most), MONO_LFO_S(N)
-// an LFO that moves one thing on the three oscillators
-#define MONO_LFO_ONE(N, sym, name, unit, most) MONO_LFO_F(N), MONO_LFO_A(N, "o1_" sym, "O1 " name, unit, most), MONO_LFO_A(N, "o2_" sym, "O2 " name, unit, most), \
-    MONO_LFO_A(N, "o3_" sym, "O3 " name, unit, most), MONO_LFO_S(N)
+#define MONO_SFZ(K) { "sfz_" K, "SFZ " K, "", 0, 65535, 0, 0, true }
+#define MONO_SFZ_10(T) MONO_SFZ(T "0"), MONO_SFZ(T "1"), MONO_SFZ(T "2"), MONO_SFZ(T "3"), MONO_SFZ(T "4"), MONO_SFZ(T "5"), MONO_SFZ(T "6"), MONO_SFZ(T "7"), MONO_SFZ(T "8"), MONO_SFZ(T "9")
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
-    { "osc_wave",     "Wave",              "",   0, 35, 0,        0, true  },   // kWaveTotal - 1
+    { "osc_wave",     "Wave",              "",   0, 36, 0,        0, true  },   // kWaveTotal - 1
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
     { "tune",         "Tune",              "st", -12, 12, 0,     0, false },
@@ -294,7 +292,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
-    { "filter_mode",  "Filter Mode",       "",   0, kFilterTotal - 1, kFiltFat12, 0, true },
+    { "filter_model",  "Filter Mode",       "",   0, kFilterTotal - 1, kFiltFat12, 0, true },
     { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
     { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
@@ -337,12 +335,12 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "version",      "MONO " MONO_VERSION, "",  0, 1, 0,        0, true  },
     { "unison",       "Unison",            "",   0, kUniModeCount - 1, 0, 0, true },
     // MOD
-    { "mod1_src", "Mod1 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod1_dst", "Mod1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod1_amt", "Mod1 Amt", "%", -100, 100, 0, 0, false },
-    { "mod2_src", "Mod2 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod2_dst", "Mod2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod2_amt", "Mod2 Amt", "%", -100, 100, 0, 0, false },
-    { "mod3_src", "Mod3 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod3_dst", "Mod3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod3_amt", "Mod3 Amt", "%", -100, 100, 0, 0, false },
-    { "mod4_src", "Mod4 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod4_dst", "Mod4 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod4_amt", "Mod4 Amt", "%", -100, 100, 0, 0, false },
-    { "mod5_src", "Mod5 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod5_dst", "Mod5 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod5_amt", "Mod5 Amt", "%", -100, 100, 0, 0, false },
-    { "mod6_src", "Mod6 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod6_dst", "Mod6 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod6_amt", "Mod6 Amt", "%", -100, 100, 0, 0, false },
+    { "mod1_src", "Mod1 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod1_to", "Mod1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod1_amt", "Mod1 Amt", "%", -100, 100, 0, 0, false },
+    { "mod2_src", "Mod2 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod2_to", "Mod2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod2_amt", "Mod2 Amt", "%", -100, 100, 0, 0, false },
+    { "mod3_src", "Mod3 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod3_to", "Mod3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod3_amt", "Mod3 Amt", "%", -100, 100, 0, 0, false },
+    { "mod4_src", "Mod4 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod4_to", "Mod4 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod4_amt", "Mod4 Amt", "%", -100, 100, 0, 0, false },
+    { "mod5_src", "Mod5 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod5_to", "Mod5 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod5_amt", "Mod5 Amt", "%", -100, 100, 0, 0, false },
+    { "mod6_src", "Mod6 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod6_to", "Mod6 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod6_amt", "Mod6 Amt", "%", -100, 100, 0, 0, false },
     // UNISON
     { "uni_voices",   "Uni Voices",        "",   2, kUniMax, 3,  0, true  },   // osc 1 included
     { "uni_phase",    "Uni Phase",         "deg", 0, 360, 60,    0, false },   // from each copy to the next
@@ -373,35 +371,10 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "menv_release", "Mod Release",       "ms", 0, 10000, 200,  3, false },
     { "menv_a_curve", "Mod A Curve",       "%",  -100, 100, 0,   0, false },
     { "menv_d_curve", "Mod D Curve",       "%",  -100, 100, 50,  0, false },
-    { "menv_dst",     "Mod Env Dst",       "",   0, kModDstCount - 1, 0, 0, true },
+    { "menv_to",     "Mod Env Dst",       "",   0, kModDstCount - 1, 0, 0, true },
     { "menv_amt",     "Mod Env Amt",       "%",  -100, 100, 50,  0, false },
-    // OSC 2 and OSC 3, in the order of OscField
-    { "o2_wave",      "O2 Wave",      "",    0, 35, 0,           0, true  },
-    { "o2_level",     "O2 Level",     "dB",  -60, 6.0206f, -60, -1, false },   // -60 = off
-    { "o2_phase",     "O2 Phase",     "deg", 0, 360, 0,          0, false },
-    { "o2_tune",      "O2 Tune",      "st",  -12, 12, 0,         0, false },
-    { "o2_vel_sens",  "O2 Vel Sens",  "%",   0, 100, 50,         0, false },
-    { "o2_reset",     "O2 Reset",     "",    0, 1, 0,            0, true  },
-    { "o2_sub_level", "O2 Sub Level", "dB",  -60, 6.0206f, -60, -1, false },
-    { "o2_sub_wave",  "O2 Sub Wave",  "",    0, 1, 1,            0, true  },
-    { "o2_harm",      "O2 Harmonics", "%",   0, 100, 50,         0, false },
-    { "o2_timbre",    "O2 Timbre",    "%",   0, 100, 50,         0, false },
-    { "o2_morph",     "O2 Morph",     "%",   0, 100, 50,         0, false },
-    { "o2_aux",       "O2 Aux",       "%",   0, 100, 0,          0, false },
-    { "o3_wave",      "O3 Wave",      "",    0, 35, 0,           0, true  },
-    { "o3_level",     "O3 Level",     "dB",  -60, 6.0206f, -60, -1, false },   // -60 = off
-    { "o3_phase",     "O3 Phase",     "deg", 0, 360, 0,          0, false },
-    { "o3_tune",      "O3 Tune",      "st",  -12, 12, 0,         0, false },
-    { "o3_vel_sens",  "O3 Vel Sens",  "%",   0, 100, 50,         0, false },
-    { "o3_reset",     "O3 Reset",     "",    0, 1, 0,            0, true  },
-    { "o3_sub_level", "O3 Sub Level", "dB",  -60, 6.0206f, -60, -1, false },
-    { "o3_sub_wave",  "O3 Sub Wave",  "",    0, 1, 1,            0, true  },
-    { "o3_harm",      "O3 Harmonics", "%",   0, 100, 50,         0, false },
-    { "o3_timbre",    "O3 Timbre",    "%",   0, 100, 50,         0, false },
-    { "o3_morph",     "O3 Morph",     "%",   0, 100, 50,         0, false },
-    { "o3_aux",       "O3 Aux",       "%",   0, 100, 0,          0, false },
     // FILTER 2
-    { "f2_mode",      "F2 Mode",      "",   0, kFilterTotal - 1, kFiltBypass, 0, true },
+    { "f2_model",     "F2 Mode",      "",   0, kFilterTotal - 1, kFiltBypass, 0, true },
     { "f2_cutoff",    "F2 Cutoff",    "Hz", 20, 20000, 1000,    1, false },
     { "f2_resonance", "F2 Resonance", "%",  0, 100, 0,          0, false },
     { "f2_drive",     "F2 Drive",     "dB", 0, 24, 0,           0, false },
@@ -410,11 +383,16 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "f2_key",       "F2 Key",       "%",  0, 100, 0,          0, false },
     { "filter_route", "Filt Route",   "",   0, kFilterRouteCount - 1, 0, 0, true },
     // LFO 1..8
-    MONO_LFO_ONE("1", "level", "Level", "%", 100), MONO_LFO_ONE("2", "harm", "Harm", "%", 100), MONO_LFO_ONE("3", "timbre", "Timbre", "%", 100),
-    MONO_LFO_ONE("4", "morph", "Morph", "%", 100), MONO_LFO_ONE("5", "aux", "Aux", "%", 100), MONO_LFO_CUT("6", "f1_cutoff", "F1 Cutoff", "st", 96), MONO_LFO_CUT("7", "f1_res", "F1 Reso", "%", 100), MONO_LFO_CUT("8", "f1_env", "F1 Env", "st", 96)
+    MONO_LFO_CUT("1", "o1_level", "O1 Level", "%", 100), MONO_LFO_CUT("2", "o1_harm", "O1 Harm", "%", 100), MONO_LFO_CUT("3", "o1_timbre", "O1 Timbre", "%", 100),
+    MONO_LFO_CUT("4", "o1_morph", "O1 Morph", "%", 100), MONO_LFO_CUT("5", "o1_aux", "O1 Aux", "%", 100), MONO_LFO_CUT("6", "f1_cutoff", "F1 Cutoff", "st", 96), MONO_LFO_CUT("7", "f1_res", "F1 Reso", "%", 100), MONO_LFO_CUT("8", "f1_env", "F1 Env", "st", 96),
+    // SFZ: the path of the file, 000 to 119
+    MONO_SFZ_10("00"), MONO_SFZ_10("01"), MONO_SFZ_10("02"), MONO_SFZ_10("03"), MONO_SFZ_10("04"), MONO_SFZ_10("05"),
+    MONO_SFZ_10("06"), MONO_SFZ_10("07"), MONO_SFZ_10("08"), MONO_SFZ_10("09"), MONO_SFZ_10("10"), MONO_SFZ_10("11"),
+    { "sfz_state", "SFZ State", "", 0, kSfzStateMax, 0, 0, true }
 };
 #undef MONO_LFO_CUT
-#undef MONO_LFO_ONE
+#undef MONO_SFZ_10
+#undef MONO_SFZ
 #undef MONO_LFO_F
 #undef MONO_LFO_S
 #undef MONO_LFO_P
@@ -422,7 +400,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
 static_assert(sizeof(kParamInfo) / sizeof(kParamInfo[0]) == kParamCount, "a parameter without its row, or the other way round");
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
-static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset && p != pVersion; }
+static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset && p != pVersion && p != pSfzState; }
 
 // Beat Sync (unison): how long the beating takes to come round again. While the host plays it is locked to the song position
 static constexpr int kDetuneCount = 17;
@@ -465,23 +443,23 @@ static inline double cutoffKnobHz(int mode, double p)
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 // every low pass first (the only ones up to 1.0.3), then every band pass, then every high pass
 static const char* const kFilterModeNames[kFilterCount + 1] = {
+    "Off",
     "Moog 12 LP", "Moog 24 LP", "TB-303 LP", "TB-303 JC LP", "Juno-60 12 LP", "Juno-60 24 LP", "Juno-106 LP", "SH-101 LP", "MS-20 LP",
     "Moog 12 BP", "Moog 24 BP", "TB-303 BP", "TB-303 JC BP", "Juno-60 12 BP", "Juno-60 24 BP", "Juno-106 BP", "SH-101 BP", "MS-20 BP",
-    "Moog 12 HP", "Moog 24 HP", "TB-303 HP", "TB-303 JC HP", "Juno-60 12 HP", "Juno-60 24 HP", "Juno-106 HP", "SH-101 HP", "MS-20 HP",
-    "Off"
+    "Moog 12 HP", "Moog 24 HP", "TB-303 HP", "TB-303 JC HP", "Juno-60 12 HP", "Juno-60 24 HP", "Juno-106 HP", "SH-101 HP", "MS-20 HP"
 };
 static inline const char* filterName(int m) { return m >= kFiltFx ? kFxNames[m - kFiltFx] : kFilterModeNames[m]; }
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
 enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWave808Sine, kWaveSine, kWaveCount };
-static constexpr int kWaveTotal = kWaveCount + kPlaitsCount;   // MONO's own waves, then the Plaits models
-static_assert(kWaveTotal == 36, "update the ranges of the three waves in kParamInfo");
+static constexpr int kWaveSfz = kWaveCount + kPlaitsCount, kWaveTotal = kWaveSfz + 1;   // MONO's own waves, then the Plaits models, then the sampler
+static_assert(kWaveTotal == 37, "update the range of the wave in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
     "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
     "MS-20 Saw", "MS-20 Square", "808 Sine", "Sine"
 };
-static inline const char* waveName(int w) { return w < kWaveCount ? kWaveNames[w] : kPlaitsNames[w - kWaveCount]; }
+static inline const char* waveName(int w) { return w < kWaveCount ? kWaveNames[w] : w == kWaveSfz ? "SFZ" : kPlaitsNames[w - kWaveCount]; }
 // 808 Sine: a TR-808 bass drum style sine. Each note starts k808Drop semitones high and falls to its pitch
 // (exponential, time constant k808Tau, reaching the note exactly after k808Len). Legato notes don't restart it.
 static constexpr double k808Drop = 12.0, k808TauMs = 20.0, k808LenMs = 160.0;
@@ -1124,7 +1102,7 @@ struct MultiFilter {
         double y = x, comp = 1.0, keep = 0.0;
         if (type != kFiltLP)
         {
-            const TypeTrim& t = kTypeTrim[mode][type - 1];
+            const TypeTrim& t = kTypeTrim[mode - 1][type - 1];
             keep = t.drive;
             if (res != trimRes) { trimRes = res; trimGain = mm::pow(10.0, (t.db0 + (t.db1 - t.db0) * res) / 20.0); }
         }
@@ -1529,7 +1507,7 @@ struct Voice {
     float vel = 1.0f;          // the loudest oscillator's velocity (each has its Vel Sens)
     float velNorm = 1.0f;      // raw MIDI velocity 0..1
     OscState osc[kOscs];
-    float oscVel[kOscs] = {1, 0, 0};   // each oscillator's velocity against the loudest's
+    float oscVel[kOscs] = {1};   // each oscillator's velocity against the loudest's
     OscState uni[kUniMax - 1]; // unison copies: only their shaping filters and current phase
     double uniLead[kUniMax - 1] = {};   // how far each copy has moved away from osc 1, in cycles (Detune and Drift)
     double uniInc[kUniMax - 1] = {};    // and how much further it moves per cycle of osc 1
@@ -1537,6 +1515,7 @@ struct Voice {
     float uniGain[kUniMax - 1] = {};    // level of each copy now
     float uniNorm = 1.0f;               // takes the level the copies add back out
     PlaitsReader plaits[kOscs]; // for the oscillators that play a Plaits wave
+    SfzVoice sfz;              // for the SFZ shape
     Envelope amp, fenv, penv, menv;
     MultiFilter filter[kFilters];
     float choke = 1.0f;        // fades to 0 when stolen
@@ -1547,7 +1526,7 @@ struct Voice {
     float mod[kModDstCount] = {};   // mod matrix: what is added to each destination now (0 when nothing is routed)
     LfoNow lfo[kLfos];
     double lfoMs = 0;          // time since the note started, for the LFOs' Delay and Rise
-    float lfoGain[kOscs] = {1, 1, 1}; // what the LFOs make of the oscillators' levels
+    float lfoGain[kOscs] = {1}; // what the LFOs make of the oscillators' levels
     double t808Ms = 0;         // time since the note started, for the 808 Sine pitch drop
     Saturator sat;
     ToneShelf tone;
@@ -1650,6 +1629,14 @@ public:
         // the envelopes or the oscillator; the pitch glides to the new note over the Glide time
         const int play = playMode();
         const bool poly = play == kPlayPoly;
+        takeSfz();
+        if (isSfz(0) && fSfz && note >= fSfz->swLo && note <= fSfz->swHi)     // a key switch: chooses the articulation, and is silent
+        {
+            bool sounds = false, sw = false;
+            for (const SfzRegion& r : fSfz->regions) { sounds = sounds || (note >= r.loKey && note <= r.hiKey); sw = sw || r.swLast == note; }
+            if (sw) fSfzSwitch = note;
+            if (!sounds) return;
+        }
         const bool keyHeld = fHeldCount > 0;
         pushHeld(note, channel);
         if (keyHeld && play == kPlayLegato)
@@ -1753,6 +1740,9 @@ public:
             osc.resetFilters();
             fFreeHz[o] = baseHz(note, o);
         }
+        v.sfz.clear();
+        if (isSfz(0) && fSfz)
+            v.sfz.choose(*fSfz, note, std::max(1, velocity), fSfzPlayed[note & 127]++, float(0.5 + 0.5 * randomBipolar(fRandomCount + 0x5f2a11u)), fSfzSwitch);
         // unison: with a set start phase every note's copies start together (plus Uni Phase); running free, Detune and
         // Drift go on from where the last note's copies were
         for (int c = 0; c < kUniMax - 1; ++c)
@@ -1806,7 +1796,22 @@ public:
     int plaitsModel(int o) const               // chosen for this oscillator; below 0 = one of MONO's own waves
     {
         const int w = int(params[oscParam(o, kOscWave)] + 0.5f);
-        return std::min(w, kWaveTotal - 1) - kWaveCount;
+        return w >= kWaveSfz ? -1 : w - kWaveCount;
+    }
+    bool isSfz(int o) const { return int(params[oscParam(o, kOscWave)] + 0.5f) == kWaveSfz; }
+
+    // ---- the SFZ shape's instrument. Handed over by the thread that loads it: the audio thread takes it with the next block, and
+    // from then on sfzInUse() says so, and the one before can be deleted
+    void setSfz(const SfzInstrument* i) { fSfzNext.store(i); }
+    const SfzInstrument* sfzInUse() const { return fSfzSeen.load(); }
+    void takeSfz()
+    {
+        const SfzInstrument* const next = fSfzNext.load();
+        if (next == fSfz) return;
+        for (Voice& v : fVoices) v.sfz.clear();
+        fSfz = next; fSfzSwitch = next ? next->swDefault : -1;
+        for (unsigned& n : fSfzPlayed) n = 0;
+        fSfzSeen.store(next);
     }
 
     void takePlaits(int o, Voice& v, double startPhase)
@@ -2002,7 +2007,7 @@ public:
                       float ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, glide, curve[6], sustain[3], release[3]; };
     ModKnobs modulated(const float* m) const
     {
-        ModKnobs k = { { sOsc[0], sOsc[1], sOsc[2] }, { sSub[0], sSub[1], sSub[2] }, { sRes[0], sRes[1] }, { sFDrive[0], sFDrive[1] },
+        ModKnobs k = { { sOsc[0] }, { sSub[0] }, { sRes[0], sRes[1] }, { sFDrive[0], sFDrive[1] },
                        { std::max(0.0f, params[pFilterEnvAmt]), params[pF2Env] }, { params[pFilterKeyTrack], params[pF2Key] }, { params[pFilterVel], params[pF2Vel] }, params[pFDecay], sDrive, params[pAmpDecay], 1.0f,
                        params[pAmpAttack], params[pFAttack], params[pPAttack], params[pPDecay], params[pPitchDepth],
                        params[pGlide],
@@ -2048,6 +2053,7 @@ public:
     // overwrites out with the left side and outR with the right one. Without outR it renders mono, with Spread off.
     void render(float* out, uint32_t frames, float* outR = nullptr)
     {
+        takeSfz();
         const float tSpread = outR ? params[pSpread] * 0.01f : 0.0f;
         const float panA = float(1.0 - mm::exp(-1.0 / (0.010 * fSr)));
         // smoothed targets
@@ -2058,8 +2064,9 @@ public:
         for (int f = 0; f < kFilters; ++f)
         {
             const int m = std::clamp(int(params[f ? pF2Mode : pFilterMode] + 0.5f), 0, int(kFilterTotal) - 1);
-            mode[f] = m >= kFiltBypass ? m : m % kFiltModeCount;
-            filterType[f] = m >= kFiltBypass ? int(kFiltLP) : m / kFiltModeCount;
+            const bool model = m > kFiltBypass && m < kFiltFx;
+            mode[f] = model ? 1 + (m - 1) % kFiltModeCount : m;
+            filterType[f] = model ? (m - 1) / kFiltModeCount : int(kFiltLP);
         }
         // parallel: each filter at -3 dB. One that is Off is left out, and the other keeps its level
         const float parGain[kFilters] = { mode[1] == kFiltBypass ? 1.0f : mode[0] == kFiltBypass ? 0.0f : 0.70710678f, mode[1] == kFiltBypass ? 0.0f : mode[0] == kFiltBypass ? 1.0f : 0.70710678f };
@@ -2154,7 +2161,7 @@ public:
                 lfo = own / kOscs; src = -1;
                 if (o >= lfoAmounts(lfo)) continue;
                 dst = kLfoWires[lfo].dst[o];
-                if (lfo == kLfoMorph && int(params[oscParam(o, kOscWave)] + 0.5f) < kWaveCount) dst = kDstPhaseOf[o];
+                if (lfo == kLfoMorph && plaitsModel(o) < 0) dst = kDstPhaseOf[o];
                 target = params[lfoAmount(lfo, o)] * kLfoWires[lfo].scale;
                 if (lfo == kLfoLevel) level = o;
             }
@@ -2173,7 +2180,7 @@ public:
         if (slotCount == 0 && fModActive)
             for (auto& v : fVoices) { for (float& m : v.mod) m = 0.0f; for (float& g : v.lfoGain) g = 1.0f; }
         fModActive = slotCount > 0;
-        double lfoInc[kLfos], lfoPhase[kLfos]; int lfoMode[kLfos]; float lfoEase[kLfos];
+        double lfoInc[kLfos]; int lfoMode[kLfos]; float lfoEase[kLfos];
         for (int l = 0; l < kLfos; ++l)
         {
             const int rate = std::clamp(int(params[lfoParam(l, kLfoRate)] + 0.5f), 0, kLfoRateCount - 1);
@@ -2181,7 +2188,6 @@ public:
             const double q = kLfoRateValues[rate];
             lfoMode[l] = std::clamp(int(params[lfoParam(l, kLfoMode)] + 0.5f), 0, kLfoModeCount - 1);
             lfoInc[l] = (sync ? fBpm / 60.0 / q : q) / fSr;
-            lfoPhase[l] = params[lfoParam(l, kLfoPhase)] / 360.0;
             // the song position decides where it is, so the same place in the song always sounds the same
             if (sync && fTransport) fLfoPos[l] = (fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q;
             if (!lfoUsed[l]) continue;
@@ -2197,7 +2203,7 @@ public:
             float lfoShared[kLfos];                  // Sync: the same for every note
             for (int l = 0; l < kLfos; ++l)
             {
-                if (lfoUsed[l] && lfoMode[l] == kLfoSync) lfoShared[l] = float(fLfoShape[l].at(wrap1(fLfoPos[l] + lfoPhase[l])));
+                if (lfoUsed[l] && lfoMode[l] == kLfoSync) lfoShared[l] = float(fLfoShape[l].at(wrap1(fLfoPos[l])));
                 fLfoPos[l] += lfoInc[l];
             }
             for (auto& v : fVoices)
@@ -2218,7 +2224,7 @@ public:
                         if (lfoUsed[l])
                         {
                             float x = lfoMode[l] == kLfoSync ? lfoShared[l]
-                                    : float(fLfoShape[l].at(lfoMode[l] == kLfoEnvelope ? std::min(now.pos + lfoPhase[l], 1.0) : wrap1(now.pos + lfoPhase[l])));
+                                    : float(fLfoShape[l].at(lfoMode[l] == kLfoEnvelope ? std::min(now.pos, 1.0) : wrap1(now.pos)));
                             if (lfoBi[l]) x = 2.0f * x - 1.0f;
                             now.out = v.fresh ? x : now.out + (x - now.out) * lfoEase[l];
                             now.depth = lfoDepth(l, v.lfoMs);
@@ -2382,7 +2388,7 @@ public:
                     {
                         OscState& st = v.osc[o];
                         double note = gliding(v) + bend
-                                    + params[oscParam(o, kOscTune)] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]) + double(v.mod[kDstPitchOf[o]]);
+                                    + params[oscParam(o, kOscTune)] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]);
                         if (wave[o] == kWave808Sine) note += drop;
                         const double hz = noteHz(note);
                         const double dt = std::min(hz / osSr, 0.5);
@@ -2392,9 +2398,14 @@ public:
                         const double shift = v.mod[kDstPhaseOf[o]];
                         if (shift != 0.0) { st.subPhase = wrap1(subTurning + 0.5 * shift); st.phase = wrap1(turning + shift); }
                         double x = 0.0;
-                        if (model[o] < 0) x = fOsc.main(st, wave[o], dt, hz, osSr) * k.osc[o];
+                        if (wave[o] == kWaveSfz)      // Osc Phase and its modulation: where in the samples a note starts
+                        {
+                            if (!v.sfz.started) v.sfz.start(wrap1(double(params[oscParam(o, kOscPhase)]) / 360.0 + shift));
+                            if (v.sfz.count > 0) x = v.sfz.next(hz, gliding(v), osSr, v.released() || v.choking, fSinc) * k.osc[o];
+                        }
+                        else if (model[o] < 0) x = fOsc.main(st, wave[o], dt, hz, osSr) * k.osc[o];
                         else if (on) x = plaitsSample(o, v, model[o], hz, plaitsStep) * k.osc[o];
-                        if (o == 0 && uniOn && model[0] < 0)      // the Plaits models have no unison copies
+                        if (o == 0 && uniOn && model[0] < 0 && wave[0] != kWaveSfz)      // the Plaits models and the sampler have no unison copies
                         {
                             double copies = 0.0;
                             for (int c = 0; c < kUniMax - 1; ++c)
@@ -2480,7 +2491,7 @@ private:
     Voice fVoices[kMaxVoices];
     Oscillator fOsc;
     OscState fFree[kOscs];          // free-running oscillator phases (used when Phase Reset is off)
-    double fFreeHz[kOscs] = { noteHz(kRootNote), noteHz(kRootNote), noteHz(kRootNote) };
+    double fFreeHz[kOscs] = { noteHz(kRootNote) };
     int fHeld[128];                 // keys held down, oldest first (for legato)
     int fHeldCh[128];               // their MIDI channels (MPE: each note has its own)
     double fBend[16] = {};          // pitch bend per MIDI channel, semitones
@@ -2499,6 +2510,10 @@ private:
     int fPlaitsModel[kOscs][kMaxPoly] = {};
     PlaitsParams fPlaitsLast[kOscs][kMaxPoly];
     float sPlaits[kOscs][4] = {};                               // harmonics, timbre, morph and aux, smoothed
+    const SfzSinc& fSinc = SfzSinc::get();
+    const SfzInstrument* fSfz = nullptr;                    // playing now
+    std::atomic<const SfzInstrument*> fSfzNext{nullptr}, fSfzSeen{nullptr};
+    unsigned fSfzPlayed[128] = {}; int fSfzSwitch = -1;     // round robin; the last key switch
     bool fUniSnap = false;                                  // a note has just started
     int fUniMode = kUniOff, fUniPlaces = 1;                 // the mode sounding now; copies on the fuller side of the spread
     float sUniOn[kUniMax - 1] = {}, sUniPhase = 0, sUniDetune = 0, sUniBlend = 1;   // smoothed
@@ -2526,7 +2541,7 @@ private:
     double fBpm = 120.0, fPpqBlock = 0;
     bool fTransport = false;
     uint64_t fSampInBlock = 0;
-    float sOsc[kOscs] = {1, 0, 0}, sSub[kOscs] = {}, sCut[kFilters] = {14, 14}, sRes[kFilters] = {}, sFDrive[kFilters] = {};   // smoothed knobs
+    float sOsc[kOscs] = {1}, sSub[kOscs] = {}, sCut[kFilters] = {14, 14}, sRes[kFilters] = {}, sFDrive[kFilters] = {};   // smoothed knobs
     float sPar = 0, sOut = 1, sDrive = 0, sTone = 0;
 };
 

@@ -13,15 +13,16 @@ for n, _ in params:
     if len(n) > 12: bad.append("plugin name longer than 12 characters: %r" % n)
 if len(info) != len(params): bad.append("duplicate plugin parameter names")
 d = Device()
-sent = {t[1] for t in d.T.values() if t[0] == "prepend" and len(t) == 2 and t[1] not in ("set", "xyc", "midievent", "clickadd", "setwidth", "snap2grid", "latency", "lineto")}
+sent = {t[1] for t in d.T.values() if t[0] == "prepend" and len(t) == 2 and t[1] not in ("set", "0", "xyc", "midievent", "clickadd", "setwidth", "snap2grid", "latency", "lineto")}
 for n in sorted(sent - set(info)): bad.append("device sends a name the plugin doesn't have: %r" % n)
-for n in sorted(set(info) - sent - {"Save Slot", "Save Preset", "Cutoff", "Bell Freq", "Bell Q"} - {q for q in info if q.startswith("MONO ")}): bad.append("the device has no control for %r" % n)
+for n in sorted(set(info) - sent - {"Save Slot", "Save Preset", "Cutoff", "Bell Freq", "Bell Q", "SFZ State"} - {q for q in info if q.startswith("MONO ")}): bad.append("the device has no control for %r" % n)
 print("%d plugin parameters, %d sent by the device" % (len(params), len(sent)))
 
 d.start(); start = {}
 for n, v in d.take(): start[n] = v
 for n in sent & set(info):
-    if n not in start: bad.append("%s isn't sent on load" % n)
+    if n not in start: n.startswith("SFZ ") or bad.append("%s isn't sent on load" % n)
+    elif n.startswith("SFZ "): bad.append("a path is sent, but no file was chosen")
     elif n == "Cutoff Hz": pass                # the lowest value in the plugin means "use Cutoff" (sets from before 1.0.8)
     elif abs(start[n] - normal(info[n], info[n][2])) > 1e-5: bad.append("%s starts at %g, in the plugin at %g" % (n, start[n], normal(info[n], info[n][2])))
 seen = set()
@@ -40,7 +41,7 @@ for i, b in d.box.items():
         want = x + (info[n][0] if "parameter_enum" in v else 0)
         # a menu may leave out the plugin's first entries
         if abs(p - want) > 2e-3 * max(1, abs(want)) and not (n in ("Uni Rate",) and p == want + 1): bad.append("%s = %g arrives as %g" % (ln, x, p)); break
-missing = [n for n in sent & set(info) - seen if not re.match(r"L\d P\d\d$", n)]
+missing = [n for n in sent & set(info) - seen if not re.match(r"L\d P\d\d$|SFZ \d+$", n)]
 if missing: bad.append("sent, but not by a control: %s" % missing[:5])
 print("%d controls: ranges and defaults compared" % len(seen))
 for b in bad[:40]: print("FAIL:", b)

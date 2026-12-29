@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runs the device in the simulation of maxsim.py:
-  * presets: saved and restored; the ones saved up to 1.5.1 are taken over
+  * presets: saved and restored; the ones saved with 1.6.0 to 1.8.0 are taken over
+  * the file of the SFZ wave: chosen, sent, kept with the set and the presets, and what the plugin says about it
   * the ENV / MOD / LFO buttons: open panels sit side by side without gaps, closed ones are out of sight, the width fits
   * the tabs of OSC, FILTER, ENVELOPES and LFO, and the Plaits knobs: what belongs in view is there, and nothing lies over it
 Usage: python3 tools/check_device_logic.py   (from the repository root; exits 1 on a problem)"""
@@ -8,19 +9,23 @@ import itertools, json, re, subprocess, sys
 from maxsim import Device, LIVE, atoms, load
 P = load(); bad = []; new = Device(P).start(); new.take(); box = new.box
 
-# ---- presets up to 1.5.1: 32 of them, in the order of that time (its device is in the repository's history; the names are repeated here)
+# ---- presets of 1.6.0 to 1.8.0: 32 of them, in the order of that time (its device is in the repository's history; the names are repeated here)
 src = open("m4l/make_amxd.py").read(); a = src.index("PRESET_ORDER = ["); env = {}
 exec(src[a:src.index("_found = {}", a)], env)
 OLD, NEW = env["OLD_ORDER"], env["PRESET_ORDER"]
-assert len(OLD) == 250
+assert len(OLD) == 115
 lim = {}
 for b in box.values():
     v = b.get("saved_attribute_attributes", {}).get("valueof", {})
     if b.get("varname") in NEW: lim[b["varname"]] = (0, len(v["parameter_enum"]) - 1) if "parameter_enum" in v else (v["parameter_mmin"], v["parameter_mmax"])
 start = {n: new.value(n) for n in NEW}
 def top(d): return [i for i, b in d.box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] not in ("SHAPES", "SAVE")][0]
-MOD = lambda s: 0 if s < 3 or 12 <= s <= 14 else 10 if s == 15 else s - 2
-for nv in (250, 202, 190, 123, 114):                     # lengths of released versions, from 1.0.8 on
+DEST = ("Off", "Pitch", "Osc Level", None, "Sub Level", "Cutoff", "Resonance", "Filter Drive", "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune",
+        "Uni Blend", None, "Harmonics", "Timbre", "Morph", None, None, None, "Aux", None, None, "Glide", "Filter Key", "Filter Vel", "Mud", "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
+        "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve", "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
+        None, "Osc Phase") + (None,) * 9 + ("Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel")
+enum = lambda n: box[new.name[n]]["saved_attribute_attributes"]["valueof"]["parameter_enum"]
+for nv in (115, 109):                                    # the lengths there were
     data, want = [], []
     for s in range(32):
         row, w = [], dict(start)
@@ -28,21 +33,22 @@ for nv in (250, 202, 190, 123, 114):                     # lengths of released v
             if not n: row.append(s * k % 7); continue
             lo, hi = lim[n]; v = lo + (s * 7 + k * 3) % 32 / 31 * (hi - lo)
             if isinstance(start[n], int): v = int(v)
-            if n.endswith(" From"): v = (s + k) % 16; w[n] = MOD(v)
+            if n.endswith(" To"): v = (s * 5 + k) % 66; w[n] = enum(n).index(DEST[v] or "Off")
+            elif n in ("Filter Type", "F2 Type"): v = (s * 3 + k) % 41; w[n] = 0 if v == 27 else v + (v < 27)
             else: w[n] = v
             row.append(v)
         data += ["Old%d" % (s + 1)] + row; want.append(w)
-    d = Device(P, {"Preset Data": data}).start(); d.flush()
+    d = Device(P, {"Preset Data 2": data}).start(); d.flush()
     for s in (0, 5, 17, 31):
         d.out(top(d), 0, [s]); d.flush()
         for n in NEW:
             if abs(d.value(n) - want[s][n]) > 1e-6 * max(1, abs(want[s][n])): bad.append("old preset with %d values: %s is %s, not %s" % (nv, n, d.value(n), want[s][n]))
         if d.S[[i for i, b in box.items() if b["maxclass"] == "textedit"][0]]["v"] != ["Old%d" % (s + 1)]: bad.append("old preset lost its name")
-for n in (1, 32, 32 * 41, 32 * 253, 32 * 100 + 5):                    # damaged: the presets stay as in a new device
-    d = Device(P, {"Preset Data": [0] * n}).start(); d.out(top(d), 0, [3]); d.flush()
+for n in (1, 32, 32 * 109, 32 * 117, 32 * 100 + 5):                    # damaged: the presets stay as in a new device
+    d = Device(P, {"Preset Data 2": [0] * n}).start(); d.out(top(d), 0, [3]); d.flush()
     if any(d.value(k) != start[k] for k in NEW): bad.append("a damaged list of %d items was accepted" % n)
 # this version's own, saved and loaded, and before the old ones where both are there
-d = Device(P, {"Preset Data": data}).start()
+d = Device(P, {"Preset Data 2": data}).start()
 save = [i for i, b in box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] == "SAVE"][0]
 chosen = {n: lim[n][1] if isinstance(start[n], int) else (lim[n][0] * .25 + lim[n][1] * .75) for n in NEW}
 for n, v in chosen.items(): d.set(n, v)
@@ -52,7 +58,44 @@ d = Device(P, kept).start(); d.out(top(d), 0, [6]); d.flush()
 if any(abs(d.value(n) - chosen[n]) > 1e-6 * abs(chosen[n]) for n in NEW): bad.append("a saved preset doesn't come back")
 d.out(top(d), 0, [5]); d.flush()
 if any(abs(d.value(n) - want[5][n]) > 1e-6 * max(1, abs(want[5][n])) for n in NEW): bad.append("the old presets are gone after a save")
-print("presets: %d values each; those saved since 1.0.8 are taken over" % len(NEW))
+print("presets: %d values each; those of 1.6.0 to 1.8.0 are taken over" % len(NEW))
+
+# ---- the file of the SFZ wave
+d = Device(P).start(); have = {}
+def sent(d):
+    d.flush(); n = 0
+    for k, v in d.take(): have[k] = v; n += k.startswith("SFZ ")
+    return n
+def path():
+    b = b""
+    for k in range(120): v = round(have.get("SFZ %03d" % k, 0) * 65535); b += bytes((v >> 8, v & 255))
+    return b.rstrip(b"\0").decode()
+stat = [i for i, b in box.items() if b.get("text") == "NO FILE"][0]; name = [j for i in d.find("fromsymbol") for k, _ in d.W[i, 0] for j, _ in d.W[k, 0]][0]
+said = {}; keep = Device._send
+def spy(self, i, n, m):
+    if i in (stat, name): said[i] = m[1:]
+    keep(self, i, n, m)
+Device._send = spy
+def pick(d, p): d.dialog = p; d.out(d.name["SFZ Load"], 0, "bang"); return sent(d)
+def check(ok, what):
+    if not ok: bad.append("SFZ: " + what)
+check(sent(d) == 0, "something is sent without a file")
+A, B = "Macintosh HD:/Users/me/Música nova/Baixo é 1.sfz", "/b/Low Bass.sfz"
+d.set("Wave", 36); sent(d)
+for st, text in ((0, "NO FILE"), (2, "NOT FOUND"), (3, "NO SOUND"), (10 + 12 + 10000 + 1000000, "10 OF 12"), (10 + 12 + 12000, "12 (NO COPY)"), (10 + 12 + 12000 + 1000000, "12 LOADED")):
+    d.reply["SFZ State"] = st / 2e6; check(pick(d, A) == 120 and path() == A, "the path arrives as %r" % path())
+    check(" ".join(map(str, said.get(stat, []))) == text, "the plugin says %d, shown is %s" % (st, said.get(stat)))
+check(said.get(name) == ["Baixo", "é", "1.sfz"], "the name shown is %s" % said.get(name))
+d.set("Wave", 0); sent(d); said.clear(); pick(d, A); check(stat not in said, "the plugin is asked although the wave isn't SFZ"); d.set("Wave", 36); sent(d); check(stat in said, "the plugin isn't asked when SFZ is chosen")
+d.dialog = None; d.out(d.name["SFZ Load"], 0, "bang"); check(sent(d) == 0, "a cancelled dialog sends something")
+save = [i for i, b in box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] == "SAVE"][0]
+d.out(save, 0, [3]); sent(d); pick(d, B); check(path() == B, "the second file"); d.out(save, 0, [4]); sent(d)
+d.out(top(d), 0, [2]); sent(d); check(path() == A, "preset 3 has another file"); d.out(top(d), 0, [3]); sent(d); check(path() == B, "preset 4 has another file")
+d.out(top(d), 0, [0]); check(sent(d) == 0 and path() == B, "a preset without a file changes it")
+kept_ = {v["parameter_longname"]: d.S[i]["v"] for i, b in box.items() for v in [b.get("saved_attribute_attributes", {}).get("valueof")] if v and "v" in d.S.get(i, {})}
+have.clear(); d = Device(P, kept_).start(); check(sent(d) >= 120 and path() == B, "the file isn't there after opening the set"); d.out(top(d), 0, [2]); sent(d); check(path() == A, "the file of a preset isn't there after opening the set")
+check(pick(d, "/" + "x" * 300) == 0 and path() == A, "a path that is too long is sent"); check(pick(d, "/" + "é" * 119 + "x") == 120 and len(path()) == 121, "240 bytes don't fit")
+print("SFZ file: checked"); Device._send = keep
 
 # ---- every control shows its own unit in Live's automation: nothing but these may be a bare number
 for b in box.values():
@@ -85,12 +128,11 @@ def look(what):
             if "live.dial" not in (box[i]["maxclass"], box[j]["maxclass"]) or over > 15: bad.append("%s: %s lies over %s" % (what, box[i].get("varname", i), box[j].get("varname", j)))
     return {box[i].get("varname") for i, _ in c}
 ENVS = ("Amp", "Filter", "Pitch", "Mod")
-OWN = [("Velocity Sens", "Osc Phase", "Sub Level dB")] + [tuple("O%d %s" % (o, n) for n in ("Vel Sens", "Phase", "Sub Level")) for o in (2, 3)]
-F1, F2 = ("Filter Mode", "Cutoff Hz", "Filter Env Amount"), ("F2 Mode", "F2 Cutoff", "F2 Env")
-ONLY = {0: "Level", 1: "Harm", 2: "Timbre", 3: "Morph", 4: "Aux", 5: "F1 Cutoff", 6: "F1 Reso", 7: "F1 Env"}
-plaits = [0, 0, 0]
-def expect(st, osc, flt, env, lfo):
-    d.flush(); d.take(); what = "panels %s, osc %d, filter %d, env %d, lfo %d" % (st, osc + 1, flt + 1, env + 1, lfo + 1); v = look(what); x = width0
+OWN = ("Velocity Sens", "Osc Phase", "Sub Level dB")
+F1, F2 = ("Filter Type", "Cutoff Hz", "Filter Env Amount"), ("F2 Type", "F2 Cutoff", "F2 Env")
+ONLY = {0: "O1 Level", 1: "O1 Harm", 2: "O1 Timbre", 3: "O1 Morph", 4: "O1 Aux", 5: "F1 Cutoff", 6: "F1 Reso", 7: "F1 Env"}
+def expect(st, wave, flt, env, lfo):
+    d.flush(); d.take(); what = "panels %s, wave %d, filter %d, env %d, lfo %d" % (st, wave, flt + 1, env + 1, lfo + 1); v = look(what); x = width0
     for f, o in zip(frames, st):
         q = d.at[f]
         if o:
@@ -101,24 +143,22 @@ def expect(st, osc, flt, env, lfo):
     def must(names, yes):
         for n in names:
             if (n in v) != bool(yes): bad.append("%s: %s is %s view" % (what, n, "not in" if yes else "in"))
-    for o in range(3):
-        must([("Wave", "O2 Wave", "O3 Wave")[o], ("Osc Level dB", "O2 Level", "O3 Level")[o], ("Tune", "O2 Tune", "O3 Tune")[o]], o == osc)
-        must(OWN[o], o == osc and not plaits[o]); must(["O%d %s" % (o + 1, n) for n in ("Harmonics", "Timbre", "Morph", "Aux")], o == osc and plaits[o])
-    must(F1, flt == 0); must(F2, flt == 1); must(["Osc Tab", "Filter Tab", "Ignore Note Off"], True)
+    must(["Wave", "Osc Level dB", "Tune"], True); must(OWN, not 12 <= wave < 36); must(["O1 " + n for n in ("Harmonics", "Timbre", "Morph", "Aux")], 12 <= wave < 36); must(["SFZ Load"], wave == 36)
+    must(F1, flt == 0); must(F2, flt == 1); must(["Filter Tab", "Ignore Note Off"], True)
     for k, e in enumerate(ENVS): must([e + " Attack", e + " Release"], st[0] and k == env)
     must(["Mod %d Amount" % k for k in range(1, 7)], st[1])
-    for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, q) for q in (("O1 " + ONLY[l], "O3 " + ONLY[l]) if l < 5 else (ONLY[l],))], st[2] and l == lfo)
-    must(["LFO Tab", "LFO Editor", "LFO Grid"], st[2])
+    for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, ONLY[l])], st[2] and l == lfo)
+    must(["LFO Tab", "LFO Editor", "LFO Grid", "LFO Turn Left", "LFO Turn Right"], st[2])
 states = list(itertools.product((0, 1), repeat=len(btn))); n = 0
 for k, st in enumerate(states + states[::-1] + states[1::2] + states[::2]):
-    osc, flt, env, lfo = k % 3, k // 2 % 2, k * 3 % 4, k * 5 % 8
-    if k % 3 == 1: o = k % 7 % 3; plaits[o] = 1 - plaits[o]; d.set(("Wave", "O2 Wave", "O3 Wave")[o], (12 if k % 2 else 35) if plaits[o] else (11 if k % 2 else 0))
+    flt, env, lfo = k // 2 % 2, k * 3 % 4, k * 5 % 8
+    wave = (0, 36, 12, 35, 36, 11)[k % 6]; d.set("Wave", wave)
     for b, o in zip(btn, st): d.set(b, o)
-    for t, v in (("Osc Tab", osc), ("Filter Tab", flt), ("Envelope Tab", env), ("LFO Tab", lfo)): d.set(t, v)
-    expect(st, osc, flt, env, lfo); n += 1
-for lfo in range(8): d.set("LFO Tab", lfo); [d.set(b, 1) for b in btn]; expect((1, 1, 1), osc, flt, env, lfo)
+    for t, v in (("Filter Tab", flt), ("Envelope Tab", env), ("LFO Tab", lfo)): d.set(t, v)
+    expect(st, wave, flt, env, lfo); n += 1
+for lfo in range(8): d.set("LFO Tab", lfo); [d.set(b, 1) for b in btn]; expect((1, 1, 1), wave, flt, env, lfo)
 # a set saved with other tabs and panels opens like that
-d = Device(P, {btn[2]: 1, "Osc Tab": 2, "Filter Tab": 1, "LFO Tab": 6, "O3 Wave": 20}).start(); plaits = [0, 0, 1]; expect((0, 0, 1), 2, 1, 0, 6)
+d = Device(P, {btn[2]: 1, "Filter Tab": 1, "LFO Tab": 6, "Wave": 20}).start(); expect((0, 0, 1), 20, 1, 0, 6)
 print("panels and tabs: %d states checked (%s)" % (n + 9, ", ".join(btn)))
 for b in sorted(set(bad))[:30]: print("FAIL:", b)
 sys.exit(1 if bad else 0)

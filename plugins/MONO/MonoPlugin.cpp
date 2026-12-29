@@ -5,6 +5,10 @@
 #include "extra/ScopedDenormalDisable.hpp"
 #include "MonoDSP.hpp"
 #include "MonoPresets.hpp"
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 START_NAMESPACE_DISTRHO
 
@@ -16,11 +20,17 @@ public:
     MonoPlugin() : Plugin(kParamCount, kPresetCount, 1)   // 32 programs (preset slots), 1 state (the saved slots)
     {
         fEngine.setSampleRate(getSampleRate());
+        fLoader = std::thread([this] { loadFiles(); });
+    }
+    ~MonoPlugin() override
+    {
+        { std::lock_guard<std::mutex> l(fWakeLock); fStop = true; }
+        fWake.notify_all(); fLoader.join();
     }
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Bassline synth, monophonic (legato or retrig) or with up to 8 voices: three oscillators (12 waveforms and the Plaits models, each with a sub), unison, amp/filter/pitch/mod envelopes, two multimode filters in series or parallel, drive, mod matrix, and eight LFOs with drawn shapes that follow the song position."; }
+    const char* getDescription() const override { return "Bassline synth, monophonic (legato or retrig) or with up to 8 voices: an oscillator (12 waveforms, the Plaits models, or an SFZ file) with a sub, unison, amp/filter/pitch/mod envelopes, two multimode filters in series or parallel, drive, mod matrix, and eight LFOs with drawn shapes that follow the song position."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(MONO_VERSION_MAJOR, MONO_VERSION_MINOR, MONO_VERSION_MICRO); }
@@ -97,13 +107,6 @@ protected:
             break;
         default: break;
         }
-        if (index >= pOsc2First && index <= pOsc3Last)
-        {
-            const int field = (index - pOsc2First) % kOscFieldCount;
-            if (field == kOscWave) setEnum(kWaveTotal, [](int i) { return String(waveName(i)); });
-            else if (field == kOscSubWave) setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); });
-            else if (field == kOscReset) p.hints |= kParameterIsBoolean;
-        }
         if (index >= pLfo1First && index <= pLfoLast)
         {
             int l = kLfos - 1;
@@ -113,6 +116,8 @@ protected:
             else if (field == kLfoMode) setEnum(kLfoModeCount, [](int i) { return String(kLfoModeNames[i]); });
             else if (field == kLfoBipolar) p.hints |= kParameterIsBoolean;
         }
+        if (index >= pSfzFirst && index <= pSfzLast) p.hints |= kParameterIsHidden;      // the device writes them
+        if (index == pSfzState) p.hints = kParameterIsInteger | kParameterIsOutput;
         if (index >= pMod1Src && index <= pMod6Amt)
         {
             const int field = (index - pMod1Src) % 3;   // source, destination, amount
@@ -124,7 +129,9 @@ protected:
     float getParameterValue(uint32_t index) const override { return fEngine.params[index]; }
     void setParameterValue(uint32_t index, float value) override
     {
+        if (index == pSfzState) return;
         fEngine.params[index] = value;
+        if (index == pSfzFirst) ++fPathSent;
         if (index == pSavePreset && value > 0.5f)
             fPresets.store(int(fEngine.params[pSaveSlot] + 0.5f) - 1, fEngine.params);
     }
@@ -204,7 +211,55 @@ protected:
     }
 
 private:
+    // The SFZ shape's file: a thread looks at its path ten times a second and loads it once the shape is chosen and the path has been the
+    // same twice (its parameters come one after the other). The one before goes when the audio thread has let go of it.
+    void loadFiles()
+    {
+        std::string last, loaded; int asked = 0; uint64_t stamp = 0; bool whole = false;
+        std::vector<std::unique_ptr<SfzInstrument>> old;
+        for (;;)
+        {
+            {
+                std::unique_lock<std::mutex> l(fWakeLock);
+                if (fWake.wait_for(l, std::chrono::milliseconds(100), [this] { return bool(fStop); })) return;
+            }
+            const SfzInstrument* const used = fEngine.sfzInUse();
+            for (size_t i = 0; i < old.size(); ) if (old[i].get() != used) old.erase(old.begin() + ptrdiff_t(i)); else ++i;
+            if (int(fEngine.params[pWave] + 0.5f) != kWaveSfz) continue;
+            const std::string path = sfzPath(fEngine.params + pSfzFirst);
+            if (path != last) { last = path; continue; }
+            if (path == loaded)                 // the same file once more: only if there is something new to find
+            {
+                const int now = fPathSent;
+                if (now == asked) continue;
+                asked = now;
+                if (path.empty() || (whole && sfzStamp(path) == stamp)) continue;
+            }
+            asked = fPathSent; stamp = 0; whole = false;
+            std::unique_ptr<SfzInstrument> next;
+            float state = kSfzNone;
+            if (!path.empty())
+            {
+                fEngine.params[pSfzState] = kSfzLoading; stamp = sfzStamp(path);
+                try { next = loadSfz(path, fStop); } catch (const std::exception&) { next.reset(); }       // out of memory
+                if (fStop) return;
+                whole = next && !next->regions.empty() && int(next->samples.size()) == next->wanted;
+                state = !next || !next->opened ? float(kSfzNotFound) : next->regions.empty() ? float(kSfzEmpty)
+                      : float(kSfzLoaded + std::min(989, next->wanted) + 1000 * std::min(989, int(next->samples.size())) + (next->kept ? 1000000 : 0));
+            }
+            loaded = path;
+            if (next && next->regions.empty()) next.reset();
+            fEngine.setSfz(next.get());
+            if (fInstrument) old.push_back(std::move(fInstrument));
+            fInstrument = std::move(next);
+            fEngine.params[pSfzState] = state;
+        }
+    }
+
     Engine fEngine;
+    std::unique_ptr<SfzInstrument> fInstrument;
+    std::atomic<int> fPathSent{0};
+    std::thread fLoader; std::mutex fWakeLock; std::condition_variable fWake; std::atomic<bool> fStop{false};
     PresetBank fPresets;
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MonoPlugin)
 };
