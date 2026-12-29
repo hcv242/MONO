@@ -123,6 +123,58 @@ int main()
             report(reset ? "reset_repeats" : "free_running_goes_on", reset ? diff(a, b) < 1e-4 : std::fabs(la - lb) > 0.01, t);
         }
     }
+    // the Plaits models: copies of their own, in every mode
+    {
+        auto model = [&](int m, int mode, int voices, float phase, float osc = 1) { return [=](Engine& e) { e.params[pWave] = float(kWaveCount + m); e.params[pOscPhase] = osc; uni(mode, voices, phase, 12)(e); }; };
+        int still = 0, wild = 0, loose = 0;
+        for (int m = 0; m < kPlaitsCount; ++m)
+        {
+            const Buf off = play(model(m, kUniOff, 2, 0));
+            for (int mode = 1; mode < kUniModeCount; ++mode)
+            {
+                const Buf x = play(model(m, mode, 3, 60)); const double l = rms(x, 0, 0.5) / rms(off, 0, 0.5);
+                if (diff(x, off) < 0.05) { ++still; printf("  no effect: %s %s\n", kPlaitsNames[m], kUniModeNames[mode]); }
+                if (!std::isfinite(l) || l > 2.5) ++wild;
+            }
+            if (!PlaitsOsc::steady(m) || m == 16) continue;       // the swarm is random
+            for (float osc : { 0.0f, 1.0f })                      // in phase: twice the wave, at sqrt(2) times the level
+            {
+                const Buf o = play(model(m, kUniLock, 2, 0, osc)), one = play([&](Engine& e) { model(m, kUniLock, 2, 0, osc)(e); e.params[pUniBlend] = 0; }); double d = 0, p = 0;
+                for (size_t i = 0; i < o.size(); ++i) { d = std::max(d, std::fabs(o[i] - 1.41421356 * one[i])); p = std::max(p, std::fabs(double(one[i]))); }
+                if (d > 0.01 * p) { ++loose; printf("  not in phase: %s %.4f of %.3f\n", kPlaitsNames[m], d, p); }
+            }
+        }
+        snprintf(t, sizeof t, "%d without effect, %d wild, %d loose", still, wild, loose); report("plaits_all_models_and_modes", still == 0 && wild == 0 && loose == 0, t);
+        // 180 degrees cancel the fundamental of the FM model, after a slide too, and when the phase gets there during the note
+        for (int k = 0; k < 3; ++k)
+        {
+            Engine e; e.setSampleRate(sr); model(10, kUniLock, 2, k == 2 ? 0.0f : 180.0f)(e); e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pO1Timbre] = 0; e.params[pO1Morph] = 0; e.params[pGlide] = 100;
+            Buf a(size_t(sr / 2)), b(a); e.noteOn(k == 1 ? 57 : 45, 127); e.render(a.data(), uint32_t(a.size())); if (k == 1) e.noteOn(45, 127); if (k == 2) e.params[pUniPhase] = 180; e.render(b.data(), uint32_t(b.size()));
+            snprintf(t, sizeof t, "%.4f, at first %.4f", rms(b, 0.25, 0.5), rms(a, 0.25, 0.5)); report(k == 0 ? "plaits_180" : k == 1 ? "plaits_180_after_a_slide" : "plaits_phase_during_the_note", rms(b, 0.25, 0.5) < 0.05 && (k < 2 || rms(a, 0.25, 0.5) > 0.2), t);
+        }
+        {   // Beat Sync at 1/4 (0.5 s): it comes round again
+            const Buf x = play([&](Engine& e) { model(10, kUniBeat, 2, 0)(e); e.params[pO1Timbre] = 0; e.params[pO1Morph] = 0; e.params[pUniRate] = 7; }, 2.5, 45, true);
+            const double hi = rms(x, 1.0, 1.02), lo = rms(x, 1.24, 1.26), hi2 = rms(x, 1.5, 1.52), lo2 = rms(x, 1.74, 1.76);
+            snprintf(t, sizeof t, "%.3f %.3f %.3f %.3f", hi, lo, hi2, lo2); report("plaits_beat", lo < 0.25 * hi && lo2 < 0.25 * hi2 && std::fabs(hi - hi2) < 0.05 * hi, t);
+        }
+        for (int m : { 10, 20 })                                  // switched on and off, model changed, in Poly with more notes than voices: no jumps, nothing breaks
+        {
+            Engine e; e.setSampleRate(sr); e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pWave] = float(kWaveCount + m); e.params[pOscPhase] = 0; e.params[pO1Timbre] = 0; e.params[pO1Morph] = 0;
+            Buf x(static_cast<size_t>(sr)); e.noteOn(45, 127); bool finite = true; double jump = 0, plain = 0; float last = 0;
+            for (int i = 0; i < sr; i += 480)
+            {
+                if (i == 14400) uni(kUniDetune, 5, 60, 12)(e);
+                if (i == 28800) e.params[pUniVoices] = 3;
+                if (i == 38400) e.params[pUniMode] = kUniOff;
+                e.render(&x[size_t(i)], 480);
+                for (int k = 0; k < 480; ++k) { const float y = x[size_t(i + k)]; finite = finite && std::isfinite(y); if (i > 4800) (i < 14400 ? plain : jump) = std::max(i < 14400 ? plain : jump, std::fabs(double(y) - last)); last = y; }
+            }
+            if (m == 10) { snprintf(t, sizeof t, "largest step %.4f, without unison %.4f", jump, plain); report("plaits_switched_during_a_note", finite && jump < 4 * plain, t); }
+            e.params[pPlayMode] = kPlayPoly; e.params[pPolyVoices] = 8; uni(kUniDetune, 8, 60, 12)(e); double peak = 0;
+            for (int n = 0; n < 20; ++n) { e.noteOn(40 + n, 100); e.params[pWave] = float(kWaveCount + (n < 10 ? m : n)); e.render(x.data(), 960); for (int k = 0; k < 960; ++k) { finite = finite && std::isfinite(x[size_t(k)]); peak = std::max(peak, std::fabs(double(x[size_t(k)]))); } }
+            snprintf(t, sizeof t, "peak %.2f", peak); report("plaits_poly", finite && peak < 20, t);
+        }
+    }
     // switching mode, voices, phase and blend during a note: no click, and Phase Lock really locks after Detune
     {
         Engine e; e.setSampleRate(sr); e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf; e.params[pWave] = kWaveSine;

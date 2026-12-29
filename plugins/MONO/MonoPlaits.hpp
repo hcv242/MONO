@@ -41,6 +41,7 @@ public:
     PlaitsOsc(const PlaitsOsc&) = delete;
     PlaitsOsc& operator=(const PlaitsOsc&) = delete;
 
+    static bool steady(int model);                             // a continuous sound, which can start at any point of its cycle
     static double rate();                                      // the module's sample rate
     void reset();                                              // as after power on
     // a new note starts with the next block. startPhase >= 0: the model starts over, this far into its cycle

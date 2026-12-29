@@ -481,10 +481,11 @@ def curve_box(vst_name, short, init, rect, is_decay):
 
 # ── ◀ ▶ stepper buttons next to a menu (wrap around)
 SPX = [1300]
-def stepper(menu_id, count, rect_prev, rect_next):
+def stepper(menu_id, count, rect_prev, rect_next, now=None):
+    """now: a control that always has the current place, counted from 1, for a menu that is also set without an output"""
     px_, py_ = SPX[0], 700; SPX[0] += 240
-    for k, (txt, rect, expr) in enumerate((("◀", rect_prev, "expr ($i1 + %d) %% %d" % (count - 1, count)),
-                                          ("▶", rect_next, "expr ($i1 + 1) %% %d" % count))):
+    for k, (txt, rect, expr) in enumerate((("◀", rect_prev, "expr ($i1 + %d) %% %d" % (count - (2 if now else 1), count)),
+                                          ("▶", rect_next, "expr ($i1 + %d) %% %d" % (0 if now else 1, count)))):
         b = add({"maxclass": "live.text", "mode": 0, "text": txt, "texton": txt,
                  "patching_rect": [px_ + k * 110, py_, 30, 18], "presentation": 1, "presentation_rect": rect,
                  "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
@@ -495,7 +496,7 @@ def stepper(menu_id, count, rect_prev, rect_next):
         sl = newobj("sel 1", px_ + k * 110 + 75, py_ + 25, 40, ins=2, outs=2, outtype=["bang", ""])
         st = newobj("i", px_ + k * 110, py_ + 90, 40, ins=2, outs=1, outtype=["int"])
         e = newobj(expr, px_ + k * 110, py_ + 115, 100)
-        connect(menu_id, 0, st, 1)
+        connect(now or menu_id, 0, st, 1)
         connect(b, 0, r, 0); connect(r, 0, st, 0); connect(r, 1, sl, 0); connect(sl, 0, st, 0)
         connect(st, 0, e, 0)
         connect(e, 0, menu_id, 0)
@@ -1370,7 +1371,7 @@ _restyle(BGPANEL, presentation_rect=[0, 0, COLLAPSED_W + sum(f["w"] for f in fol
 
 # 7 ── PRESET module (between DRIVE and OUT): 32 named presets kept inside the device.
 #   * the top menu lists them ("01 Init" … "32 Init"); choosing one loads it
-#   * NAME: the name the next save uses (shows the loaded preset's name)
+#   * NAME: the name the next save uses (shows the loaded preset's name). If none was typed, a save to another preset makes one
 #   * SAVE TO menu: choosing a preset stores the current sound there under NAME
 #   * a status line confirms each load / save for a moment
 #   * MIDI program change 0..31 loads preset 1..32: the sound changes at once on the MIDI thread, the UI follows
@@ -1466,6 +1467,7 @@ MENU_STYLE = {"fontname": FONT, "fontsize": 9.0, "bgcolor": SLATE, "bgfillcolor_
 PMENU = add(dict({"maxclass": "umenu", "patching_rect": [PX0 + 200, PY0 + 500, 120, 22], "presentation": 1,
                   "presentation_rect": [x + 6, 29, w - 12, 17], "numinlets": 1, "numoutlets": 3,
                   "outlettype": ["int", "", ""], "parameter_enable": 0, "items": []}, **MENU_STYLE))
+stepper(PMENU, PRESET_SLOTS, [x + w - 35, 47.5, 14, 13], [x + w - 20, 47.5, 14, 13], now=CUR)      # the preset before and after
 label("NAME", [x + 6, 49, w - 12, 13], size=8.0, just=0)
 NAMEF = add({"maxclass": "textedit", "patching_rect": [PX0 + 350, PY0 + 500, 120, 22], "presentation": 1,
              "presentation_rect": [x + 6, 62, w - 12, 17], "numinlets": 1, "numoutlets": 4,
@@ -1736,19 +1738,23 @@ RC = pobj("t i i i b", 1000, 400, 80, ins=1, outs=4, outtype=["int", "int", "int
 RCON = pmsg("1", 1100, 425, 30); RCOFF = pmsg("0", 1140, 425, 30)
 RCGATE = pobj("gate 1 0", 1000, 450, 60, ins=2, outs=1)
 RCSL = pobj("zl slice 1", 1000, 475, 70, ins=2, outs=2)
-RCNAME = pobj("prepend set", 1000, 500, 80)
 RCPOST = pobj("t i i b", 1000, 550, 60, ins=1, outs=3, outtype=["int", "int", "bang"])
 RCSTAT = pobj("sprintf set LOADED %02d", 1000, 575, 140, ins=1, outs=1)
 connect(RC, 3, RCON, 0); connect(RCON, 0, RCGATE, 0)
 connect(RC, 2, COLL, 0)
 connect(COLL, 0, RCGATE, 1); connect(RCGATE, 0, RCSL, 0)
 connect(RCSL, 1, UNPV, 0)                                            # values -> controls
-connect(RCSL, 0, RCNAME, 0); connect(RCNAME, 0, NAMEF, 0)            # name -> NAME field
 connect(RC, 1, RCOFF, 0); connect(RCOFF, 0, RCGATE, 0)
 connect(RC, 0, RCPOST, 0)
 connect(RCPOST, 1, CUR, 0)                                           # current preset (also kept with the set)
 for _q in lfo_query(0, LFO_RECALL): connect(RCPOST, 1, _q, 0)
 connect(RCPOST, 0, RCSTAT, 0); connect(RCSTAT, 0, STT, 0)
+# the NAME field shows the current preset's name: after loading it, after a save, and when the set is opened. SHOWN keeps what was put there,
+# so that a save can tell if another name was typed
+NMQ = pobj("coll ---monopresets", 1200, 500, 130, ins=1, outs=4, outtype=["", "", "", "bang"])
+NMSL = pobj("zl slice 1", 1200, 525, 70, ins=2, outs=2); NMSY = pobj("tosymbol", 1200, 550, 60); NMT = pobj("t l l", 1200, 575, 40, outs=2); NMSET = pobj("prepend set", 1200, 600, 80)
+connect(NMQ, 0, NMSL, 0); connect(NMSL, 0, NMSY, 0); connect(NMSY, 0, NMT, 0); connect(NMT, 0, NMSET, 0); connect(NMSET, 0, NAMEF, 0)
+connect(RCPOST, 1, NMQ, 0); connect(CURI, 0, NMQ, 0)
 RCSHOW = pobj("- 1", 1080, 575, 40, ins=2, outs=1)
 RCSHOWS = pobj("prepend set", 1080, 600, 80)
 connect(RCPOST, 1, RCSHOW, 0); connect(RCSHOW, 0, RCSHOWS, 0); connect(RCSHOWS, 0, PMENU, 0)
@@ -1758,20 +1764,45 @@ PMADD = pobj("+ 1", 200, 560, 40, ins=2, outs=1)
 connect(PMENU, 0, PMADD, 0); connect(PMADD, 0, RC, 0)
 
 # -- save to n: entry "n name v…" from NAME and the current control values
-SV = pobj("t i i i b b", 1300, 400, 100, ins=1, outs=5, outtype=["int", "int", "int", "bang", "bang"])
+SV = pobj("t i i i b b i", 1300, 400, 100, ins=1, outs=6, outtype=["int", "int", "int", "bang", "bang", "int"])
 SVJ0 = pobj("zl join", 1300, 450, 60, ins=2, outs=2)                 # name + values
 SVJ1 = pobj("zl join", 1300, 475, 60, ins=2, outs=2)                 # n + name + values
 SVTXT = pobj("route text", 1420, 425, 70, ins=2, outs=2)
 SVEMPTY = pobj("route bang", 1420, 450, 70, ins=2, outs=2)
-SVUNT = pmsg("symbol Untitled", 1500, 475, 100)
 SVSYM = pobj("tosymbol", 1420, 475, 60)
 connect(SV, 4, PAKV, 0)                                              # bang: current values
 connect(PAKV, 0, SVJ0, 1)
 connect(SV, 3, NAMEF, 0)                                             # bang: textedit outputs its text
 connect(NAMEF, 0, SVTXT, 0)
 connect(SVTXT, 0, SVEMPTY, 0); connect(SVTXT, 1, SVEMPTY, 0)
-connect(SVEMPTY, 0, SVUNT, 0); connect(SVUNT, 0, SVJ0, 0)
-connect(SVEMPTY, 1, SVSYM, 0); connect(SVSYM, 0, SVJ0, 0)
+connect(SVEMPTY, 1, SVSYM, 0)
+# which name: the one in the field if it was typed. If it is still the one that was shown there, saving to the same preset keeps it; another
+# preset, or one that is still called Init, gets a name made of its wave and its filter type ("TB-303 Saw - TB-303 LP")
+NX, NY = 1500, 400
+SVT = pobj("t l l l b", NX, NY, 60, outs=4, outtype=["", "", "", "bang"]); SVTY = pobj("zl reg", NX, NY + 200, 50, ins=2, outs=2)
+SVDEF = pobj("sel Init Untitled", NX + 200, NY + 25, 100, ins=3, outs=3, outtype=["bang", "bang", ""]); SVD0 = pmsg("0", NX + 320, NY + 25, 30); SVD1 = pmsg("1", NX + 200, NY + 50, 30)
+SVEQ = pobj("zl compare", NX + 80, NY + 50, 70, ins=2, outs=2); SVWH = pobj("expr $i1 && (($i2 != $i3) || $i4)", NX + 80, NY + 100, 200, ins=4, outtype=["int"])
+SVWS = pobj("sel 0", NX + 80, NY + 130, 50, ins=2, outs=2, outtype=["bang", ""]); SVAB = pobj("t b", NX + 160, NY + 160, 30, outtype=["bang"])
+connect(NMT, 1, SVEQ, 1); connect(CUR, 0, SVWH, 2); connect(SV, 5, SVWH, 1)
+connect(SVSYM, 0, SVT, 0); connect(SVT, 3, SVD0, 0); connect(SVD0, 0, SVWH, 3); connect(SVT, 2, SVDEF, 0)
+connect(SVDEF, 0, SVD1, 0); connect(SVDEF, 1, SVD1, 0); connect(SVD1, 0, SVWH, 3); connect(SVT, 1, SVTY, 1); connect(SVT, 0, SVEQ, 0)
+connect(SVEQ, 0, SVWH, 0); connect(SVWH, 0, SVWS, 0); connect(SVWS, 0, SVTY, 0); connect(SVWS, 1, SVAB, 0); connect(SVEMPTY, 0, SVAB, 0)
+connect(SVTY, 0, SVJ0, 0)
+# the made-up name. The values have come (SV 4) before the name is asked for (SV 3): both halves wait for that bang. For the SFZ wave: the file's name
+SVN1 = pobj("zl reg", NX + 400, NY + 175, 50, ins=2, outs=2); SVNS = pobj("tosymbol", NX + 400, NY + 200, 60)
+SVNP = pobj("sprintf %s - %s", NX + 400, NY + 225, 100, ins=2); SVNY = pobj("tosymbol", NX + 400, NY + 250, 60)
+SVFILE = pobj("zl reg", NX + 550, NY + 150, 50, ins=2, outs=2); SVFL = pobj("loadbang", NX + 550, NY + 100, 60, outtype=["bang"]); SVFM = pmsg("SFZ", NX + 550, NY + 125, 40)
+connect(SVFL, 0, SVFM, 0); connect(SVFM, 0, SVFILE, 1); connect(SVFILE, 0, SVN1, 1)
+connect(SVAB, 0, SVN1, 0); connect(SVN1, 0, SVNS, 0); connect(SVNS, 0, SVNP, 0); connect(SVNP, 0, SVNY, 0); connect(SVNY, 0, SVJ0, 0)
+for _n, _names, _dx in (("Wave", WAVES, 400), ("Filter Type", ["No Filter"] + FTYPES[1:], 800)):
+    _a = pobj("zl nth %d" % (PRESET_ORDER.index(_n) + 1), NX + _dx, NY, 70, ins=2, outs=2); _b = pobj("t i b i", NX + _dx, NY + 25, 50, outs=3, outtype=["int", "bang", "int"])
+    _c = pobj("+ 1", NX + _dx + 60, NY + 50, 40, ins=2, outtype=["int"]); _m = pmsg(" ".join('"%s"' % _q if " " in _q else _q for _q in _names), NX + _dx, NY + 75, 140); _e = pobj("zl nth 1", NX + _dx, NY + 100, 60, ins=2, outs=2)
+    connect(PAKV, 0, _a, 0); connect(_a, 0, _b, 0); connect(_b, 2, _c, 0); connect(_c, 0, _e, 1); connect(_b, 1, _m, 0); connect(_m, 0, _e, 0)
+    if _n == "Wave":
+        _s = pobj("sel %d" % WAVE_SFZ, NX + _dx + 80, NY + 125, 50, ins=2, outs=2, outtype=["bang", ""])
+        connect(_e, 0, SVN1, 1); connect(_b, 0, _s, 0); connect(_s, 0, SVFILE, 0)
+    else:
+        _s = pobj("tosymbol", NX + _dx, NY + 125, 60); connect(_e, 0, _s, 0); connect(_s, 0, SVNP, 1)
 connect(SVJ0, 0, SVJ1, 1)
 connect(SV, 2, SVJ1, 0); connect(SVJ1, 0, COLL, 0)
 for l in range(LFOS):
@@ -1784,7 +1815,7 @@ connect(SVDONE, 2, LPS, 0); connect(SVDONE, 2, PS, 0)                           
 connect(SVDONE, 1, RF, 0)                                            # menus show the new name
 SVCUR = pobj("t i i", 1300, 550, 40, ins=1, outs=2, outtype=["int", "int"])
 connect(SVDONE, 0, SVCUR, 0)
-connect(SVCUR, 1, CUR, 0)                                            # the saved preset becomes the current one
+connect(SVCUR, 1, NMQ, 0); connect(SVCUR, 1, CUR, 0)                                            # the saved preset becomes the current one
 connect(SVCUR, 0, SVSTAT, 0); connect(SVSTAT, 0, STT, 0)
 SVSHOW = pobj("- 1", 1400, 575, 40, ins=2, outs=1)
 SVSHOWS = pobj("prepend set", 1400, 600, 80)
@@ -1825,7 +1856,7 @@ connect(SFG, 0, SFGT, 0)
 SFONE = smsg("1", 300, 360, 30); SFSVG = sobj("gate 1 0", 300, 385, 60, ins=2); SFPK = sobj("pack 0 s", 300, 410, 60, ins=2)     # a path to save with the presets
 connect(SFGT, 3, SFONE, 0); connect(SFONE, 0, SFSVG, 0); connect(SFGT, 2, SFPK, 1); connect(SFSVG, 0, SFPK, 0)
 SFSP = sobj("strippath", 60, 360, 70); SFFS = sobj("fromsymbol", 60, 385, 80); SFSET = sobj("prepend set", 60, 410, 80)                 # its name in the title bar
-connect(SFGT, 1, SFSP, 0); connect(SFSP, 0, SFFS, 0); connect(SFFS, 0, SFSET, 0); connect(SFSET, 0, SFNAME, 0)
+connect(SFGT, 1, SFSP, 0); connect(SFSP, 0, SVFILE, 1); connect(SFSP, 0, SFFS, 0); connect(SFFS, 0, SFSET, 0); connect(SFSET, 0, SFNAME, 0)
 SFTT = sobj("t b b", 0, 410, 40, outs=2, outtype=["bang", "bang"]); connect(SFGT, 0, SFTT, 0); connect(SFTT, 1, SFBYTES, 0)
 SFZ_BYTES = 240
 SFPAD = sobj("zl join @zlmaxsize 512", 160, 435, 140, ins=2, outs=2); SFCUT = sobj("zl slice %d @zlmaxsize 512" % SFZ_BYTES, 160, 460, 170, ins=2, outs=2)

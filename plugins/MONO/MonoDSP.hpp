@@ -1517,6 +1517,17 @@ struct Voice {
     float uniGain[kUniMax - 1] = {};    // level of each copy now
     float uniNorm = 1.0f;               // takes the level the copies add back out
     PlaitsReader plaits[kOscs]; // for the oscillators that play a Plaits wave
+    // unison of a Plaits wave: every copy is a model of its own
+    struct PlaitsCopy
+    {
+        PlaitsReader out;
+        bool live = false;      // it plays, or waits to
+        double wait = 0;        // seconds until it starts (the struck models, whose phase is a matter of when they start)
+        double lead = 0;        // how far ahead of osc 1 its model is, in cycles; it is kept where uniLead and uniOff want it
+    };
+    PlaitsCopy plaitsUni[kUniMax - 1];
+    int plaitsUniModel = -1;    // the model they play
+    bool plaitsAligned = false; // osc 1's model started at osc 1's phase, so the copies know where it is
     SfzVoice sfz;              // for the SFZ shape
     bool locked = false;       // Osc Phase isn't free: the oscillator started over when it left 0 (or with the note) ...
     double turn = 0;           // ... and is this far ahead since, in cycles
@@ -1569,6 +1580,7 @@ public:
         fSmoothInit = false;
         for (int o = 0; o < kOscs; ++o)
             for (int q = 0; q < kMaxPoly; ++q) { fPlaits[o][q].reset(); fPlaitsOwner[o][q] = nullptr; }
+        for (auto& set : fPlaitsUni) for (PlaitsOsc& p : set) p.reset();
         for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; fWheel[c] = fPressure[c] = fSlide[c] = 0.0f; }
         fBendS = 0.0;
         for (double& p : fLfoPos) p = 0.0;
@@ -1735,7 +1747,7 @@ public:
                 osc.phase = wrap1(2.0 * osc.subPhase);
             }
             else { osc.phase = fFree[o].phase; osc.subPhase = fFree[o].subPhase; }
-            if (plaitsModel(o) >= 0) takePlaits(o, v, -1.0);
+            if (plaitsModel(o) >= 0) takePlaits(o, v, params[pUniMode] > 0.5f ? osc.phase : -1.0);      // with unison the copies have to know its phase
             osc.resetFilters();
             fFreeHz[o] = baseHz(note, o);
         }
@@ -1788,6 +1800,7 @@ public:
                     if (plaitsModel(o) < 0 || fPlaitsOwner[o][v.player] != &v) continue;
                     v.plaits[o] = PlaitsReader();          // what was made ahead of now is dropped
                     fPlaits[o][v.player].trigger(wrap1(v.turn));
+                    if (o == 0) { v.plaitsAligned = true; for (auto& c : v.plaitsUni) { c.live = false; c.out = PlaitsReader(); } }
                 }
                 for (double& lead : v.uniLead) lead = 0.0;
                 if (v.alone && !fTransport) fUniBeat = 0.0;
@@ -1870,10 +1883,68 @@ public:
             PlaitsReader& r = old->plaits[o];
             const int fade = int(0.004 * PlaitsOsc::rate()) + PlaitsReader::kTaps;
             while (int(r.written - r.pos) < fade) fPlaits[o][q].render(fPlaitsModel[o][q], fPlaitsLast[o][q], r);
+            if (o == 0)
+                for (int c = 0; c < kUniMax - 1; ++c)
+                {
+                    Voice::PlaitsCopy& u = old->plaitsUni[c];
+                    if (u.live && u.wait <= 0.0) while (int(u.out.written - u.out.pos) < fade) fPlaitsUni[q][c].render(fPlaitsModel[o][q], fPlaitsUniLast[q][c], u.out);
+                    u.live = false;
+                }
         }
         v.plaits[o] = PlaitsReader();
         fPlaitsOwner[o][q] = &v;
         fPlaits[o][q].trigger(startPhase);
+        if (o == 0) { for (auto& c : v.plaitsUni) c = Voice::PlaitsCopy(); v.plaitsUniModel = -1; v.plaitsAligned = startPhase >= 0.0; }
+    }
+
+    // unison for a Plaits wave: the copies' sum. Each is a model of its own, a little faster or slower whenever it isn't where it should be
+    double plaitsCopies(Voice& v, int model, double hz, double dt, double step, double osSr)
+    {
+        const OscState& st = v.osc[0];
+        const int q = v.player;
+        const bool own = fPlaitsOwner[0][q] == &v;
+        if (own && v.plaitsUniModel != model)              // another model: the copies start again with it
+        {
+            if (v.plaitsUniModel >= 0) v.plaitsAligned = false;
+            v.plaitsUniModel = model;
+            for (auto& u : v.plaitsUni) u = Voice::PlaitsCopy();
+        }
+        const bool steady = PlaitsOsc::steady(model);
+        double sum = 0.0;
+        for (int c = 0; c < kUniMax - 1; ++c)
+        {
+            Voice::PlaitsCopy& u = v.plaitsUni[c];
+            if (v.uniGain[c] <= 0.0f) { u.live = false; continue; }
+            const double r = uniRatio(fUniMode, c);
+            v.uniLead[c] += dt * v.uniInc[c];
+            const double want = v.uniLead[c] + v.uniOff[c];
+            if (own && !u.live)
+            {
+                if (steady && !v.plaitsAligned)            // unison was switched on during the note: osc 1 starts over too
+                {
+                    v.plaits[0] = PlaitsReader(); fPlaits[0][q].trigger(st.phase);
+                    v.plaitsAligned = v.restarted = true;
+                }
+                u = Voice::PlaitsCopy();
+                u.live = true; u.lead = want;
+                u.wait = steady ? 0.0 : wrap1(-want) / std::max(r * hz, 20.0);
+                fPlaitsUni[q][c].trigger(steady ? wrap1((r == mm::floor(r) ? r * st.phase : 2.0 * r * st.subPhase) + want) : -1.0);
+            }
+            if (u.wait > 0.0) { u.wait -= 1.0 / osSr; continue; }
+            if (own)
+                while (u.out.needs())
+                {
+                    constexpr double block = 12.0;
+                    const double base = r * hz, off = want - u.lead, by = off - mm::floor(off + 0.5);
+                    PlaitsParams& p = fPlaitsUniLast[q][c];
+                    p = fPlaitsLast[0][q];
+                    p.hz = by == 0.0 ? base : std::clamp(base + by * PlaitsOsc::rate() / block, 0.5 * base, 2.0 * base);
+                    u.lead += (p.hz - base) * block / PlaitsOsc::rate();
+                    fPlaitsUni[q][c].render(model, p, u.out);
+                }
+            sum += u.out.next(step) * v.uniGain[c];
+        }
+        return sum;
     }
 
     double plaitsSample(int o, Voice& v, int model, double hz, double step)
@@ -2408,7 +2479,7 @@ public:
                     pv.lfoMs += 1000.0 / fSr;
                     if (!fVoices[vi].choking)     // a Plaits wave was chosen during the note
                         for (int o = 0; o < kOscs; ++o)
-                            if (model[o] >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], -1.0);
+                            if (model[o] >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], uniOn ? fVoices[vi].osc[o].phase : -1.0);
                 }
 
             // the right side has its own Mud and decimator only while it differs from the left
@@ -2463,8 +2534,12 @@ public:
                             if (v.sfz.count > 0) x = v.sfz.next(hz, gliding(v), osSr, v.released() || v.choking, fSinc) * k.osc[o];
                         }
                         else if (model[o] < 0) x = fOsc.main(st, wave[o], dt, hz, osSr) * k.osc[o];
-                        else if (on) x = plaitsSample(o, v, model[o], hz, plaitsStep) * k.osc[o];
-                        if (o == 0 && uniOn && model[0] < 0 && wave[0] != kWaveSfz)      // the Plaits models and the sampler have no unison copies
+                        else if (on)
+                        {
+                            x = plaitsSample(o, v, model[o], hz, plaitsStep) * k.osc[o];
+                            if (o == 0 && uniOn) x = (x + plaitsCopies(v, model[0], hz, dt, plaitsStep, osSr) * k.osc[0]) * v.uniNorm;
+                        }
+                        if (o == 0 && uniOn && model[0] < 0 && wave[0] != kWaveSfz)      // the Plaits models: plaitsCopies(). The sampler has no copies
                         {
                             double copies = 0.0;
                             for (int c = 0; c < kUniMax - 1; ++c)
@@ -2572,6 +2647,8 @@ private:
     Voice* fPlaitsOwner[kOscs][kMaxPoly] = {};                  // the voice each one plays for
     int fPlaitsModel[kOscs][kMaxPoly] = {};
     PlaitsParams fPlaitsLast[kOscs][kMaxPoly];
+    PlaitsOsc fPlaitsUni[kMaxPoly][kUniMax - 1];                // the unison copies
+    PlaitsParams fPlaitsUniLast[kMaxPoly][kUniMax - 1];
     float sPlaits[kOscs][4] = {};                               // harmonics, timbre, morph and aux, smoothed
     const SfzSinc& fSinc = SfzSinc::get();
     const SfzInstrument* fSfz = nullptr;                    // playing now

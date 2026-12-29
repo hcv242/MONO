@@ -177,6 +177,7 @@ struct PlaitsOsc::Impl {
 PlaitsOsc::PlaitsOsc() : fImpl(new Impl()) { sincTable(); }
 PlaitsOsc::~PlaitsOsc() {}
 double PlaitsOsc::rate() { return plaits::kCorrectedSampleRate; }
+bool PlaitsOsc::steady(int model) { return kSlots[model].steady; }
 void PlaitsOsc::reset() { fModel = -1; fTrigger = true; fStart = -1; fImpl->dcX = fImpl->dcY = 0; }
 
 void PlaitsOsc::render(int model, const PlaitsParams& p, PlaitsReader& r)

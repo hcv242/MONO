@@ -62,6 +62,38 @@ d.out(top(d), 0, [5]); d.flush()
 if any(abs(d.value(n) - want[5][n]) > 1e-6 * max(1, abs(want[5][n])) for n in NEW): bad.append("the old presets are gone after a save")
 print("presets: %d values each; those of 1.6.0 to 1.9.0 are taken over" % len(NEW))
 
+# ---- names of saved presets, and the arrows
+field = [i for i, b in box.items() if b["maxclass"] == "textedit"][0]
+keep_ = lambda d: {v["parameter_longname"]: d.S[i]["v"] for i, b in box.items() for v in [b.get("saved_attribute_attributes", {}).get("valueof")] if v and "v" in d.S.get(i, {})}
+def name_of(d): return " ".join(map(str, d.S[field].get("v", ["Init"])))
+def listed(d): return [" ".join(map(str, m[1:])) for m in d.S[top(d)]["log"] if m != "bang" and m[0] == "append"][-32:]
+def named(d, slot, want, typed=None):
+    if typed is not None: d.S[field]["v"] = typed.split()
+    d.out(save, 0, [slot]); d.flush()
+    if name_of(d) != want or listed(d)[slot - 1] != "%d %s" % (slot, want): bad.append("saved to %d as %s, in the list %s, not %s" % (slot, name_of(d), listed(d)[slot - 1], want))
+d = Device(P).start(); d.flush()
+W, FT = enum("Wave"), enum("Filter Type")
+named(d, 1, "Moog Saw - Moog 12 LP")                                   # preset 1 is still called Init
+d.set("Wave", W.index("TB-303 Saw")); d.set("Filter Type", FT.index("TB-303 LP")); d.flush()
+named(d, 1, "Moog Saw - Moog 12 LP")                                   # the same place again: the name stays
+named(d, 2, "TB-303 Saw - TB-303 LP")
+named(d, 2, "My Bass 2", "My Bass 2"); d.set("Wave", W.index("P Kick")); d.set("Filter Type", 0); d.flush()
+named(d, 2, "My Bass 2"); named(d, 3, "P Kick - No Filter"); named(d, 4, "Other", "Other"); named(d, 5, "P Kick - No Filter", "")
+d.set("Wave", W.index("SFZ")); d.flush(); named(d, 6, "SFZ - No Filter"); d.dialog = "Macintosh HD:/a b/Low Bass.sfz"; d.out(d.name["SFZ Load"], 0, "bang"); d.flush(); named(d, 7, "Low Bass.sfz - No Filter")
+d = Device(P, keep_(d)).start(); d.flush()
+if name_of(d) != "Low Bass.sfz - No Filter": bad.append("after opening the set the name field reads " + name_of(d))
+arrows = [i for i, b in box.items() if b.get("text") in ("◀", "▶") and b["presentation_rect"][1] == 47.5]
+arrows.sort(key=lambda i: box[i]["presentation_rect"][0]); cur = d.name["Preset Slot"]
+if len(arrows) != 2: bad.append("the presets have %d arrows" % len(arrows))
+def press(k, want):
+    d.out(arrows[k], 0, "bang"); d.flush()
+    if d.S[cur]["v"] != want: bad.append("an arrow leads to preset %d, not %d" % (d.S[cur]["v"], want))
+press(0, 6); press(0, 5); press(1, 6); d.out(top(d), 0, [31]); d.flush(); press(1, 1); press(0, 32); press(1, 1)
+if name_of(d) != "Moog Saw - Moog 12 LP" or d.value("Wave") != W.index("TB-303 Saw"): bad.append("the arrow didn't load preset 1")
+press(1, 2)
+if name_of(d) != "My Bass 2" or d.value("Wave") != W.index("P Kick"): bad.append("the arrow didn't load preset 2: %s" % name_of(d))
+named(d, 9, "P Kick - No Filter"); press(1, 10); print("preset names and arrows: checked")
+
 # ---- the file of the SFZ wave
 d = Device(P).start(); have = {}
 def sent(d):

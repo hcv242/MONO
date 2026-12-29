@@ -36,7 +36,8 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   para a segunda). LEVEL e TUNE ficam. Os três valores escondidos mantêm-se e continuam a actuar.
   Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
   As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). PHASE funciona nos modelos contínuos.
-  O Unison não actua nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
+  Desde a 1.11.0 o Unison actua em todos: cada cópia é um modelo próprio. Nos modelos contínuos o PHASE do unison é a fase; nos percutidos (6-Op FM, Chiptune, Speech, cordas, percussões) é o atraso com que cada cópia começa, em partes de ciclo. Cada cópia custa CPU: a maior parte dos modelos gasta 0,1 a 1 % de um núcleo por cópia, `P Particles` e `P String` até 2 %, `P Kick`, `P Snare` e `P Modal` 2 a 4 %; estes últimos em Poly com muitas vozes e cópias podem ser demais. A onda SFZ não tem unison.
+  Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
 * **SFZ** (a última onda): um instrumento de samples. O botão LOAD escolhe um ficheiro `.sfz`, ou um único ficheiro de áudio, que fica em todas as teclas. O nome aparece na barra do módulo e por baixo do botão o resultado (`12 LOADED`, `10 OF 12`, `NOT FOUND`…).
   * Samples em WAV, AIFF, FLAC, MP3 e OGG, em mono (o stereo é somado). Limite: 1 GB por instrumento depois de descodificado; tudo fica na memória.
   * Do formato SFZ: `sample`, `default_path`, `#define`, `#include`, teclas e velocities (`lokey`…`hivel`), crossfades, `pitch_keycenter`, `pitch_keytrack`, `tune`, `transpose`, `volume`, `amplitude`, `offset`, `end`, loops (também os do ficheiro WAV), round robin (`seq_*`), aleatório (`lorand`, `hirand`), key switches (`sw_*`) e regiões por CC na posição inicial. Até 8 camadas por nota.
@@ -265,9 +266,9 @@ guarda o som actual em qualquer slot. Um **Program Change MIDI 0–31 chama o sl
 (ou o Pgm de um clip) pode mudar de som. Program Changes acima de 31 são ignorados.
 
 * **Device Max for Live**: módulo **PRESET**, entre o DRIVE e o OUT.
-  * o menu de cima lista os 32 presets (`01 Init` … `32 Init`); escolher um carrega-o;
+  * o menu de cima lista os 32 presets (`01 Init` … `32 Init`); escolher um carrega-o; as setas **◀ ▶** por baixo carregam o anterior e o seguinte;
   * **NAME**: o nome com que o próximo SAVE grava (mostra o nome do preset carregado);
-  * **SAVE TO**: escolher um preset nesse menu guarda lá o som actual, com o nome do campo NAME;
+  * **SAVE TO**: escolher um preset nesse menu guarda lá o som actual, com o nome do campo NAME. Se não escreveste um nome novo, guardar no mesmo preset mantém o nome, e guardar noutro (ou num que ainda se chame Init) dá-lhe um feito da onda e do filtro (`TB-303 Saw - TB-303 LP`; na onda SFZ, o nome do ficheiro);
   * uma linha de estado confirma cada LOADED / SAVED durante um momento.
 
   Um Program Change carrega o preset e mostra-o no menu. O som muda logo, no thread de MIDI do Max (os valores vão
