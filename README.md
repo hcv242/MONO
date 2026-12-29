@@ -45,6 +45,13 @@ Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
   Para automatizar a fase nota a nota: no plugin VST3, uma mudança de parâmetro no mesmo bloco de áudio da nota (ou antes) é sempre aplicada antes da nota. No device Max for Live, as notas esperam 3 ms antes de chegar ao plugin, para que a automação enviada pelo Live ao mesmo tempo chegue primeiro (0 ms falhava, e buffers de áudio maiores precisavam de mais de 1 ms); o device declara esse atraso ao Live como latência (Defined Latency, em amostras), por isso a Delay Compensation do Live alinha o MONO com as outras pistas automaticamente.
   0° = passagem por zero a subir.
+* **Phase Seq** (módulo PHASE SEQ do device, aberto pelo botão SEQ): 32 passos, cada um com a sua fase de arranque (0–360°). Com ON ligado,
+  cada nota começa na fase do passo em que cai, mesmo com RESET desligado; o knob PHASE soma-se a todos os passos.
+  STEP LENGTH (`Seq Rate`, 1 Bar … 1/64, com D e T) é a duração de cada passo e STEPS (`Seq Steps`, 1–32) o número de passos antes de repetir.
+  O passo vem da posição da música: o passo 1 cai no início do compasso 1. Uma nota até 10 ms adiantada (no máximo 1/4 do passo) já conta para o passo seguinte.
+  Em `Per Note` cada nota tocada avança um passo, a partir do passo 1 quando o transporte arranca. Parado não há posição da música, por isso avança também um passo por nota.
+  As notas legato não reiniciam o oscilador, por isso não mudam de fase (mas em `Per Note` gastam o seu passo).
+  No device, desenha as barras com o rato (saltos de 5°) ou escolhe um passo em EDIT STEP e escreve a fase exacta em PHASE.
 * **Legato e glide**: o legato está sempre ligado. Uma nota tocada enquanto outra tecla ainda está em baixo
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
   Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide.
@@ -105,6 +112,10 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Pitch Attack Curve / Decay Curve | ±100 % | |
 | | Pitch Env Depth | ±48 **semitons** | por defeito 0 (desligado) |
 | Saída | Output | −24 … +12 dB | |
+| Phase Seq | Phase Seq | on/off | o sequenciador dá a fase de arranque de cada nota |
+| | Seq Rate | Per Note, 1 Bar … 1/64 | duração de um passo; por defeito 1/16 |
+| | Seq Steps | 1 … 32 | número de passos |
+| | Seq 01 … Seq 32 | 0 … 360° | fase de cada passo (no device guardadas com o set e os presets, sem automação) |
 | Presets (plugin) | Save Slot | 1 … 32 | slot onde o Save Preset grava (não faz parte dos presets) |
 | | Save Preset | botão | guarda o som actual no Save Slot |
 

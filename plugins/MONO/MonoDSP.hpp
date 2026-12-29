@@ -46,8 +46,15 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSaveSlot,         // presets (plugin only): the slot (1..32) that Save Preset writes to; not part of a preset
     pSavePreset,       // presets (plugin only): trigger, stores the current sound in Save Slot; not part of a preset
     pVersion,          // no function: its name is the plugin's version number (the plugin has no panel of its own)
+    // PHASE SEQ: every new note starts at the phase of the sequencer step it lands on (see seqStepForNote)
+    pSeqOn,            // on = the sequencer sets the start phase of each note, whatever Phase Reset says
+    pSeqRate,          // length of one step (kSeqRateNames); Per Note = every note played moves on one step
+    pSeqSteps,         // number of steps before the pattern starts again, 1..32
+    pSeqPhase1,        // start phase of step 1, degrees, added to Osc Phase; steps 2..32 follow
+    pSeqPhaseLast = pSeqPhase1 + 31,
     kParamCount
 };
+static constexpr int kSeqMaxSteps = pSeqPhaseLast - pSeqPhase1 + 1;
 
 enum Route { kRoutePreFilter = 0, kRoutePostFilter, kRouteCount };
 
@@ -125,6 +132,42 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "save_preset",  "Save Preset",       "",   0, 1, 0,        0, true  },   // trigger: store the sound in Save Slot
     // shown by hosts that list the plugin's parameters, e.g. "MONO 1.0.1"; the device finds the plugin's version by this name
     { "version",      "MONO " MONO_VERSION, "",  0, 1, 0,        0, true  },
+    // PHASE SEQ
+    { "seq_on",       "Phase Seq",         "",   0, 1, 0,        0, true  },
+    { "seq_rate",     "Seq Rate",          "",   0, 15, 12,      0, true  },   // kSeqRateCount - 1; default 1/16
+    { "seq_steps",    "Seq Steps",         "",   1, 32, 32,      0, true  },
+    { "seq_phase_01", "Seq 01",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_02", "Seq 02",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_03", "Seq 03",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_04", "Seq 04",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_05", "Seq 05",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_06", "Seq 06",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_07", "Seq 07",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_08", "Seq 08",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_09", "Seq 09",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_10", "Seq 10",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_11", "Seq 11",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_12", "Seq 12",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_13", "Seq 13",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_14", "Seq 14",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_15", "Seq 15",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_16", "Seq 16",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_17", "Seq 17",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_18", "Seq 18",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_19", "Seq 19",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_20", "Seq 20",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_21", "Seq 21",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_22", "Seq 22",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_23", "Seq 23",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_24", "Seq 24",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_25", "Seq 25",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_26", "Seq 26",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_27", "Seq 27",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_28", "Seq 28",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_29", "Seq 29",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_30", "Seq 30",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_31", "Seq 31",            "deg", 0, 360, 0,     0, false },
+    { "seq_phase_32", "Seq 32",            "deg", 0, 360, 0,     0, false },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -142,6 +185,15 @@ static const char* const kDetuneNames[kDetuneCount] = {
 // length of one beating cycle in quarter notes (0 = off), slowest to fastest
 static const double kDetuneQuarters[kDetuneCount] = {
     0, 16, 8, 4, 3, 2, 1.5, 4.0 / 3.0, 1, 0.75, 2.0 / 3.0, 0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125
+};
+
+// Phase sequencer: length of one step. 0 quarters = Per Note (one step for every note played).
+static constexpr int kSeqRateCount = 16;
+static const char* const kSeqRateNames[kSeqRateCount] = {
+    "Per Note", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T", "1/16", "1/16T", "1/32", "1/64"
+};
+static const double kSeqRateQuarters[kSeqRateCount] = {
+    0, 4, 3, 2, 1.5, 4.0 / 3.0, 1, 0.75, 2.0 / 3.0, 0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 0.0625
 };
 
 // Cutoff knob: each filter sweeps the range of the original's panel knob, exponential like the hardware.
@@ -1170,6 +1222,7 @@ public:
         // the envelopes or the oscillator; the pitch glides to the new note over the Glide time
         const bool keyHeld = fHeldCount > 0;
         pushHeld(note, channel);
+        const int seqStep = seqStepForNote();   // every note counts, so a legato note uses up its step too
         if (keyHeld)
         {
             if (Voice* cur = currentVoice()) { glideTo(*cur, note, channel); return; }
@@ -1200,9 +1253,12 @@ public:
         v.velNorm = velocity / 127.0f;
         // free running: the note joins the engine's running oscillator wherever it is.
         // phase reset: the note starts from the Osc Phase knob (sub aligned so both rise together at 0 deg).
-        if (params[pPhaseReset] > 0.5f)
+        // phase sequencer: like phase reset, plus the phase of the step this note lands on.
+        const bool seqOn = params[pSeqOn] > 0.5f;
+        if (seqOn || params[pPhaseReset] > 0.5f)
         {
-            v.osc.phase = wrap1(double(params[pOscPhase]) / 360.0);
+            const double seqDeg = seqOn ? double(params[pSeqPhase1 + seqStep]) : 0.0;
+            v.osc.phase = wrap1((double(params[pOscPhase]) + seqDeg) / 360.0);
             v.osc.subPhase = 0.5 * v.osc.phase;
         }
         else
@@ -1215,7 +1271,7 @@ public:
         // osc 2: while the host plays, the beating restarts from the song position (locked to the grid);
         // stopped, a phase-reset note starts both oscillators together, a free-running one keeps the beat going
         if (fTransport) fBeatPhase = beatPhaseAtNow();
-        else if (params[pPhaseReset] > 0.5f) fBeatPhase = 0.0;
+        else if (seqOn || params[pPhaseReset] > 0.5f) fBeatPhase = 0.0;
         fFreeHz = baseHz(note);
         v.amp.trigger(); v.fenv.trigger(); v.penv.trigger();
         v.t808Ms = 0;
@@ -1224,6 +1280,28 @@ public:
         v.tone.reset();
         v.choke = 1.0f; v.choking = false; v.silentCount = 0;
         v.age = ++fAgeCounter;
+    }
+
+    // ---- phase sequencer
+    // The step (0-based) for a note played now. With a tempo-synced rate it comes from the song position, so step 1
+    // is on bar 1 and the same place in the song always gets the same step. There is no song position while the host
+    // is stopped: there, and with Per Note, each note takes the next step, from step 1 after every start or stop.
+    int seqStepForNote()
+    {
+        if (params[pSeqOn] < 0.5f) { fSeqNote = 0; return 0; }
+        const int steps = std::clamp(int(params[pSeqSteps] + 0.5f), 1, kSeqMaxSteps);
+        const double q = kSeqRateQuarters[std::clamp(int(params[pSeqRate] + 0.5f), 0, kSeqRateCount - 1)];
+        if (q > 0.0 && fTransport)
+        {
+            // a note up to 10 ms early (at most a quarter of a step) already belongs to the step it was meant for
+            const double lead = std::min(0.010 * fBpm / 60.0, 0.25 * q);
+            const double k = mm::floor((fPpqBlock + fSampInBlock / fSr * fBpm / 60.0 + lead) / q);
+            const double m = k - steps * mm::floor(k / steps);      // the count-in before bar 1 is negative
+            return std::clamp(int(m + 0.5), 0, steps - 1);
+        }
+        const int s = fSeqNote % steps;
+        fSeqNote = (s + 1) % steps;
+        return s;
     }
 
     // the voice that is sounding now (not fading out after a retrigger), if any
@@ -1290,6 +1368,7 @@ public:
     void setTransport(bool playing, double ppq, double bpm)
     {
         fBpm = (bpm > 1.0 && bpm < 1000.0) ? bpm : 120.0;
+        if (playing != fTransport) fSeqNote = 0;     // the pattern starts again from step 1
         fTransport = playing;
         fPpqBlock = ppq;
         fSampInBlock = 0;
@@ -1489,6 +1568,7 @@ private:
     double fBeatPhase = 0;          // osc 2's phase lead over osc 1, in cycles (the beating)
     double fBpm = 120.0, fPpqBlock = 0;
     bool fTransport = false;
+    int fSeqNote = 0;               // phase sequencer: the next note's step when it counts notes
     uint64_t fSampInBlock = 0;
     float sOsc2 = 0, sBeat = 0;
     float sOsc = 1, sSub = 0, sOut = 1, sCut = 14, sRes = 0, sDrive = 0, sFDrive = 0, sTone = 0;

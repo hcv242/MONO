@@ -11,6 +11,7 @@ jobs:
       - run: python3 tools/check_param_names.py
       - run: python3 tools/check_midi_path.py
       - run: python3 tools/check_device_logic.py
+      - run: python3 tools/check_seq_panel.py
       - run: python3 tools/check_version.py "${{ github.event.before }}"
       - run: make -j4
       - uses: actions/upload-artifact@v4

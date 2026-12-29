@@ -516,6 +516,72 @@ int main(int argc, char** argv)
             printf("%-30s %.1f Hz (want ~220)  %s\n", "mpe_rpn_bend_range", h, ok ? "ok" : "FAIL");
         }
     }
+    // Phase sequencer: each note must sound the same as a Phase Reset note at the phase of the step it should get
+    {
+        const float A = 90, B = 215, C = 300;
+        auto ref = [&](float deg) {
+            Engine e; e.setSampleRate(sr);
+            e.params[pFilterMode] = kFiltBypass; e.params[pPhaseReset] = 1; e.params[pOscPhase] = deg;
+            std::vector<float> x(1000); e.noteOn(40, 127); e.render(x.data(), 1000); return x;
+        };
+        // plays one note at each song position (quarter notes; playing = false: stopped) and names the step it got
+        struct Case { const char* name; int rate, steps; float knob; bool on, playing; std::vector<double> ppq; std::vector<float> want; };
+        const std::vector<Case> cases = {
+            {"seq_1/16_grid",       12, 3, 0, true, true,  {0, 0.25, 0.5, 0.75, 1.0, 100.25}, {A, B, C, A, B, C}},
+            {"seq_1/16_late",       12, 3, 0, true, true,  {0.1, 0.45, 0.6}, {A, B, C}},
+            {"seq_1/16_5ms_early",  12, 3, 0, true, true,  {0.24, 0.49, 0.74}, {B, C, A}},
+            {"seq_1/8T",            11, 3, 0, true, true,  {0, 1.0 / 3.0, 2.0 / 3.0, 1.0, 4.0 / 3.0}, {A, B, C, A, B}},
+            {"seq_1_bar",           1,  3, 0, true, true,  {0, 3.9, 4, 8, 12}, {A, A, B, C, A}},
+            {"seq_before_bar_1",    12, 3, 0, true, true,  {-0.25, -0.5, -0.75, -1.0}, {C, B, A, C}},
+            {"seq_per_note",        0,  3, 0, true, true,  {0, 0.1, 5, 5.2}, {A, B, C, A}},
+            {"seq_stopped",         12, 3, 0, true, false, {0, 0, 0, 0}, {A, B, C, A}},
+            {"seq_one_step",        12, 1, 0, true, true,  {0, 0.25, 0.5}, {A, A, A}},
+            {"seq_plus_phase_knob", 12, 3, 50, true, true, {0, 0.25, 0.5}, {140, 265, 350}},
+            {"seq_wraps_past_360",  12, 3, 100, true, true, {0.5}, {40}},
+        };
+        for (const Case& c : cases)
+        {
+            Engine e; e.setSampleRate(sr);
+            e.params[pFilterMode] = kFiltBypass; e.params[pSeqOn] = c.on; e.params[pSeqRate] = float(c.rate);
+            e.params[pSeqSteps] = float(c.steps); e.params[pOscPhase] = c.knob;
+            e.params[pSeqPhase1] = A; e.params[pSeqPhase1 + 1] = B; e.params[pSeqPhase1 + 2] = C;
+            bool ok = true;
+            for (size_t i = 0; i < c.ppq.size(); ++i)
+            {
+                std::vector<float> x(1000), gap(9600);
+                e.setTransport(c.playing, c.ppq[i], 120.0);
+                e.noteOn(40, 127); e.render(x.data(), 1000);
+                e.noteOff(40); e.render(gap.data(), 9600);
+                const std::vector<float> r = ref(c.want[i]);
+                float d = 0; for (int k = 0; k < 1000; ++k) d = std::max(d, std::fabs(x[k] - r[k]));
+                if (d > 1e-4f) { ok = false; printf("  note %zu differs from phase %.0f by %.3f\n", i + 1, c.want[i], d); }
+            }
+            if (!ok) ++failures;
+            printf("%-30s %s\n", c.name, ok ? "ok" : "FAIL");
+        }
+        {   // the note's position inside the audio block counts, not only the block's start
+            Engine e; e.setSampleRate(sr);
+            e.params[pFilterMode] = kFiltBypass; e.params[pSeqOn] = 1; e.params[pSeqPhase1] = A; e.params[pSeqPhase1 + 1] = B;
+            std::vector<float> x(1000), gap(6000);          // 6000 samples = 1/16 at 120 bpm
+            e.setTransport(true, 0, 120); e.render(gap.data(), 6000); e.noteOn(40, 127); e.render(x.data(), 1000);
+            const std::vector<float> r = ref(B);
+            float d = 0; for (int k = 0; k < 1000; ++k) d = std::max(d, std::fabs(x[k] - r[k]));
+            if (d > 1e-4f) ++failures;
+            printf("%-30s %s\n", "seq_inside_block", d <= 1e-4f ? "ok" : "FAIL");
+        }
+        {   // starting the song restarts a Per Note pattern
+            Engine e; e.setSampleRate(sr);
+            e.params[pFilterMode] = kFiltBypass; e.params[pSeqOn] = 1; e.params[pSeqRate] = 0;
+            e.params[pSeqPhase1] = A; e.params[pSeqPhase1 + 1] = B;
+            std::vector<float> x(1000), gap(9600);
+            e.setTransport(false, 0, 120); e.noteOn(40, 127); e.render(gap.data(), 100); e.noteOff(40); e.render(gap.data(), 9600);
+            e.setTransport(true, 0, 120); e.noteOn(40, 127); e.render(x.data(), 1000);
+            const std::vector<float> r = ref(A);
+            float d = 0; for (int k = 0; k < 1000; ++k) d = std::max(d, std::fabs(x[k] - r[k]));
+            if (d > 1e-4f) ++failures;
+            printf("%-30s %s\n", "seq_restarts_with_song", d <= 1e-4f ? "ok" : "FAIL");
+        }
+    }
     printf(failures ? "FAILURES: %d\n" : "all ok\n", failures);
     return failures;
 }

@@ -791,6 +791,125 @@ for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
     panel([sx, 28, 1, 132], hexc("8A8A85"))
 end_module()
 
+# 5 ── PHASE SEQ: 32 start phases, one per step. The plugin does the stepping (seqStepForNote in MonoDSP.hpp), so nothing
+# is sent while it plays, only when a value is edited or a preset changes it. The bars are a multislider that shows as many
+# steps as STEPS says; the values live in 32 hidden, stored-only number boxes (kept with the set and in the presets).
+SEQ_STEPS = 32
+SEQ_SNAP = 5                                   # degrees per mouse step of a bar; the PHASE box below takes every degree
+SEQ_RATES = ["Per Note", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T", "1/16",
+             "1/16T", "1/32", "1/64"]          # same order as kSeqRateNames in the plugin
+w = 320
+x = fold_module("SEQ", "Sequencer Open", "Seq Open", w)
+SX, SY, SW, SH = x + 26, 52, 288, 90           # the bars
+section("PHASE SEQ", x, w)
+toggle("Phase Seq", "Seq On", "ON", 0, [x + 6, 29, 34, 17], size=9.0)
+label("STEP LENGTH", [x + 48, 30, 66, 13], size=8.5, just=2)
+sqr = menu("Seq Rate", "Seq Rate", SEQ_RATES, SEQ_RATES.index("1/16"), [x + 117, 29, 66, 17], fontsize=9.0)
+stepper(sqr, len(SEQ_RATES), [x + 184, 29, 14, 17], [x + 199, 29, 14, 17])
+label("STEPS", [x + 240, 30, 38, 13], size=8.5, just=2)
+
+NOT_IN_PRESETS += ["Seq Edit", "Seq Edit Phase"]     # they only show and change one of the steps
+def seq_box(vst_name, short, mn, mx, init, rect, units=None, stored_only=True):
+    """whole-number box; stored_only = kept with the set, but not offered for automation"""
+    px_, py_ = pslot()
+    v = saved(vst_name, short, 1, mn, mx, init, 9 if units else 0, units)
+    if stored_only: v["valueof"]["parameter_invisible"] = 1
+    b = {"maxclass": "live.numbox", "varname": vst_name, "patching_rect": [px_, py_, 44, 15],
+         "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+         "fontname": FONT, "fontsize": 9.0, "textjustification": 1,
+         "bgcolor": DARKBTN, "activebgcolor": DARKBTN, "textcolor": TITLE, "activetextcolor": ORANGE,
+         "tricolor": TITLE, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "triangle": 0,
+         "saved_attribute_attributes": v}
+    if rect: b.update(presentation=1, presentation_rect=rect)
+    return add(b), px_, py_
+
+SQN, _sx, _sy = seq_box("Seq Steps", "Seq Steps", 1, SEQ_STEPS, SEQ_STEPS, [x + 281, 29, 33, 17], stored_only=False)
+wire_param(SQN, "Seq Steps", 1, SEQ_STEPS, 0, _sx, _sy)
+
+for _t, _y in (("360°", SY - 4), ("180°", SY + SH / 2 - 7), ("0°", SY + SH - 11)):
+    label(_t, [x + 1, _y, 25, 13], size=7.5, just=2)
+panel([SX - 1, SY - 1, SW + 2, SH + 2], BORDER)
+SQM = add({"maxclass": "multislider", "patching_rect": [6400, 100, SW, SH], "presentation": 1,
+           "presentation_rect": [SX, SY, SW, SH], "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""],
+           "parameter_enable": 0, "size": SEQ_STEPS, "listresize": 0, "setminmax": [0.0, 360.0 / SEQ_SNAP], "settype": 0,
+           "setstyle": 1, "contdata": 1, "orientation": 1, "spacing": 1, "signed": 0,
+           "candycane": 4, "slidercolor": ORANGE, "candicane2": SLATE_HI, "candicane3": SLATE_HI, "candicane4": SLATE_HI,
+           "bgcolor": DARKBTN})                # every 4th bar orange
+label("EDIT STEP", [x + 26, 147, 54, 13], size=8.5, just=0)
+SQE, _, _ = seq_box("Seq Edit", "Seq Edit", 1, SEQ_STEPS, 1, [x + 80, 146, 30, 15])
+label("PHASE", [x + 118, 147, 36, 13], size=8.5, just=0)
+SQP, _, _ = seq_box("Seq Edit Phase", "Seq Phase", 0, 360, 0, [x + 154, 146, 48, 15], "%.0f deg")
+label("ORANGE = STEP 1, 5, 9 …", [x + 206, 147, 108, 13], size=7.5, just=2, color=hexc("5A5A56"))
+
+def sq(text, dx, dy, w=60, ins=1, outs=1, outtype=None): return newobj(text, 6400 + dx, 200 + dy, w, ins, outs, outtype)
+def sqm(text, dx, dy, w=40): return message(text, 6400 + dx, 200 + dy, w)
+# bars -> values: the multislider sends all its bars on every mouse move, a [change] per step lets only the edited ones through.
+SQOPEN = sq("gate 1 1", 0, 0, 60, ins=2)
+SQU = sq("unpack" + " 0" * SEQ_STEPS, 0, 25, 600, outs=SEQ_STEPS, outtype=["int"] * SEQ_STEPS)
+connect(SQM, 0, SQOPEN, 1); connect(SQOPEN, 0, SQU, 0)
+SQBAR = sq("pack" + " 0" * SEQ_STEPS, 0, 325, 600, ins=SEQ_STEPS)    # bar heights
+SQDEG = sq("pack" + " 0" * SEQ_STEPS, 700, 325, 600, ins=SEQ_STEPS)  # degrees
+SQDRAW = sq("qlim 30 @defer 1", 0, 275, 100, ins=2)       # redraw at most every 30 ms, on the main thread
+SQTOUCH = sq("t i i i", 1400, 100, 60, outs=3, outtype=["int"] * 3)  # number of the step just moved with the mouse
+SQPUT = sq("gate %d 0" % SEQ_STEPS, 1400, 250, 600, ins=2, outs=SEQ_STEPS)   # PHASE box -> the step being edited; closed while loading
+for k in range(SEQ_STEPS):
+    nb, px_, py_ = seq_box("Seq %02d" % (k + 1), "Seq %02d" % (k + 1), 0, 360, 0, None, "%.0f deg")
+    wire_param(nb, "Seq %02d" % (k + 1), 0, 360, 0, px_, py_)
+    dx, dy = (k % 8) * 260, 450 + (k // 8) * 160
+    ch = sq("change", dx, dy, 50, outs=3, outtype=["", "int", "int"])
+    tr = sq("t i b", dx, dy + 25, 40, outs=2, outtype=["int", "bang"])
+    me = sqm("%d" % (k + 1), dx + 60, dy + 50, 30)
+    mu = sq("* %d" % SEQ_SNAP, dx, dy + 50, 40, ins=2, outtype=["int"])
+    connect(SQU, k, ch, 0); connect(ch, 0, tr, 0)
+    connect(tr, 1, me, 0); connect(me, 0, SQTOUCH, 0)
+    connect(tr, 0, mu, 0); connect(mu, 0, nb, 0)
+    connect(SQPUT, k, nb, 0)
+    # value -> bars
+    vt = sq("t i i i", dx + 120, dy, 50, outs=3, outtype=["int"] * 3)
+    un = sq("expr int($f1 / %d. + 0.5)" % SEQ_SNAP, dx + 120, dy + 25, 130)
+    ut = sq("t i i", dx + 120, dy + 50, 40, outs=2, outtype=["int", "int"])
+    st = sq("prepend set", dx + 180, dy + 75, 70)
+    connect(nb, 0, vt, 0)
+    connect(vt, 2, un, 0); connect(un, 0, ut, 0); connect(ut, 1, st, 0); connect(st, 0, ch, 0); connect(ut, 0, SQBAR, k)
+    connect(vt, 1, SQDEG, k)
+    connect(vt, 0, SQDRAW, 0)
+# draw: the first STEPS bars, and the PHASE box of the step being edited
+SQD = sq("t b b", 0, 300, 40, outs=2, outtype=["bang", "bang"])
+SQSL = sq("zl slice %d" % SEQ_STEPS, 0, 350, 70, ins=2, outs=2)
+SQSET = sq("prepend setlist", 0, 375, 90)
+SQNTH = sq("zl nth 1", 700, 350, 60, ins=2, outs=2)
+SQPSET = sq("prepend set", 700, 375, 80)
+connect(SQDRAW, 0, SQD, 0)
+connect(SQD, 1, SQBAR, 0); connect(SQBAR, 0, SQSL, 0); connect(SQSL, 0, SQSET, 0); connect(SQSET, 0, SQM, 0)
+connect(SQD, 0, SQDEG, 0); connect(SQDEG, 0, SQNTH, 0); connect(SQNTH, 0, SQPSET, 0); connect(SQPSET, 0, SQP, 0)
+# STEPS -> number of bars shown (whatever the resize itself sends is kept out of the values)
+SQNL = sq("qlim 30 @defer 1", 250, 200, 100, ins=2)
+SQNT = sq("t b b i i b", 250, 225, 80, outs=5, outtype=["bang", "bang", "int", "int", "bang"])
+SQSHUT = sqm("0", 420, 250, 30); SQOP = sqm("1", 380, 250, 30)
+SQSIZE = sq("prepend size", 300, 250, 80)
+connect(SQN, 0, SQNL, 0); connect(SQNL, 0, SQNT, 0)
+connect(SQNT, 4, SQSHUT, 0); connect(SQSHUT, 0, SQOPEN, 0)
+connect(SQNT, 3, SQSIZE, 0); connect(SQSIZE, 0, SQM, 0)
+connect(SQNT, 2, SQSL, 1)
+connect(SQNT, 1, SQD, 0)
+connect(SQNT, 0, SQOP, 0); connect(SQOP, 0, SQOPEN, 0)
+# the step being edited: the last bar moved, or the number typed in EDIT STEP
+SQESET = sq("prepend set", 1500, 150, 80)
+connect(SQTOUCH, 2, SQPUT, 0); connect(SQTOUCH, 1, SQNTH, 1)
+connect(SQTOUCH, 0, SQESET, 0); connect(SQESET, 0, SQE, 0)
+SQET = sq("t i i i", 1600, 100, 60, outs=3, outtype=["int"] * 3)
+SQEG = sq("gate 1 0", 1600, 75, 60, ins=2)
+connect(SQE, 0, SQEG, 1); connect(SQEG, 0, SQET, 0)
+connect(SQET, 2, SQPUT, 0); connect(SQET, 1, SQNTH, 1); connect(SQET, 0, SQDRAW, 0)
+connect(SQP, 0, SQPUT, 1)
+# both edit boxes stay disconnected until the set has loaded, so their stored values can't write into a step
+SQLD = sq("delay 1000", 1600, 0, 70, ins=2, outtype=["bang"])
+SQLT = sq("t b b", 1600, 25, 40, outs=2, outtype=["bang", "bang"])
+SQLON = sqm("1", 1700, 50, 30)
+connect(THIS, 0, SQLD, 0); connect(SQLD, 0, SQLT, 0)
+connect(SQLT, 1, SQLON, 0); connect(SQLON, 0, SQEG, 0); connect(SQLT, 0, SQE, 0)
+end_module()
+
 finish_folds()
 _restyle(BGPANEL, presentation_rect=[0, 0, COLLAPSED_W + sum(f["w"] for f in folds), H])
 
@@ -818,6 +937,8 @@ PRESET_ORDER = [
     "Amp Attack", "Amp Decay", "Amp Attack Curve", "Amp Decay Curve",
     "Filter Attack", "Filter Decay", "Filter Attack Curve", "Filter Decay Curve",
     "Pitch Attack", "Pitch Decay", "Pitch Attack Curve", "Pitch Decay Curve", "Pitch Env Depth",
+    # 1.0.3
+    "Phase Seq", "Seq Rate", "Seq Steps"] + ["Seq %02d" % _k for _k in range(1, 33)] + [
 ]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = {}

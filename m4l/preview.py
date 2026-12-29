@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Approximate PNG preview of the device's presentation view (for checking layout without Max)."""
+"""Approximate PNG preview of the device's presentation view (for checking layout without Max).
+Usage: preview.py MONO.amxd out.png [all]   (all = with the ENV / MOD / SEQ panels open)"""
 import json, struct, sys, math, re
 from PIL import Image, ImageDraw, ImageFont
 src, out = sys.argv[1], sys.argv[2]
@@ -7,13 +8,14 @@ d = open(src, 'rb').read(); n = struct.unpack('<I', d[28:32])[0]
 P = json.loads(d[32:32 + n].rstrip(b'\x00'))['patcher']
 bx = [b['box'] for b in reversed(P['boxes'])]  # first listed = drawn on top
 W, H, S = int(P['devicewidth']), 169, 2
+if 'all' in sys.argv[3:]: W = int(max(sum(b['presentation_rect'][::2]) for b in bx if b.get('presentation')))
 im = Image.new('RGB', (W * S, H * S), 'white'); dr = ImageDraw.Draw(im)
 col = lambda c: tuple(int(v * 255) for v in c[:3])
 F = lambda sz: ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', int(sz * S))
 def ptext(t, x, y, w, size, color, just=1):
     f = F(size); tw = dr.textlength(t, font=f)
     dr.text((x + (w - tw) / 2 if just == 1 else x, y), t, fill=color, font=f)
-nums = {b['varname']: b for b in bx if b.get('maxclass') == 'live.numbox'}
+nums = {b['varname']: b for b in bx if b.get('maxclass') == 'live.numbox' and b.get('presentation')}
 for b in bx:
     if not b.get('presentation') or b.get('hidden'): continue
     x, y, w, h = [v * S for v in b['presentation_rect']]; mc = b['maxclass']
@@ -22,7 +24,9 @@ for b in bx:
         dr.rounded_rectangle([x, y, x + w, y + h], radius=b.get('rounded', 0) * S, fill=col(b['bgcolor']),
                              outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
     elif mc == 'live.comment':
-        ptext(b['text'], x, y + 2 * S, w, b['fontsize'] * 0.92, col(b['textcolor']), b.get('textjustification', 1))
+        j = b.get('textjustification', 1)
+        tw = dr.textlength(b['text'], font=F(b['fontsize'] * 0.92))
+        ptext(b['text'], x + (w - tw if j == 2 else 0), y + 2 * S, w, b['fontsize'] * 0.92, col(b['textcolor']), min(j, 1) if j != 2 else 0)
     elif mc == 'live.dial':
         r = min(w, h - 10 * S) / 2 * 0.86; cx = x + w / 2; cy = y + r + S
         if b['activedialcolor'][3] > 0:
@@ -41,12 +45,17 @@ for b in bx:
         ptext(txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30))
     elif mc == 'live.numbox':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
-        ptext((v['parameter_units'] % v['parameter_initial'][0]) if v.get('parameter_unitstyle') == 9 else '%g %%' % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
+        ptext((v['parameter_units'] % v['parameter_initial'][0]) if v.get('parameter_unitstyle') == 9 else ('%g' if v.get('parameter_unitstyle') == 0 else '%g %%') % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
     elif mc in ('umenu', 'textedit'):
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
         t = b.get('text', '') if mc == 'textedit' else (b['items'][0] if b.get('items') else '01 Init')
         ptext(t, x + 3 * S, y + 2 * S, w, 8.5, col(b['textcolor']), 0)
         if mc == 'umenu': dr.polygon([x + w - 9 * S, y + 6 * S, x + w - 3 * S, y + 6 * S, x + w - 6 * S, y + 10 * S], fill=(30, 30, 30))
+    elif mc == 'multislider':
+        dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
+        bw = w / b['size']
+        for i in range(b['size']):            # every value is at its default (0): mark the slots
+            dr.rectangle([x + i * bw, y + h - 2 * S, x + (i + 1) * bw - S, y + h], fill=col(b['candicane2'] if i % b.get('candycane', 1) else b['slidercolor']))
     elif mc == 'lcd':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
     elif mc == 'live.menu':

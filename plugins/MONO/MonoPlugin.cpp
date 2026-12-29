@@ -63,6 +63,7 @@ protected:
         case pDriveRoute:  setEnum(kRouteCount, [](int i) { return String(kRouteNames[i]); }); break;
         case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
         case pOsc2Detune:  setEnum(kDetuneCount, [](int i) { return String(kDetuneNames[i]); }); break;
+        case pSeqRate:     setEnum(kSeqRateCount, [](int i) { return String(kSeqRateNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
         case pAmpDecay: {   // the top of the range holds forever: show it as "inf" (any other value stays a number)
             ParameterEnumerationValue* const v = new ParameterEnumerationValue[1];
@@ -80,6 +81,7 @@ protected:
         case pOutPhase:
         case pIgnoreNoteOff:
         case pOsc2Octave:
+        case pSeqOn:
             p.hints |= kParameterIsBoolean;
             break;
         default: break;
