@@ -204,12 +204,6 @@ for s, c, want in ((7, 25, 7.25), (-12, 0, -12), (0, -30, -0.3), (5, None, 5), (
                 if i == tune: now = m[0]; sim.out(tune, 0, [now])
             if v is not None and (o, 0, [NO_TUNE]) not in sim.got: bad.append("old osc 2 pitch isn't taken away")
         if abs(now - want) > 1e-6: bad.append("old semitones %s and cents %s give %g" % (s, c, now))
-# ---- the buttons beside Osc 2 Tune
-sim = Sim({tune, find(is_text("vst~"))}); now = -3.4
-for text, want in (("+1 ST", -2.4), ("0 CT", -2), ("-1 ST", -3), ("0 CT", -3)):
-    sim.out(tune, 0, [now]); sim.got = []; sim.out(find(lambda b: b.get("text") == text and b["maxclass"] == "live.text"), 0, "bang")
-    now = [m[0] for i, _, m in sim.got if i == tune][0]
-    if abs(now - want) > 1e-6: bad.append("%s gives %g, not %g" % (text, now, want))
 
 # ---- every control shows its own unit in Live's automation: nothing but these may be a bare number
 for b in box.values():
@@ -280,20 +274,23 @@ for target, t in [(o, t) for o in (0, 1, 1, 0, 1) for t in (0, 1, 2, 0, 2)]:
                 bad.append("%s is at %g with the panel %s and tab %d" % (n, where(n), "open" if target else "closed", t))
 print("envelope tabs checked")
 
-# ---- OSC: with a Plaits wave its four knobs stand where TUNE, VEL, PHASE and SUB are otherwise, and back again
-wave = named("Wave")
-pairs = (("Tune", "O1 Harmonics"), ("Velocity Sens", "O1 Timbre"), ("Osc Phase", "O1 Morph"), ("Sub Level dB", "O1 Aux"))
-home = [list(names[a]["presentation_rect"]) for a, _ in pairs]
-sim = Sim(scripts | {find(is_text("vst~"))} | {i for i, b in box.items() if b["maxclass"].startswith("live.")})
-at = {n: list(names[n]["presentation_rect"]) for p in pairs for n in p}
-for w in (0, 12, 13, 35, 11, 3, 20, 0):
-    sim.got = []; sim.out(wave, 0, [w])
-    for i, _, m in sim.got:
-        if m[0] == "script" and m[2] in at: at[m[2]] = m[4:]
-    for (own, plaits), h in zip(pairs, home):
-        seen, gone = (plaits, own) if w >= 12 else (own, plaits)
-        if at[seen] != h or at[gone][0] < 5000: bad.append("wave %d: %s is at %s, %s at %s" % (w, seen, at[seen], gone, at[gone]))
-print("osc 1 knobs swap with the Plaits waves")
+# ---- OSC and OSC 2: with a Plaits wave its knobs stand where others are otherwise, and back again
+for menu_name, first, pairs in (("Wave", 12, (("Tune", "O1 Harmonics"), ("Velocity Sens", "O1 Timbre"), ("Osc Phase", "O1 Morph"), ("Sub Level dB", "O1 Aux"))),
+                                ("Osc 2 Wave", 13, (("Osc 2 Tune", "O2 Harmonics"), ("Osc 2 Beat", "O2 Timbre")))):
+    home = [list(names[a]["presentation_rect"]) for a, _ in pairs]
+    sim = Sim(scripts | {find(is_text("vst~"))} | {i for i, b in box.items() if b["maxclass"].startswith("live.")})
+    at = {b["varname"]: list(b["presentation_rect"]) for b in box.values() if b.get("presentation") and b.get("varname")}
+    for w in (0, first, first + 1, 35, first - 1, 3, 20, 0):
+        sim.got = []; sim.out(named(menu_name), 0, [w])
+        for i, _, m in sim.got:
+            if m[0] == "script": at[m[2]] = m[4:]
+        for (own, plaits), h in zip(pairs, home):
+            seen, gone = (plaits, own) if w >= first else (own, plaits)
+            if at[seen] != h or at[gone][0] < 5000: bad.append("%s %d: %s is at %s, %s at %s" % (menu_name, w, seen, at[seen], gone, at[gone]))
+        if menu_name != "Wave":
+            m, d = at["O2 Morph"], at["Osc 2 Detune"]
+            if (m[0] < 5000) != (w >= first) or (m[0] < d[0] + d[2] and d[0] < m[0] + m[2]): bad.append("wave %d: MORPH at %s, DETUNE at %s" % (w, m, d))
+print("osc 1 and osc 2 knobs swap with the Plaits waves")
 
 for b in sorted(set(bad)): print("FAIL:", b)
 sys.exit(1 if bad else 0)

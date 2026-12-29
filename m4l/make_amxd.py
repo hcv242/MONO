@@ -37,7 +37,7 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = 261           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
+DX = 220           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine", "Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 # the Plaits models, same order as kPlaitsNames in the plugin
@@ -572,24 +572,29 @@ knob_at(O1, ROW2_Y, "O1 Morph", "O1 Morph", 0, 100, 50, 0, "MORPH", 5)
 knob_at(O0, ROW2_Y, "O1 Aux", "O1 Aux", 0, 100, 0, 0, "AUX", 5)
 SWAP_PARK = 10000
 _shown = lambda a, b: [q["box"] for q in boxes[a:b] if q["box"].get("presentation")]
-_own, _plaits = _shown(OWN_FIRST, PLAITS_FIRST), _shown(PLAITS_FIRST, len(boxes))
-_wx, _wy = 2600, 700
-_isp = newobj("expr $i1 >= %d" % (len(WAVES) - 24), _wx, _wy, 90, outtype=["int"])
-_ich = newobj("change 0", _wx, _wy + 25, 60, outs=3, outtype=["", "int", "int"])      # as the device is saved: MONO's own wave
-_idl = newobj("deferlow", _wx, _wy + 50, 60)
-_isl = newobj("sel 0 1", _wx, _wy + 75, 60, outs=3, outtype=["bang", "bang", ""])
-_itp = newobj("thispatcher", _wx, _wy + 200, 80, outs=2, outtype=["", ""])
-connect(km, 0, _isp, 0); connect(_isp, 0, _ich, 0); connect(_ich, 0, _idl, 0); connect(_idl, 0, _isl, 0)
-for _on, (_in, _away) in enumerate(((_own, _plaits), (_plaits, _own))):
-    _cm = []
-    for _bs, _off in ((_away, SWAP_PARK), (_in, 0)):
-        for _b in _bs:
-            _b.setdefault("varname", "swap_" + _b["id"].replace("-", "_"))
-            _q = _b["presentation_rect"]
-            _cm.append('script sendbox "%s" presentation_rect %g %g %g %g' % (_b["varname"], _q[0] + _off, _q[1], _q[2], _q[3]))
-    _ms = message(", ".join(_cm), _wx + _on * 100, _wy + 110, 80)
-    connect(_isl, _on, _ms, 0); connect(_ms, 0, _itp, 0)
-for _b in _plaits: _b["presentation_rect"] = [_b["presentation_rect"][0] + SWAP_PARK] + list(_b["presentation_rect"][1:])
+_swaps = []
+def swap_knobs(menu_id, first, own, plaits, moved=()):
+    """the boxes in own are in view while the menu is below first, the ones in plaits from there on. moved: (box, its rect
+    beside the Plaits knobs), for boxes that stay in view. Draw them all where they go; this parks the Plaits ones."""
+    X, Y = 2600 + 400 * len(_swaps), 700
+    _swaps.append(menu_id)
+    isp = newobj("expr $i1 >= %d" % first, X, Y, 90, outtype=["int"])
+    ch = newobj("change 0", X, Y + 25, 60, outs=3, outtype=["", "int", "int"])       # as the device is saved: MONO's own wave
+    dl = newobj("deferlow", X, Y + 50, 60)
+    sl = newobj("sel 0 1", X, Y + 75, 60, outs=3, outtype=["bang", "bang", ""])
+    tp = newobj("thispatcher", X, Y + 200, 80, outs=2, outtype=["", ""])
+    connect(menu_id, 0, isp, 0); connect(isp, 0, ch, 0); connect(ch, 0, dl, 0); connect(dl, 0, sl, 0)
+    for on, (come, go) in enumerate(((own, plaits), (plaits, own))):
+        places = [(b, [b["presentation_rect"][0] + SWAP_PARK] + list(b["presentation_rect"][1:])) for b in go]
+        places += [(b, rect if on else b["presentation_rect"]) for b, rect in moved] + [(b, b["presentation_rect"]) for b in come]
+        cm = []
+        for b, q in places:
+            b.setdefault("varname", "swap_" + b["id"].replace("-", "_"))
+            cm.append('script sendbox "%s" presentation_rect %g %g %g %g' % ((b["varname"],) + tuple(q)))
+        ms = message(", ".join(cm), X + on * 100, Y + 110, 80)
+        connect(sl, on, ms, 0); connect(ms, 0, tp, 0)
+    for b in plaits: b["presentation_rect"] = [b["presentation_rect"][0] + SWAP_PARK] + list(b["presentation_rect"][1:])
+swap_knobs(km, len(WAVES) - 24, _shown(OWN_FIRST, PLAITS_FIRST), _shown(PLAITS_FIRST, len(boxes)))
 knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # legato is always on; legato notes slide
 # bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
 KEY_Y = CAP2 + 12
@@ -658,43 +663,33 @@ toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, 
 # two beat once per note division at the host tempo; BEAT sets where in that division the beating is loudest
 # (0 % = on the grid line); SEMI and CENTS set osc 2's pitch against osc 1 and +1 OCT adds an octave to it (it then
 # beats against osc 1's 2nd harmonic).
-# The lower row has the controls of the Plaits models for an osc 2 wave of its own; As Osc 1 follows osc 1's.
-x = 140; w = 173
+# With a Plaits wave of its own, HARM takes the place of TUNE, TIMBRE that of BEAT (which does nothing for those waves), and MORPH
+# comes beside DETUNE; osc 2 has no AUX knob. As Osc 1 follows osc 1's knobs.
+x = 140; w = 132
 section("OSC 2", x, w)
 wm2 = menu("Osc 2 Wave", "Osc2 Wave", ["As Osc 1"] + WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(wm2, len(WAVES) + 1, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
 level_knob(x + 6, ROW1_Y, "Osc 2 Level dB", "Osc2 Lvl", -60, "LEVEL")   # off by default
-# semitones against osc 1, the decimals are cents; the buttons go up or down a semitone and take the cents off
-O2TUNE = knob_at(x + 6 + STEP, ROW1_Y, "Osc 2 Tune", "Osc2 Tune", -24, 24, 0, 0, "TUNE", 97, saved_style=7)
-O2T = newobj("f 0.", 3000, 300, 40, ins=2, outtype=["float"])
-connect(O2TUNE, 0, O2T, 1)
-_o2g = newobj("gate 3", 3000, 360, 60, ins=2, outs=3)
-connect(O2T, 0, _o2g, 1)
-for _k, (_t, _e) in enumerate((("+1 ST", "expr min(24.\\, $f1 + 1.)"), ("-1 ST", "expr max(-24.\\, $f1 - 1.)"),
-                               ("0 CT", "expr int($f1 + 0.5 * (($f1 >= 0.) * 2 - 1)) * 1."))):
-    _b = add({"maxclass": "live.text", "mode": 0, "text": _t, "texton": _t, "patching_rect": [3000 + _k * 90, 200, 40, 18],
-              "presentation": 1, "presentation_rect": [x + 6 + 2 * STEP, ROW1_Y + 1 + _k * 15, 39, 13],
-              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0, "fontname": FONT, "fontsize": 8.0,
-              "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE, "textcolor": INK, "textoffcolor": INK,
-              "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})
-    _tb = newobj("t b b", 3000 + _k * 90, 230, 40, outs=2, outtype=["bang", "bang"])
-    _mg = message(str(_k + 1), 3040 + _k * 90, 260, 30)
-    _ex = newobj(_e, 3000 + _k * 200, 400, 190, outtype=["float"])
-    connect(_b, 0, _tb, 0); connect(_tb, 1, _mg, 0); connect(_mg, 0, _o2g, 0); connect(_tb, 0, O2T, 0)
-    connect(_o2g, _k, _ex, 0); connect(_ex, 0, O2TUNE, 0)
-knob_at(x + 6 + 3 * STEP, ROW1_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
-for _q, (_n, _s, _d) in enumerate((("Harmonics", "HARM", 50), ("Timbre", "TIMBRE", 50), ("Morph", "MORPH", 50), ("Aux", "AUX", 0))):
-    knob_at(x + 6 + _q * STEP, ROW2_Y, "O2 " + _n, "O2 " + _n[:5], 0, 100, _d, 0, _s, 5)
-toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 6, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
-toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 47, KEY_Y, 36, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
-label("DETUNE", [x + 85, KEY_Y - 1, 38, 13], size=8.0)
-menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 124, KEY_Y - 1, 44, 13], fontsize=8.0)
+_own2 = len(boxes)
+O2TUNE = knob_at(x + 6 + STEP, ROW1_Y, "Osc 2 Tune", "Osc2 Tune", -24, 24, 0, 0, "TUNE", 97, saved_style=7)   # against osc 1; the decimals are cents
+knob_at(x + 6 + 2 * STEP, ROW1_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
+_pl2 = len(boxes)
+knob_at(x + 6 + STEP, ROW1_Y, "O2 Harmonics", "O2 Harmo", 0, 100, 50, 0, "HARM", 5)
+knob_at(x + 6 + 2 * STEP, ROW1_Y, "O2 Timbre", "O2 Timbr", 0, 100, 50, 0, "TIMBRE", 5)
+knob_at(x + 6, ROW2_Y, "O2 Morph", "O2 Morph", 0, 100, 50, 0, "MORPH", 5)
+_det = len(boxes)
+label("DETUNE", [x + 6, 110, 120, 13], size=8.5)
+menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 6, 123, 120, 17], fontsize=9.0)
+swap_knobs(wm2, 1 + len(WAVES) - 24, _shown(_own2, _pl2), _shown(_pl2, _det),
+           [(b, [x + 53, b["presentation_rect"][1], 73, b["presentation_rect"][3]]) for b in _shown(_det, len(boxes))])
+toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 6, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)
+toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 68, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
 
 # 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
-x = 317; w = 132
+x = 276; w = 132
 section("UNISON", x, w)
 UNI_MODES = ["Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"]
 um = menu("Unison", "Unison", UNI_MODES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
@@ -811,8 +806,8 @@ for _n, _none in OLD_TUNE.items():
     connect(O2TUNE, 0, _now, 1)
     connect(_go, 2, _cv, 1); connect(_go, 1, _now, 0); connect(_now, 0, _cv, 0); connect(_cv, 0, O2TUNE, 0)
     connect(_go, 0, _no, 0); connect(_no, 0, _old, 0)
-# the plugin's own two are always 0 with this device
-_oz = message('"Osc 2 Semi" 0.5, "Osc 2 Cents" 0.5', 3000, 500, 200)
+# the plugin's own two are always 0 with this device, and so is the AUX of osc 2
+_oz = message('"Osc 2 Semi" 0.5, "Osc 2 Cents" 0.5, "O2 Aux" 0.', 3000, 500, 200)
 connect(TRIG, 1, _oz, 0); connect(_oz, 0, VST, 0)
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
@@ -1148,6 +1143,7 @@ connect(SQLT, 1, SQLON, 0); connect(SQLON, 0, SQEG, 0); connect(SQLT, 0, SQE, 0)
 VIRTUAL = {}
 for _k in range(SEQ_STEPS + 1, 33):            # steps 17..32, up to 1.0.9: only their places in the presets are left
     VIRTUAL["Seq %02d" % _k] = (sq("i 0", 2200 + (_k % 8) * 50, (_k // 8) * 30, 40, ins=2, outtype=["int"]), 0, True)
+VIRTUAL["O2 Aux"] = (sq("f 0.", 2700, 0, 40, ins=2, outtype=["float"]), 0, False)      # had a knob in 1.0.9 .. 1.2.1
 PRESET_IN = []                                 # (source, outlet, control): sets a control, but only if the value is new
 
 def action_menu(title, items, rect):

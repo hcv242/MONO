@@ -19,8 +19,9 @@ for k in (2, 3):                               # tab2, tab3: another tab of ENVE
 if 'plaits' in sys.argv[3:]:                   # what the device does when a Plaits wave is chosen
     name = {b['varname']: b for b in bx if b.get('varname')}
     name['Wave']['saved_attribute_attributes']['valueof']['parameter_initial'] = [22]
-    for q in [b['text'] for b in bx if b.get('text', '').startswith('script sendbox "swap_') or 'sendbox "O1 Harmonics"' in b.get('text', '')]:
-        if re.search(r'"O1 Harmonics" presentation_rect 1\d{4}', q): continue
+    name['Osc 2 Wave']['saved_attribute_attributes']['valueof']['parameter_initial'] = [26]
+    for q in [b['text'] for b in bx if b.get('text', '').startswith('script sendbox "swap_') or re.search(r'sendbox "O[12] Harmonics"', b.get('text', ''))]:
+        if re.search(r'"O[12] Harmonics" presentation_rect 1\d{4}', q): continue
         for n, r4 in re.findall(r'sendbox "([^"]+)" presentation_rect ([^,]+)', q): name[n]['presentation_rect'] = [float(v) for v in r4.split()]
 im = Image.new('RGB', (W * S, H * S), 'white'); dr = ImageDraw.Draw(im)
 col = lambda c: tuple(int(v * 255) for v in c[:3])

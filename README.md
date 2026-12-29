@@ -31,7 +31,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 
 * **Plaits** (as ondas `P …`): os 24 modelos de síntese do módulo Plaits de Emilie Gillet, sem alterações, no osc 1 (`Wave`) e no osc 2 (`Osc 2 Wave`).
   Com uma destas ondas no osc 1, os knobs TUNE, VEL, PHASE e SUB do módulo OSC passam a HARM, TIMBRE, MORPH e AUX (da saída principal do modelo
-  para a segunda). Os quatro valores escondidos mantêm-se e continuam a actuar. O OSC 2 tem os seus próprios HARM, TIMBRE, MORPH e AUX na linha de baixo; as origens da mod matrix
+  para a segunda). Os quatro valores escondidos mantêm-se e continuam a actuar. No OSC 2, com uma onda Plaits própria, TUNE e BEAT passam a HARM e TIMBRE e aparece MORPH ao lado do DETUNE (sem AUX); as origens da mod matrix
   chegam aos três primeiros. Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
   As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). RESET, Osc Phase e o PHASE SEQ funcionam nos modelos contínuos.
   O Unison e o SYNC não actuam nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
@@ -48,7 +48,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
   (nas ondas sem 2.º harmónico, os quadrados e os senos, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
   `Osc 2 Tune` (o knob TUNE, −24 … +24 semitons, com os cents nas casas decimais: 7,25 = 7 semitons e 25 cents) muda a altura do osc 2 em relação ao osc 1; o +1 OCT soma-lhe 12.
-  Os botões +1 ST e -1 ST sobem e descem um semitom, 0 CT tira os cents. Até à 1.2.0 eram dois parâmetros, Osc 2 Semi e Osc 2 Cents, que os sets antigos convertem ao abrir. Sem cents, em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
+  Até à 1.2.0 eram dois parâmetros, Osc 2 Semi e Osc 2 Cents, que os sets antigos convertem ao abrir. Sem cents, em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
   4.º harmónico). Nos outros intervalos os dois não têm um ciclo comum: o desafino só soma esses Hz à altura do osc 2, sem pulsar com o tempo.
   Com RESET ligado, todas as notas começam iguais.
   `Osc 2 Sync` (botão SYNC) é hard sync: o osc 2 recomeça o ciclo sempre que o osc 1 completa o seu. A nota ouvida passa a ser a do osc 1, e SEMI / CENTS
