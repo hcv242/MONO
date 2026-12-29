@@ -34,8 +34,8 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | Sine | Seno puro à altura da nota, sem harmónicos e sem a queda de pitch do 808 Sine. Com o filtro aberto não há nada para o filtro cortar: o Drive é que lhe dá harmónicos |
 
 * **Plaits** (as ondas `P …`): os 24 modelos de síntese do módulo Plaits de Emilie Gillet, sem alterações, em qualquer dos três osciladores.
-  Com uma destas ondas os knobs TUNE, VEL, PHASE e SUB desse oscilador passam a HARM, TIMBRE, MORPH e AUX (da saída principal do modelo
-  para a segunda). Os quatro valores escondidos mantêm-se e continuam a actuar.
+  Com uma destas ondas os knobs VEL, SUB e PHASE desse oscilador passam a HARM, TIMBRE e MORPH, e aparece AUX (da saída principal do modelo
+  para a segunda). LEVEL e TUNE ficam. Os três valores escondidos mantêm-se e continuam a actuar.
   Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
   As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). RESET e PHASE funcionam nos modelos contínuos.
   O Unison não actua nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
@@ -149,7 +149,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |
 | | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
 | | Glide | 0 … 2000 **ms** | só nas notas sobrepostas; em todas com `Glide Mode` em Always |
-| | Tune | ±24 st | |
+| | Tune | ±12 st | semitons; as casas decimais são cents (7,25 = 7 semitons e 25 cents) |
 | | Velocity Sens | 0 … 100 % | |
 | Osc 2, Osc 3 | O2 / O3 Wave, Level, Phase, Tune, Vel Sens, Reset, Sub Level, Sub Wave, Harmonics, Timbre, Morph, Aux | como no osc 1 | Level por defeito −60 = desligado |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |

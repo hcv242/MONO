@@ -165,6 +165,7 @@ VST_NAMES = {'Velocity Sens': 'Vel Sens', 'Filter Env Amount': 'Filter Env', 'Fi
 def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
     """ui value (plain) -> normalized -> 'Name value' -> vst~"""
     vst_name = VST_NAMES.get(vst_name, vst_name)
+    TUNES = [ui_id] if vst_name in ("Tune", "O2 Tune", "O3 Tune") else []
     rng = mx - mn
     if taper == "db":                         # value in dB, plugin's amplitude taper: normalized = linear gain
         g0 = 10 ** (mn / 20.0); g1 = 10 ** (mx / 20.0)
@@ -178,6 +179,8 @@ def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
         expr = "expr log(max($f1\\, %g) / %g) / log(%g / %g)" % (mn, mn, mx, mn)
     elif taper > 1:
         expr = "expr pow(max(0.\\, ($f1 - (%g)) / %g)\\, 1. / %g)" % (mn, rng, taper)
+    elif ui_id in TUNES:                       # presets from before 1.6.2 can hold two octaves: the plugin ignores what is out of range
+        expr = "expr (max(%g\\, min(%g\\, $f1)) - (%g)) / %g" % (mn, mx, mn, rng)
     else:
         expr = "expr ($f1 - (%g)) / %g" % (mn, rng)
     e = newobj(expr, x, y + 56, 250)
@@ -627,8 +630,8 @@ def page_tab(longname, short, items, rect, size=9.5):
 def at_home(bs): return [(b, list(b["presentation_rect"])) for b in bs]
 
 # 1 ── OSC: three oscillators with the same controls, one tab each. Wave menu, LEVEL / TUNE / VEL over SUB / PHASE, toggles along
-# the bottom. While the wave is one of the Plaits models ("P ..."), its four controls take the places of four knobs: HARM for TUNE,
-# TIMBRE for VEL, MORPH for PHASE and AUX for SUB. Those keep their values and go on working out of sight.
+# the bottom. While the wave is one of the Plaits models ("P ..."), its four controls take the places of three knobs and the empty one:
+# HARM for VEL, TIMBRE for SUB, MORPH for PHASE, and AUX. The three keep their values and go on working out of sight.
 x = 4; w = 132
 O0, O1, O2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP
 KEY_Y = CAP2 + 12
@@ -642,17 +645,17 @@ for _o in range(3):
     _wm = menu(_on("Wave"), _sn("Wave"), WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
     stepper(_wm, len(WAVES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
     level_knob(O0, ROW1_Y, _on("Level"), _sn("Level"), -60 if _o else 0, "LEVEL")   # silence .. 0 dB (centre) .. +6 dB. Osc 2 and 3 are off by default
+    knob_at(O1, ROW1_Y, _on("Tune"), _sn("Tune"), -12, 12, 0, 0, "TUNE", 97, "%.2f st", saved_style=9)      # semitones, the decimals are cents
     # bottom row: sub wave, one octave down (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
     cycle_box(_on("Sub Wave"), _sn("SubWave"), ["Square", "Sine"], ["SQR", "SINE"], 1, [O0, KEY_Y, 39, 12], 3400 + _o * 250, 700)
     toggle(_on("Reset"), _sn("Reset"), "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
     _b = len(boxes)
-    knob_at(O1, ROW1_Y, _on("Tune"), _sn("Tune"), -24, 24, 0, 0, "TUNE", 97, saved_style=7)      # the decimals are cents
     knob_at(O2, ROW1_Y, _on("Vel Sens"), _sn("Vel"), 0, 100, 50, 0,  "VEL", 5)
     level_knob(O0, ROW2_Y, _on("Sub Level"), _sn("Sub"), -60, "SUB")
     knob_at(O1, ROW2_Y, _on("Phase"), _sn("Phase"), 0, 360, 0, 0, "PHASE", 9, "%.0f deg")         # start phase when RESET is on
     _c = len(boxes)
-    for _n, _s, _i, _cx, _cy, _t in (("Harmonics", "Harmo", 50, O1, ROW1_Y, "HARM"), ("Timbre", "Timbre", 50, O2, ROW1_Y, "TIMBRE"),
-                                     ("Morph", "Morph", 50, O1, ROW2_Y, "MORPH"), ("Aux", "Aux", 0, O0, ROW2_Y, "AUX")):
+    for _n, _s, _i, _cx, _cy, _t in (("Harmonics", "Harmo", 50, O2, ROW1_Y, "HARM"), ("Timbre", "Timbre", 50, O0, ROW2_Y, "TIMBRE"),
+                                     ("Morph", "Morph", 50, O1, ROW2_Y, "MORPH"), ("Aux", "Aux", 0, O2, ROW2_Y, "AUX")):
         knob_at(_cx, _cy, "O%d %s" % (_o + 1, _n), "O%d %s" % (_o + 1, _s), 0, 100, _i, 0, _t, 5)
     _both, _own, _pl = at_home(shown(_a, _b)), at_home(shown(_b, _c)), at_home(shown(_c))
     chooser([OTAB, _wm], "($i1 == %d) * (1 + ($i2 >= %d))" % (_o, len(WAVES) - 24), [[], _both + _own, _both + _pl] if _o else [_both[:0], _both + _own, _both + _pl], start=0 if _o else 1)

@@ -298,7 +298,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "osc_wave",     "Wave",              "",   0, 35, 0,        0, true  },   // kWaveTotal - 1
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
-    { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
+    { "tune",         "Tune",              "st", -12, 12, 0,     0, false },
     { "vel_sens",     "Vel Sens",     "%",  0, 100, 50,     0, false },
     { "phase_reset",  "Phase Reset",       "",   0, 1, 0,        0, true  },   // off = free running
     { "sub_level",    "Sub Level",         "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
@@ -390,7 +390,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "o2_wave",      "O2 Wave",      "",    0, 35, 0,           0, true  },
     { "o2_level",     "O2 Level",     "dB",  -60, 6.0206f, -60, -1, false },   // -60 = off
     { "o2_phase",     "O2 Phase",     "deg", 0, 360, 0,          0, false },
-    { "o2_tune",      "O2 Tune",      "st",  -24, 24, 0,         0, false },
+    { "o2_tune",      "O2 Tune",      "st",  -12, 12, 0,         0, false },
     { "o2_vel_sens",  "O2 Vel Sens",  "%",   0, 100, 50,         0, false },
     { "o2_reset",     "O2 Reset",     "",    0, 1, 0,            0, true  },
     { "o2_sub_level", "O2 Sub Level", "dB",  -60, 6.0206f, -60, -1, false },
@@ -402,7 +402,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "o3_wave",      "O3 Wave",      "",    0, 35, 0,           0, true  },
     { "o3_level",     "O3 Level",     "dB",  -60, 6.0206f, -60, -1, false },   // -60 = off
     { "o3_phase",     "O3 Phase",     "deg", 0, 360, 0,          0, false },
-    { "o3_tune",      "O3 Tune",      "st",  -24, 24, 0,         0, false },
+    { "o3_tune",      "O3 Tune",      "st",  -12, 12, 0,         0, false },
     { "o3_vel_sens",  "O3 Vel Sens",  "%",   0, 100, 50,         0, false },
     { "o3_reset",     "O3 Reset",     "",    0, 1, 0,            0, true  },
     { "o3_sub_level", "O3 Sub Level", "dB",  -60, 6.0206f, -60, -1, false },

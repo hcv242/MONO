@@ -85,7 +85,7 @@ def look(what):
             if "live.dial" not in (box[i]["maxclass"], box[j]["maxclass"]) or over > 15: bad.append("%s: %s lies over %s" % (what, box[i].get("varname", i), box[j].get("varname", j)))
     return {box[i].get("varname") for i, _ in c}
 ENVS = ("Amp", "Filter", "Pitch", "Mod")
-OWN = [("Tune", "Velocity Sens", "Osc Phase", "Sub Level dB")] + [tuple("O%d %s" % (o, n) for n in ("Tune", "Vel Sens", "Phase", "Sub Level")) for o in (2, 3)]
+OWN = [("Velocity Sens", "Osc Phase", "Sub Level dB")] + [tuple("O%d %s" % (o, n) for n in ("Vel Sens", "Phase", "Sub Level")) for o in (2, 3)]
 F1, F2 = ("Filter Mode", "Cutoff Hz", "Filter Env Amount"), ("F2 Mode", "F2 Cutoff", "F2 Env")
 plaits = [0, 0, 0]
 def expect(st, osc, flt, env, lfo):
@@ -101,7 +101,7 @@ def expect(st, osc, flt, env, lfo):
         for n in names:
             if (n in v) != bool(yes): bad.append("%s: %s is %s view" % (what, n, "not in" if yes else "in"))
     for o in range(3):
-        must([("Wave", "O2 Wave", "O3 Wave")[o], ("Osc Level dB", "O2 Level", "O3 Level")[o]], o == osc)
+        must([("Wave", "O2 Wave", "O3 Wave")[o], ("Osc Level dB", "O2 Level", "O3 Level")[o], ("Tune", "O2 Tune", "O3 Tune")[o]], o == osc)
         must(OWN[o], o == osc and not plaits[o]); must(["O%d %s" % (o + 1, n) for n in ("Harmonics", "Timbre", "Morph", "Aux")], o == osc and plaits[o])
     must(F1, flt == 0); must(F2, flt == 1); must(["Osc Tab", "Filter Tab", "Ignore Note Off"], True)
     for k, e in enumerate(ENVS): must([e + " Attack", e + " Release"], st[0] and k == env)
