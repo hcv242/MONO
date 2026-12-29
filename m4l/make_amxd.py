@@ -450,6 +450,7 @@ def curve_box(vst_name, short, init, rect, is_decay):
     connect(tf, 1, yexpr, 1)
     connect(tf, 0, tbb, 0)
     connect(tbb, 1, setup, 0)
+    curve_redraws.append(tbb)
     connect(setup, 0, lcd, 0)
     connect(tbb, 0, uzi, 0)
     connect(uzi, 2, ti, 0)
@@ -529,10 +530,10 @@ def env_column(x, title, prefix, a_def, d_def, ac_def, dc_def, d_max, depth=Fals
 # background
 PW = 100          # PRESET module width (between DRIVE and OUT)
 OX = PW + 4       # OUT, the ENV fold and ENVELOPES move right by the PRESET module
-WIDTH = 804 + DX + OX
 ROW1_Y, ROW2_Y = 50, 105
 CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
-panel([0, 0, WIDTH, H], BG)
+NOT_IN_PRESETS = ["Note Delay", "Preset Slot"]   # device controls, not part of the sound (fold_module adds its buttons)
+BGPANEL = panel([0, 0, 100, H], BG)            # widened below, once all fold modules are known
 
 # 1 ── OSC: wave menu, LEVEL / TUNE / VEL over SUB / PHASE / GLIDE, toggles along the bottom
 x = 4; w = 132
@@ -699,29 +700,88 @@ phase_button("Output Phase", "OPhase", x + 45, 9.5)
 # bell fixed at the plugin defaults (300 Hz, Q 1); only the cut depth is exposed
 knob_at(OK_, ROW2_Y, "Bell Gain", "Mud", -24, 0, 0, 0, "MUD", 4)
 
-# ── fold handle: hides / shows the ENVELOPES box by resizing the device (live.thisdevice setwidth)
+# ── fold modules: panels to the right of OUT that a button in OUT's right column opens and closes (ENV, MOD, ...).
+# Any combination can be open; the open ones sit side by side in the order they are created here. The device gets
+# wider by live.thisdevice's setwidth, and each panel's boxes are moved by thispatcher ("script sendbox NAME
+# presentation_rect x y w h"). A closed panel is parked far to the right, so it can't be seen or clicked.
+#   x = fold_module("MOD", "Mod Matrix Open", "Mod Open", width)   # creates the button; draw the panel at x, width wide
+#   ... section(), knob_at(), add() ...
+#   end_module()
+# Everything with a presentation_rect that is created in between belongs to the panel.
 COLLAPSED_W = 490 + DX + OX
-fold = add({"maxclass": "live.text", "varname": "Envelopes Open", "mode": 1, "text": "", "texton": "",
-            "patching_rect": [20, 700, 30, 40], "presentation": 1, "presentation_rect": [418 + DX + OX + 51, 91 - vbar_height(3) / 2.0, 12, vbar_height(3)],
-            "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
-            "fontname": FONT, "fontsize": 13.0,
-            "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,   # orange = envelopes open
-            "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
-            "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
-            "saved_attribute_attributes": {"valueof": {"parameter_longname": "Envelopes Open", "parameter_shortname": "Env Open",
-                "parameter_type": 2, "parameter_mmin": 0, "parameter_mmax": 1, "parameter_enum": ["closed", "open"],
-                "parameter_initial": [0], "parameter_initial_enable": 1, "parameter_invisible": 1}}})   # envelopes closed by default
-fexpr = newobj("expr $i1 * %d + %d" % (WIDTH - COLLAPSED_W, COLLAPSED_W), 20, 750, 140)
-fpre = newobj("prepend setwidth", 20, 778, 110)
-connect(fold, 0, fexpr, 0)
-connect(fexpr, 0, fpre, 0)
-connect(fpre, 0, THIS, 0)
-# no bang into the fold toggle on load: a bang flips a live.text toggle (that caused the open-then-close flash).
-# Live outputs the stored value itself when the device loads, which sets the width.
-vletters("ENV", 418 + DX + OX + 51, 91 - vbar_height(3) / 2.0, vbar_height(3))
+FOLD_GAP = 4                    # beige gap to the right of each panel
+FOLD_PARK = 6000                # how far right a closed panel is parked
+folds = []                      # dicts: button id, x (as drawn), w (with the gap), first / last index in boxes
+def fold_module(text, longname, shortname, width):
+    k = len(folds)
+    bw, bh = 12, vbar_height(3)
+    bx, by = 418 + DX + OX + 51, 32 + k * 42
+    b = add({"maxclass": "live.text", "varname": longname, "mode": 1, "text": "", "texton": "",
+             "patching_rect": [20 + k * 160, 700, 30, 40], "presentation": 1, "presentation_rect": [bx, by, bw, bh],
+             "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
+             "fontname": FONT, "fontsize": 13.0,
+             "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,   # orange = open
+             "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
+             "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
+             "saved_attribute_attributes": {"valueof": {"parameter_longname": longname, "parameter_shortname": shortname,
+                 "parameter_type": 2, "parameter_mmin": 0, "parameter_mmax": 1, "parameter_enum": ["closed", "open"],
+                 "parameter_initial": [0], "parameter_initial_enable": 1, "parameter_invisible": 1}}})   # closed by default
+    vletters(text, bx, by, bh)
+    # no bang into the button on load: a bang flips a live.text toggle (that caused an open-then-close flash).
+    # Live outputs the stored value itself when the device loads, which lays the panels out.
+    x = COLLAPSED_W + sum(f["w"] for f in folds)
+    NOT_IN_PRESETS.append(longname)
+    folds.append({"button": b, "x": x, "w": width + FOLD_GAP, "first": len(boxes), "last": None})
+    return x
+
+def end_module():
+    folds[-1]["last"] = len(boxes)
+
+curve_redraws = []              # curve boxes: a bang here draws the curve again
+
+def finish_folds():
+    """the patch behind the buttons; call once, after the last panel"""
+    X, Y = 5200, 40
+    n = len(folds)
+    # state = one bit per open panel
+    pak = newobj("pak " + " ".join(["0"] * n), X, Y, 80, ins=n, outs=1)
+    st = newobj("expr " + " + ".join("$i%d * %d" % (i + 1, 1 << i) for i in range(n)), X, Y + 25, 200, ins=n)
+    ch = newobj("change 0", X, Y + 50, 60, ins=1, outs=3, outtype=["", "int", "int"])   # all closed: as the device is saved
+    dl = newobj("deferlow", X, Y + 75, 60)
+    tr = newobj("t b i i", X, Y + 100, 60, ins=1, outs=3, outtype=["bang", "int", "int"])
+    tp = newobj("thispatcher", X + 500, Y + 160, 80, ins=1, outs=2, outtype=["", ""])
+    for i, f in enumerate(folds):
+        connect(f["button"], 0, pak, i)
+    connect(pak, 0, st, 0); connect(st, 0, ch, 0); connect(ch, 0, dl, 0); connect(dl, 0, tr, 0)
+    # first the panels move, then the width changes, then the curves are drawn again (an lcd may lose its picture)
+    for i, f in enumerate(folds):
+        mine = [b["box"] for b in boxes[f["first"]:f["last"]] if b["box"].get("presentation")]
+        for b in mine:
+            b.setdefault("varname", "fold_" + b["id"].replace("-", "_"))
+        # 0 = closed, else 1 + the state of the panels before this one
+        pos = newobj("expr (($i1 >> %d) & 1) * (1 + ($i1 & %d))" % (i, (1 << i) - 1), X + i * 700, Y + 130, 220)
+        pch = newobj("change -1", X + i * 700, Y + 155, 70, ins=1, outs=3, outtype=["", "int", "int"])
+        cnt = 1 + (1 << i)
+        sel = newobj("sel " + " ".join(map(str, range(cnt))), X + i * 700, Y + 180, 120, ins=1, outs=cnt + 1,
+                     outtype=["bang"] * cnt + [""])
+        connect(tr, 2, pos, 0); connect(pos, 0, pch, 0); connect(pch, 0, sel, 0)
+        for c in range(cnt):
+            nx = FOLD_PARK + f["x"] if c == 0 else COLLAPSED_W + sum(g["w"] for q, g in enumerate(folds[:i]) if (c - 1) >> q & 1)
+            cmds = ['script sendbox "%s" presentation_rect %g %g %g %g' % ((b["varname"], b["presentation_rect"][0] - f["x"] + nx) +
+                    tuple(b["presentation_rect"][1:])) for b in mine]
+            for q in range(0, len(cmds), 20):
+                m = message(", ".join(cmds[q:q + 20]), X + i * 700 + (q // 20) * 60, Y + 210 + c * 25, 50)
+                connect(sel, c, m, 0); connect(m, 0, tp, 0)
+    wd = newobj("expr %d + " % COLLAPSED_W + " + ".join("(($i1 >> %d) & 1) * %d" % (i, f["w"]) for i, f in enumerate(folds)),
+                X + 200, Y + 75, 300)
+    ws = newobj("prepend setwidth", X + 200, Y + 100, 110)
+    connect(tr, 1, wd, 0); connect(wd, 0, ws, 0); connect(ws, 0, THIS, 0)
+    for r in curve_redraws:
+        connect(tr, 0, r, 0)
 
 # 4 ── ENVELOPES (amp / filter / pitch)
-x = 490 + DX + OX; w = 310
+w = 310
+x = fold_module("ENV", "Envelopes Open", "Env Open", w)
 section("ENVELOPES", x, w)
 env_column(x + 6,                "AMP",    "Amp",    0.5, 2000, 0, -50, 10000, d_inf=True)   # 10 s = inf (holds)
 env_column(x + 6 + 2 * STEP,     "FILTER", "Filter", 0.5, 200, 0, 50, 10000)
@@ -729,7 +789,10 @@ env_column(x + 6 + 4 * STEP,     "PITCH",  "Pitch",  0,   60,   0, 60, 5000, dep
 knob_at(x + 8 + 6 * STEP, 50, "Pitch Env Depth", "Depth", -48, 48, 0, 0, "DEPTH", 7)
 for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
     panel([sx, 28, 1, 132], hexc("8A8A85"))
+end_module()
 
+finish_folds()
+_restyle(BGPANEL, presentation_rect=[0, 0, COLLAPSED_W + sum(f["w"] for f in folds), H])
 
 # 6 ── PRESET module (between DRIVE and OUT): 32 named presets kept inside the device.
 #   * the top menu lists them ("01 Init" … "32 Init"); choosing one loads it
@@ -742,16 +805,33 @@ for sx in (x + 8 + 2 * STEP - 1.5, x + 8 + 4 * STEP - 1.5):
 # copy of the coll, so the presets are saved with the Live Set and in device presets. All 32 start as "Init" (the
 # default sound). Loading sends each value straight into its control on Max's main thread, exactly like a click.
 PRESET_SLOTS = 32
-NOT_IN_PRESETS = ["Envelopes Open", "Note Delay", "Preset Slot"]   # device controls, not part of the sound
 INT_CLASSES = ("live.menu", "live.tab", "live.text")
-_ctrls = []                                    # (box id, default, is_int) of every sound control, in patch order
+# The order of the values inside a stored preset. Append-only: sets and device presets saved by an older version hold
+# a shorter list, and get the default values for whatever was added since. Never reorder, rename or remove an entry;
+# put a new sound control at the end.
+PRESET_ORDER = [
+    # up to 1.0.1
+    "Wave", "Osc Level", "Tune", "Velocity Sens", "Sub Level", "Osc Phase", "Glide", "Sub Wave", "Phase Reset", "Ignore Note Off",
+    "Osc 2 Detune", "Osc 2 Level", "Osc 2 Beat", "Osc 2 Octave",
+    "Filter Mode", "Cutoff", "Resonance", "Filter Env Amount", "Filter Drive", "Filter Velocity", "Filter Key Track",
+    "Drive Type", "Drive", "Drive Tone", "Drive Position", "Output", "Output Phase", "Bell Gain",
+    "Amp Attack", "Amp Decay", "Amp Attack Curve", "Amp Decay Curve",
+    "Filter Attack", "Filter Decay", "Filter Attack Curve", "Filter Decay Curve",
+    "Pitch Attack", "Pitch Decay", "Pitch Attack Curve", "Pitch Decay Curve", "Pitch Env Depth",
+]
+PRESET_FIRST = 41                              # number of values in the oldest saved presets
+_found = {}
 for _b in boxes:
     _bb = _b["box"]
-    _v = _bb.get("saved_attribute_attributes", {}).get("valueof", {})
     if _bb.get("parameter_enable") and _bb.get("varname") and _bb["varname"] not in NOT_IN_PRESETS:
-        _ctrls.append((_bb["id"], _v["parameter_initial"][0], _bb["maxclass"] in INT_CLASSES))
+        _v = _bb["saved_attribute_attributes"]["valueof"]
+        _found[_bb["varname"]] = (_bb["id"], _v["parameter_initial"][0], _bb["maxclass"] in INT_CLASSES)
+if set(_found) != set(PRESET_ORDER) or len(set(PRESET_ORDER)) != len(PRESET_ORDER):
+    sys.exit("PRESET_ORDER does not match the sound controls: %s" % sorted(set(_found) ^ set(PRESET_ORDER)))
+_ctrls = [_found[_n] for _n in PRESET_ORDER]   # (box id, default, is_int) of every sound control
 NV = len(_ctrls)
 SLOT_ATOMS = NV + 1                            # name + values
+if SLOT_ATOMS > 250: sys.exit("too many sound controls: Max lists stop at 256 items")
 def _fmt(v, is_int):
     return "%d" % int(round(v)) if is_int else repr(float(v))
 DEFAULT_VALUES = " ".join(_fmt(v, i) for _, v, i in _ctrls)
@@ -908,11 +988,12 @@ PDGATE = pobj("gate 1 1", 0, 430, 60, ins=2, outs=1)
 connect(PSOUTOFF, 0, PDGATE, 0); connect(PSOUTON, 0, PDGATE, 0)
 connect(PDATA, 0, PDGATE, 1)
 
-# -- restore: pattr blob (32 x SLOT_ATOMS atoms) -> coll. Anything of another length is ignored.
+# -- restore: pattr blob (32 x the atoms per preset of the version that saved it) -> coll. A shorter preset is filled
+# up with the default values of the controls added since; anything that isn't 32 equal presets is ignored.
 RSFLAG = pobj("i 0", 200, 460, 40, ins=2, outs=1, outtype=["int"])
 RST = pobj("t l l", 0, 460, 50, ins=1, outs=2)
 RSLEN = pobj("zl len @zlmaxsize %d" % (PRESET_SLOTS * SLOT_ATOMS + 64), 60, 485, 150, ins=2, outs=2)
-RSOK = pobj("expr $i1 == %d" % (PRESET_SLOTS * SLOT_ATOMS), 60, 510, 120)
+RSOK = pobj("expr ($i1 %% %d == 0) && ($i1 >= %d) && ($i1 <= %d)" % (PRESET_SLOTS, PRESET_SLOTS * (PRESET_FIRST + 1), PRESET_SLOTS * SLOT_ATOMS), 60, 510, 320)
 RSG = pobj("gate", 0, 535, 40, ins=2, outs=1)
 RSGO = pobj("t b l b", 0, 560, 60, ins=1, outs=3, outtype=["bang", "", "bang"])
 RSONE = pmsg("1", 200, 585, 30)
@@ -924,12 +1005,23 @@ RSINC = pobj("+ 1", 60, 660, 40, ins=2, outs=1)
 RSJOIN = pobj("zl join", 60, 685, 60, ins=2, outs=2)
 connect(PDGATE, 0, RST, 0)
 connect(RST, 1, RSLEN, 0); connect(RSLEN, 0, RSOK, 0); connect(RSOK, 0, RSG, 0)
+# atoms per saved preset: sets the size of the pieces, and which defaults are missing. The list of defaults has one
+# extra item at its end, so there is always a tail to append; the final slice takes it off again.
+RSN = pobj("expr max(1\\, $i1 / %d)" % PRESET_SLOTS, 400, 485, 120)
+RSNT = pobj("t b i i", 400, 510, 60, ins=1, outs=3, outtype=["bang", "int", "int"])
+RSDEF = pmsg("0 " + DEFAULT_VALUES + " 0", 400, 535, 600)
+RSTAIL = pobj("zl slice 1", 400, 560, 70, ins=2, outs=2)
+RSPAD = pobj("zl join", 230, 610, 60, ins=2, outs=2)
+RSCUT = pobj("zl slice %d" % SLOT_ATOMS, 230, 635, 80, ins=2, outs=2)
+connect(RSLEN, 0, RSN, 0); connect(RSN, 0, RSNT, 0)
+connect(RSNT, 1, RSTAIL, 1); connect(RSNT, 0, RSDEF, 0); connect(RSDEF, 0, RSTAIL, 0); connect(RSTAIL, 1, RSPAD, 1)
 connect(RST, 0, RSG, 1)
 connect(RSG, 0, RSGO, 0)
 connect(RSGO, 2, RSONE, 0); connect(RSONE, 0, RSFLAG, 1)             # restored: no defaults needed
 connect(RSGO, 2, RSZERO, 0); connect(RSZERO, 0, RSACC, 1)            # slot counter from 0
 connect(RSGO, 1, RSITER, 0)
-connect(RSITER, 0, RSCH, 0)
+connect(RSNT, 2, RSITER, 1)
+connect(RSITER, 0, RSPAD, 0); connect(RSPAD, 0, RSCUT, 0); connect(RSCUT, 0, RSCH, 0)
 connect(RSCH, 1, RSJOIN, 1)
 connect(RSCH, 0, RSACC, 0); connect(RSACC, 0, RSINC, 0); connect(RSINC, 0, RSACC, 1); connect(RSINC, 0, RSJOIN, 0)
 connect(RSJOIN, 0, COLL, 0)                                          # "n name v…" stores entry n
@@ -1071,7 +1163,7 @@ patcher = {
         "statusbarvisible": 2, "toolbarvisible": 1, "lefttoolbarpinned": 0, "toptoolbarpinned": 0,
         "righttoolbarpinned": 0, "bottomtoolbarpinned": 0, "toolbars_unpinned_last_save": 0,
         "tallnewobj": 0, "boxanimatetime": 200, "enablehscroll": 1, "enablevscroll": 1,
-        "devicewidth": float(COLLAPSED_W),   # opens collapsed; live.thisdevice setwidth widens it when ENV is open
+        "devicewidth": float(COLLAPSED_W),   # opens collapsed; live.thisdevice setwidth widens it when a fold module is open
         "description": "MONO kick synth (hosts MONO.vst3)",
         "digest": "", "tags": "", "style": "", "subpatcher_template": "",
         "assistshowspatchername": 0,
