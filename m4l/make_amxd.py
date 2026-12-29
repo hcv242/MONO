@@ -996,26 +996,6 @@ for _bs in _pages:
     for _b in _bs: _b["presentation_rect"] = [_b["presentation_rect"][0] + FOLD_PARK] + list(_b["presentation_rect"][1:])
 end_module()
 
-# 5 ── MOD MATRIX: six rows of source, destination and amount. All of it runs inside the plugin (Engine::render in MonoDSP.hpp): the
-# device only sends these settings when they change, never the modulation. The LFOs have a panel and destinations of their own.
-# The menus have the same order as kModSrcNames and kModDstNames (tools/check_mod_menus.py).
-MOD_SOURCES = ["Off", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide", "Mod Env"]
-w = 188
-x = fold_module("MOD", "Mod Matrix Open", "Mod Open", w)
-section("MOD MATRIX", x, w)
-M0, M1, M2 = x + 6, x + 70, x + 144            # columns: source, destination, amount
-MOD_Y, MOD_STEP = 42, 19.5
-for _t, _x, _w in (("SOURCE", M0, 62), ("DESTINATION", M1, 72), ("AMOUNT", M2 - 2, 42)):
-    label(_t, [_x, 28, _w, 13], size=8.0)
-for _k in range(1, 7):
-    _y = MOD_Y + (_k - 1) * MOD_STEP
-    # up to 1.5.1 the sources were "Mod 1 Source" ..., up to 1.8.0 the destinations "Mod 1 Dest" ...: other names now, because the lists changed
-    VST_NAMES.update({"Mod %d From" % _k: "Mod%d Src" % _k, "Mod %d To" % _k: "Mod%d Dst" % _k, "Mod %d Amount" % _k: "Mod%d Amt" % _k})
-    menu("Mod %d From" % _k, "Mod%d Src" % _k, MOD_SOURCES, 0, [M0, _y, 62, 16], fontsize=8.5)
-    menu("Mod %d To" % _k, "Mod%d Dst" % _k, MOD_DESTS, 0, [M1, _y, 72, 16], fontsize=8.5)
-    numbox("Mod %d Amount" % _k, "Mod%d Amt" % _k, -100, 100, 0, [M2, _y, 38, 16], None)
-end_module()
-
 def action_menu(title, items, rect):
     """a menu of things to do: item 0 is its title, and it shows the title again after each choice. Returns the box whose
     outlets 0, 1, ... bang for items[0], items[1], ..."""
@@ -1032,7 +1012,7 @@ def action_menu(title, items, rect):
     connect(m, 0, t, 0); connect(t, 1, sel, 0); connect(t, 0, s0, 0); connect(s0, 0, m, 0)
     return sel, X
 
-# 6 ── LFO 1..8, one tab each: a drawn shape, its settings, and an amount for the one knob it moves. They run inside
+# 5 ── LFO 1..8, one tab each: a drawn shape, its settings, and an amount for the one knob it moves. They run inside
 # the plugin (Engine::render in MonoDSP.hpp); the device only sends what is edited, never the modulation.
 # The editor is Max's [function], one for all eight: it shows the LFO of the tab. A point is one whole number, the plugin's own
 # parameter value (lfoPack): 0 = no point, else 1 + (x in 1/768 of the width) * 2121 + (y in %) * 21 + (curve in tenths) + 10.
@@ -1424,6 +1404,26 @@ connect(RBASE0, 0, RSND, 0)
 connect(RSND, 2, RSHUT, 0); connect(RSHUT, 0, RGATE, 0); connect(RSND, 1, EOUT, 1); connect(RSND, 0, ROPEN, 0); connect(ROPEN, 0, RGATE, 0)
 for _g in LFO_OPEN: connect(_g, 0, RGATE, 1)
 connect(LCUR, 0, LRED, 0)
+end_module()
+
+# 6 ── MOD MATRIX, the last panel: six rows of source, destination and amount. All of it runs inside the plugin (Engine::render in MonoDSP.hpp): the
+# device only sends these settings when they change, never the modulation. The LFOs have a panel and destinations of their own.
+# The menus have the same order as kModSrcNames and kModDstNames (tools/check_mod_menus.py).
+MOD_SOURCES = ["Off", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide", "Mod Env"]
+w = 188
+x = fold_module("MOD", "Mod Matrix Open", "Mod Open", w)
+section("MOD MATRIX", x, w)
+M0, M1, M2 = x + 6, x + 70, x + 144            # columns: source, destination, amount
+MOD_Y, MOD_STEP = 42, 19.5
+for _t, _x, _w in (("SOURCE", M0, 62), ("DESTINATION", M1, 72), ("AMOUNT", M2 - 2, 42)):
+    label(_t, [_x, 28, _w, 13], size=8.0)
+for _k in range(1, 7):
+    _y = MOD_Y + (_k - 1) * MOD_STEP
+    # up to 1.5.1 the sources were "Mod 1 Source" ..., up to 1.8.0 the destinations "Mod 1 Dest" ...: other names now, because the lists changed
+    VST_NAMES.update({"Mod %d From" % _k: "Mod%d Src" % _k, "Mod %d To" % _k: "Mod%d Dst" % _k, "Mod %d Amount" % _k: "Mod%d Amt" % _k})
+    menu("Mod %d From" % _k, "Mod%d Src" % _k, MOD_SOURCES, 0, [M0, _y, 62, 16], fontsize=8.5)
+    menu("Mod %d To" % _k, "Mod%d Dst" % _k, MOD_DESTS, 0, [M1, _y, 72, 16], fontsize=8.5)
+    numbox("Mod %d Amount" % _k, "Mod%d Amt" % _k, -100, 100, 0, [M2, _y, 38, 16], None)
 end_module()
 
 finish_folds()

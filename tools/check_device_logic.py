@@ -322,9 +322,10 @@ def expect(st, wave, flt, env, lfo, osc=0):
     must(["O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync", "O2 FM", "O2 X-Mod", "O2 AM"], not one)
     must(F1, flt == 0); must(F2, flt == 1); must(["Filter Tab", "Osc Tab"], True)
     for k, e in enumerate(ENVS): must([e + " Attack", e + " Release"], st[0] and k == env)
-    must(["Mod %d Amount" % k for k in range(1, 7)], st[1])
-    for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, ONLY[l])], st[2] and l == lfo)
-    must(["LFO Tab", "LFO Editor", "LFO Grid", "LFO Turn Left", "LFO Turn Right"], st[2])
+    must(["Mod %d Amount" % k for k in range(1, 7)], st[2])
+    for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, ONLY[l])], st[1] and l == lfo)
+    must(["LFO Tab", "LFO Editor", "LFO Grid", "LFO Turn Left", "LFO Turn Right"], st[1])
+if btn != ["Envelopes Open", "LFOs Open", "Mod Matrix Open"]: bad.append("the buttons are in another order: %s" % btn)
 states = list(itertools.product((0, 1), repeat=len(btn))); n = 0
 for k, st in enumerate(states + states[::-1] + states[1::2] + states[::2]):
     flt, env, lfo = k // 2 % 2, k * 3 % 4, k * 5 % 8

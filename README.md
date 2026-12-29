@@ -97,7 +97,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 O **Decapitator** é a distorção do device `DRIVE_Decapitator`: passa-alto a 28 Hz, ganho, bias, tanh, passa-alto a 17 Hz e nível. O DRIVE de 0 a 36 dB percorre o DRIVE de 0 a 100 desse device.
 
 ## Mod matrix
-Módulo MOD MATRIX do device, aberto pelo botão MOD: seis linhas, cada uma com uma origem, um destino e uma quantidade (−100…+100 %).
+Módulo MOD MATRIX do device (o último, desde a 1.18.3), aberto pelo botão MOD: seis linhas, cada uma com uma origem, um destino e uma quantidade (−100…+100 %).
 Várias linhas podem ir para o mesmo destino: somam-se. Tudo é calculado dentro do plugin, uma vez por sample; o device só envia as definições
 quando mudam, por isso a modulação não gasta CPU no Live como a automação. Sem nenhuma linha ligada o som é exactamente o de antes.
 
