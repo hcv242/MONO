@@ -1911,8 +1911,11 @@ for k in range(SFZ_BYTES // 2):
     connect(SFU, k, _p, 0); connect(_p, 0, VST, 0)
 # ---- METERS: the orange needles. 25 times a second the device asks the plugin which knobs are being moved ("Meters 1..3", bits), and then only for
 # those ("Meter 01..24": two needles each, 0..99 for the knob's travel, 100 = not to be seen). Every answer has its own number in its higher
-# digits. Only what is drawn changes: no control gets a value, so nothing reaches Live's parameters, automation or undo history.
+# digits. vst~ reports every value that is set (automation, knobs) from the same outlet and in the same form, "number value", so only the numbers
+# of the meters may pass: METER_AT is the first one's place in the plugin's list, from 1 (tools/check_device_logic.py compares it with the plugin).
+# Only what is drawn changes: no control gets a value, so nothing reaches Live's parameters, automation or undo history.
 MROOM, MPAIRS, MMASKS = 101 * 101, 24, 3
+METER_AT = 540
 MN = MPAIRS + MMASKS
 if set(METERS) != set(METER_KNOBS): sys.exit("a meter has no knob: %s" % sorted(set(METER_KNOBS) ^ set(METERS)))
 MX, MY = 30000, 700
@@ -1925,7 +1928,9 @@ MREV = mobj("zl rev", 400, 75, 50, ins=2, outs=2); MNTH = mobj("zl nth 1", 400, 
 MINT = mobj("expr int($f1 * %d. + 0.5)" % (MN * MROOM - 1), 400, 125, 180, outtype=["int"]); MTT = mobj("t i i", 400, 150, 50, outs=2, outtype=["int", "int"])
 MWHO = mobj("expr $i1 / %d + 1" % MROOM, 520, 175, 120, outtype=["int"]); MVAL = mobj("expr $i1 %% %d" % MROOM, 400, 175, 120, outtype=["int"])
 MOUT = mobj("gate %d 0" % MN, 400, 200, 600, ins=2, outs=MN)
-connect(VST, 3, MGATE, 1); connect(MGATE, 0, MREV, 0); connect(MREV, 0, MNTH, 0); connect(MNTH, 0, MINT, 0); connect(MINT, 0, MTT, 0)
+MSPL = mobj("t l l", 560, 50, 40, outs=2, outtype=["", ""]); MNUM = mobj("zl nth 1", 640, 75, 60, ins=2, outs=2)
+MOWN = mobj("expr ($f1 < 1.) || ($f1 >= %d. && $f1 <= %d.)" % (METER_AT, METER_AT + MN - 1), 640, 100, 260, outtype=["int"]); MPASS = mobj("gate 1 0", 560, 125, 60, ins=2)
+connect(VST, 3, MGATE, 1); connect(MGATE, 0, MSPL, 0); connect(MSPL, 1, MNUM, 0); connect(MNUM, 0, MOWN, 0); connect(MOWN, 0, MPASS, 0); connect(MSPL, 0, MPASS, 1); connect(MPASS, 0, MREV, 0); connect(MREV, 0, MNTH, 0); connect(MNTH, 0, MINT, 0); connect(MINT, 0, MTT, 0)
 connect(MTT, 1, MWHO, 0); connect(MWHO, 0, MOUT, 0); connect(MTT, 0, MVAL, 0); connect(MVAL, 0, MOUT, 1)
 for k in range(MMASKS):
     _m = mmsg('get "Meters %d"' % (k + 1), k * 100, 80, 95); connect(MMET, 0, _m, 0); connect(_m, 0, VST, 0)

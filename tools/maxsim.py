@@ -62,7 +62,7 @@ class Device:
         pos = lambda i: self.box[i]["patching_rect"]
         for c in self.W.values(): c.sort(key=lambda t: (-pos(t[0])[0], -pos(t[0])[1], -t[1]))     # Max: right to left, then bottom to top
         self.S = {}; self.Q = []; self.now = 0; self.vst = []; self.coll = {}; self.depth = 0; self.width = self.P["devicewidth"]; self.menu = {}
-        self.asked = 0; self.reply = {}; self.dialog = None                  # what the plugin answers to "get", by name (0..1); the file chosen in the dialog
+        self.asked = 0; self.index = {}; self.reply = {}; self.dialog = None                  # what the plugin answers to "get", by name (0..1); the file chosen in the dialog
         self.at = {n: list(self.box[i]["presentation_rect"]) for n, i in self.name.items() if self.box[i].get("presentation")}
         self.T = {}; stored = stored or {}
         for i, b in self.box.items():
@@ -133,8 +133,11 @@ class Device:
         if mc != "newobj": return
         t = self.T[i]; op = t[0]
         if op == "vst~":
-            if m[0] == "get": self.asked += 1; m[1] in self.reply and out(3, [77, self.reply[m[1]]])
-            else: self.vst.append(m)
+            # an answer is "the parameter's number, its value", and every value that is set comes back in the same way from the same outlet
+            if m[0] == "get": self.asked += 1; m[1] in self.reply and out(3, [self.index.get(m[1], 77), self.reply[m[1]]])
+            else:
+                self.vst.append(m)
+                if len(m) == 2 and m[0] in self.index: out(3, [self.index[m[0]], m[1]])
         elif op == "t":
             for k in range(len(t) - 2, -1, -1):
                 q = t[k + 1]; out(k, "bang" if q == "b" else m if q == "l" or m == "bang" else [int(m[0])] if q == "i" else [str(m[0])] if q == "s" else [float(m[0])] if q == "f" else [num(q)])

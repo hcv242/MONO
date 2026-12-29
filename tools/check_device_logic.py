@@ -6,7 +6,7 @@
   * the tabs of OSC, FILTER, ENVELOPES and LFO, and the Plaits knobs: what belongs in view is there, and nothing lies over it
 Usage: python3 tools/check_device_logic.py   (from the repository root; exits 1 on a problem)"""
 import itertools, json, re, subprocess, sys
-from maxsim import Device, LIVE, atoms, load
+from maxsim import Device, LIVE, atoms, load, plugin_params
 P = load(); bad = []; new = Device(P).start(); new.take(); box = new.box
 
 # ---- presets of 1.6.0 to 1.8.0: 32 of them, in the order of that time (its device is in the repository's history; the names are repeated here)
@@ -218,6 +218,10 @@ for n, (p, x, at) in zip(MK, rows):
     if env2["VST_NAMES"].get(n, n) != p: bad.append("the needle of %s is the plugin's %s" % (n, p))
     here = (float(x) - v["parameter_mmin"]) / (v["parameter_mmax"] - v["parameter_mmin"])
     if abs(max(0, here) ** (1 / v.get("parameter_exponent", 1)) - float(at)) > 1e-3: bad.append("%s is drawn at %.4f, its needle at %s" % (n, max(0, here) ** (1 / v.get("parameter_exponent", 1)), at))
+own = [n for n, _ in plugin_params()]; own = own[-2:] + own[:-2]          # as the plugin lists them (MONO_LISTED_FIRST)
+d.index = {n: k + 1 for k, n in enumerate(own)}
+at0 = int(re.search(r"^METER_AT = (\d+)", src, re.M).group(1))
+if d.index["Meter 01"] != at0 or d.index["Meters 3"] != at0 + 26: bad.append("METER_AT is %d, the plugin's first meter %d" % (at0, d.index["Meter 01"]))
 METRO = d.find("qmetro 40")[0]; R = 101 * 101; TOP = 27 * R - 1
 def meters(d, at):
     """at: needle -> 0..99. What the plugin would answer, then one round of asking"""
@@ -238,7 +242,13 @@ for at in ({k: (k * 13) % 100 for k in range(len(MK))}, {0: 0, 15: 99}, {15: 50,
 if asks[0] != 3 or asks[2] > 27 or asks[3] > 8: bad.append("asks the plugin %s times" % asks)
 n0 = needle(43).get("n"); meters(d, {43: 1})
 if needle(43).get("n") != n0: bad.append("a needle that stands still is drawn again")
-d.flush()
+for at in ({}, {5: 30}):                                                 # knobs that are automated, with a needle on none of them and on another one
+    meters(d, at)
+    for k in range(400): d.set("Resonance", k * 37 % 101); d.set("Drive", k * 7 % 361 / 10); d.set("Cutoff Hz", 20 + k * 17.3)
+    wrong = [MK[n] for n in range(len(MK)) if lit(n) != (n in at) or (n in at and abs(needle(n)["rawfloat"][0] - at[n] / 99) > 1e-6)]
+    if wrong: bad.append("automation moves %d needles: %s" % (len(wrong), wrong[:4]))
+for n in ("Resonance", "Drive", "Cutoff Hz"): d.set(n, before[n])
+d.flush(); d.take()
 if d.take() or before != {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}: bad.append("the needles change a control or send something")
 print("orange needles: %d, %s questions a round" % (len(MK), asks))
 
