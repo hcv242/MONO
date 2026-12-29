@@ -102,6 +102,7 @@ protected:
         case pVersion:      setEnum(2, [](int) { return String(MONO_VERSION); }); break;   // reads the same whatever its value
         case pOutPhase:
         case pIgnoreNoteOff:
+        case pO2Sync:
             p.hints |= kParameterIsBoolean;
             break;
         default: break;

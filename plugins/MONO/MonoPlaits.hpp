@@ -29,6 +29,7 @@ struct PlaitsReader {
     float buf[kSize] = {};
     unsigned written = kTaps / 2;                              // samples made so far (the first few are silence)
     unsigned pos = 0; double frac = 0;                         // the next output sample lies kTaps / 2 after this
+    bool unused() const { return written == kTaps / 2; }
     bool needs() const { return int(written - pos) < kTaps + 1; }
     void push(const float* x, int n) { for (int i = 0; i < n; ++i) buf[written++ & (kSize - 1)] = x[i]; }
     float next(double step);                                   // silence once it has run out

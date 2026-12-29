@@ -163,7 +163,7 @@ for i, t in enumerate(["plug %s" % PLUGIN, "params", "open"]):
 # vst~ silently ignored "Filter Env Amount" (17), so names longer than 12 are mapped here from the
 # Live dial names. tools/check_param_names.py checks every name sent to vst~ exists in the plugin.
 VST_NAMES = {'Velocity Sens': 'Vel Sens', 'Filter Env Amount': 'Filter Env', 'Filter Velocity': 'Filter Vel', 'Filter Key Track': 'Filter Key', 'Drive Position': 'Drive Pos', 'Amp Attack Curve': 'Amp A Curve', 'Amp Decay Curve': 'Amp D Curve', 'Filter Attack': 'Flt Attack', 'Filter Decay': 'Flt Decay', 'Filter Attack Curve': 'Flt A Curve', 'Filter Decay Curve': 'Flt D Curve', 'Pitch Attack Curve': 'Pit A Curve', 'Pitch Decay Curve': 'Pit D Curve', 'Pitch Env Depth': 'Pitch Depth', 'Pitch Attack': 'Pit Attack', 'Pitch Decay': 'Pit Decay', 'Filter Sustain': 'Flt Sustain', 'Filter Release': 'Flt Release', 'Pitch Sustain': 'Pit Sustain', 'Pitch Release': 'Pit Release', 'Ignore Note Off': 'Ignore Off',
-             'Osc Level dB': 'Osc Level', 'Sub Level dB': 'Sub Level'}
+             'Osc Level dB': 'Osc Level', 'Sub Level dB': 'Sub Level', 'O2 Level dB': 'O2 Level'}
 
 def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
     """ui value (plain) -> normalized -> 'Name value' -> vst~"""
@@ -642,14 +642,17 @@ def page_tab(longname, short, items, rect, size=9.5):
     return t
 def at_home(bs): return [(b, list(b["presentation_rect"])) for b in bs]
 
-# 1 ── OSC: wave menu, LEVEL / TUNE / VEL over SUB / PHASE, toggles along the bottom. While the wave is one of the Plaits models
+# 1 ── OSC1 and OSC2, one tab each; the tabs are the title. OSC2 plays what OSC1 plays (shape, knobs, unison) and has only a level, a
+# tuning above OSC1's and hard sync to OSC1. OSC1: wave menu, LEVEL / TUNE / VEL over SUB / PHASE, toggles along the bottom. While the wave is one of the Plaits models
 # ("P ..."), its four controls take the places of three knobs and the empty one: HARM for VEL, TIMBRE for SUB, MORPH for PHASE, and
 # AUX. The three keep their values and go on working out of sight. While it is SFZ, the empty place has the button that loads a
 # file, the title bar shows the file's name, and PHASE (where in the samples a note starts) is called START.
 x = 4; w = 132
 O0, O1, O2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP
 KEY_Y = CAP2 + 12
-section("OSC", x, w)
+section("", x, w)
+OTAB = page_tab("Osc Tab", "Osc Tab", ["OSC1", "OSC2"], [x + 5, 7, 66, 16])
+_a = len(boxes)
 WAVEM = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(WAVEM, len(WAVES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 level_knob(O0, ROW1_Y, "Osc Level dB", "Level", 0, "LEVEL")   # silence .. 0 dB (centre) .. +6 dB
@@ -672,10 +675,24 @@ SFBTN = add({"maxclass": "live.text", "varname": "SFZ Load", "mode": 0, "text": 
              "bgcolor": ORANGE, "activebgcolor": ORANGE, "bgoncolor": SLATE, "activebgoncolor": SLATE, "textcolor": INK, "textoffcolor": INK,
              "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})
 SFSTAT = label("NO FILE", [O2 - 5, ROW2_Y + K - 14, 50, 13], size=8.0)
-SFNAME = label("", [x + 42, TOP + 5, w - 46, 13], size=8.0, color=hexc("B9B5A6"), just=2)
-_both, _own, _pl, _sf = at_home(shown(0, 0)), at_home(shown(_b, _c)), at_home(shown(_c, _d)), at_home(shown(_d))
+_e = len(boxes)
+SFNAME = label("", [x + 73, TOP + 5, w - 77, 13], size=8.0, color=hexc("B9B5A6"), just=2)
+_own, _pl, _sf = at_home(shown(_b, _c)), at_home(shown(_c, _d)), at_home(shown(_d, _e))
+_g = len(boxes)
+# 1-SHOT (orange = key releases are ignored: the amp envelope's decay ends each note)
+toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
+_both = at_home(shown(_a, _b)) + at_home(shown(_g))
+_f = len(boxes)
+level_knob(O0, ROW1_Y, "O2 Level dB", "O2 Level", -60, "LEVEL")
+knob_at(O1, ROW1_Y, "O2 Semi", "O2 Semi", -12, 12, 0, 0, "SEMI", 9, "%.0f st", whole=True)
+knob_at(O2, ROW1_Y, "O2 Cents", "O2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
+toggle("O2 Sync", "O2 Sync", "SYNC TO OSC1", 0, [x + 6, ROW2_Y + 5, w - 12, 18], size=9.0, offcolor=SLATE)
+label("SHAPE, KNOBS AND UNISON", [x + 4, ROW2_Y + 31, w - 8, 12], size=7.5, color=hexc("5A5A56"))
+label("ARE THE ONES OF OSC1", [x + 4, ROW2_Y + 41, w - 8, 12], size=7.5, color=hexc("5A5A56"))
+_two = at_home(shown(_f))
 WAVE_SFZ = WAVES.index("SFZ")
-chooser([WAVEM], "($i1 >= %d) + ($i1 == %d)" % (WAVES.index("P VA + Filter"), WAVE_SFZ), [_own, _pl, [q for q in _own if q[0].get("text") != "PHASE"] + _sf])
+chooser([OTAB, WAVEM], "($i1 == 0) * (1 + ($i2 >= %d) + ($i2 == %d))" % (WAVES.index("P VA + Filter"), WAVE_SFZ),
+        [_two, _both + _own, _both + _pl, _both + [q for q in _own if q[0].get("text") != "PHASE"] + _sf], start=1)
 # note delay (device only, not a plugin parameter, hidden from the panel; fixed at NOTE_DELAY): how long notes
 # wait so same-time automation lands first. Same structure as the build that was tested working in Live.
 _ndx, _ndy = pslot()
@@ -701,13 +718,11 @@ _ltp = newobj("thispatcher", _ndx, _ndy + 155, 80, ins=1, outs=2, outtype=["", "
 connect(_nd, 0, _lpk, 0); connect(_dsp, 1, _lpk, 1)
 connect(_lpk, 0, _lex, 0); connect(_lex, 0, _lms, 0); connect(_lms, 0, _ldf, 0); connect(_ldf, 0, _ltp, 0)
 connect(THIS, 0, _dsp, 0)                    # ask for the sample rate once the device is loaded
-# 1-SHOT (orange = key releases are ignored: the amp envelope's decay ends each note)
-toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
 
-# 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
+# 1c ── UNISON: up to 7 copies of osc 1, and as many of osc 2. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
 x = 140; w = 132
 section("UNISON", x, w)
@@ -890,7 +905,8 @@ MOD_DESTS = ["Off", "Pitch", "Osc Level", "Sub Level", "Cutoff", "Resonance", "F
              "Amp Decay", "Volume", "Uni Phase", "Uni Detune", "Uni Blend", "Harmonics", "Timbre", "Morph", "Aux", "Osc Phase", "Glide",
              "Filter Key", "Filter Vel", "Mud", "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
              "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve", "Amp Sustain", "Amp Release", "Flt Sustain",
-             "Flt Release", "Pit Sustain", "Pit Release", "Spread", "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel", "Wave"]
+             "Flt Release", "Pit Sustain", "Pit Release", "Spread", "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel", "Wave",
+             "Osc 2 Level", "Osc 2 Tune"]
 
 # 4 ── ENVELOPES (amp / filter / pitch / mod), one tab each
 w = 176
@@ -1404,7 +1420,8 @@ V3_ORDER = [                                   # 1.9.0, kept in the pattr "prese
     "Drive Type", "Drive", "Drive Tone", "Drive Position", "Output", "Output Phase", "Bell Gain"] + [
     "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch", "Mod") for _n in ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve")] + [
     "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")]
-PRESET_ORDER = [_n for _n in V3_ORDER if _n != "Phase Reset"]     # since 1.10.0 a part of Osc Phase
+PRESET_ORDER = [_n for _n in V3_ORDER if _n != "Phase Reset"] + [     # since 1.10.0 a part of Osc Phase
+    "O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync"]           # 1.16.0
 PRESET_FIRST = 90                              # number of values in the oldest presets of this kind
 # The list of 1.6.0 to 1.8.0 (kept in the pattr "presetdata2"): it had two more oscillators, which are left out, and other lists of
 # filters and destinations.

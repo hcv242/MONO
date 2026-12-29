@@ -135,7 +135,7 @@ int main()
         {
             const bool plaits = l >= kLfoHarm && l <= kLfoAux;
             auto sound = [&](Engine& e) {
-                for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscWave)] = plaits ? float(kWaveCount + 10) : float(kWavePolySaw); e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscHarm)] = 30; e.params[oscParam(q, kOscTimbre)] = 30; e.params[oscParam(q, kOscMorph)] = 30; e.params[oscParam(q, kOscAux)] = 30; e.params[oscParam(q, kOscTune)] = float(q * 5); e.params[oscParam(q, kOscPhase)] = 1; }
+                for (int q = 0; q < 1; ++q) { e.params[oscParam(q, kOscWave)] = plaits ? float(kWaveCount + 10) : float(kWavePolySaw); e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscHarm)] = 30; e.params[oscParam(q, kOscTimbre)] = 30; e.params[oscParam(q, kOscMorph)] = 30; e.params[oscParam(q, kOscAux)] = 30; e.params[oscParam(q, kOscTune)] = float(q * 5); e.params[oscParam(q, kOscPhase)] = 1; }
                 e.params[pFilterMode] = kFiltFat24; e.params[pCutoffHz] = 300; e.params[pResonance] = 30; e.params[pFilterEnvAmt] = 30; };
             const Buf a = play(sound, 0.6);
             for (float dir : { 1.0f, -1.0f })
@@ -152,9 +152,9 @@ int main()
     std::snprintf(t, sizeof t, "%d tried, %d without effect, %d broken", wires, unwired, broken); report("every_wire", wires == 16 && unwired == 0 && broken == 0, t);
 
     // LFO 4 without a Plaits wave: the phase, 100 % = 360 degrees
-    for (int o = 0; o < kOscs; ++o)
+    for (int o = 0; o < 1; ++o)
     {
-        auto two = [&, o](Engine& e) { for (int q = 0; q < kOscs; ++q) { e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscPhase)] = 1; e.params[oscParam(q, kOscWave)] = q == o ? float(kWavePolySaw) : float(kWaveCount + 10); } };
+        auto two = [&, o](Engine& e) { for (int q = 0; q < 1; ++q) { e.params[oscParam(q, kOscLevel)] = -9; e.params[oscParam(q, kOscPhase)] = 1; e.params[oscParam(q, kOscWave)] = q == o ? float(kWavePolySaw) : float(kWaveCount + 10); } };
         const Buf a = play([&](Engine& e) { two(e); lfo(e, kLfoMorph, o, 25, 8, kLfoSync, {{0, 100, 0}}); }, 0.6), b = play([&](Engine& e) { two(e); e.params[oscParam(o, kOscPhase)] = 91; }, 0.6), c = play(two, 0.6);
         std::snprintf(t, sizeof t, "osc %d: %.1e, against no LFO %.3f", o + 1, diff(a, b), diff(a, c)); report("lfo_4_morph_or_phase", diff(a, b) < 0.05 && diff(a, c) > 0.2, t);
     }

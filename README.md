@@ -17,7 +17,12 @@ Todo o processamento (oscilador, envelopes, filtros e drive) corre a **4x** a ta
 e é decimado com um FIR de 127 coeficientes (Kaiser). Latência: ~15 samples (0,3 ms a 44,1 kHz).
 
 ## Oscilador
-Onda, LEVEL, TUNE, VEL, SUB, PHASE e a onda do sub. Desde a 1.9.0 há só um: os osc 2 e 3 saíram, e com eles os seus parâmetros, automação e destinos na mod matrix.
+Onda, LEVEL, TUNE, VEL, SUB, PHASE e a onda do sub. Os separadores OSC1 e OSC2 do módulo mostram um de cada vez.
+
+* **OSC 2** (1.16.0): uma cópia do osc 1. Toca a mesma forma (também Plaits e SFZ) com os mesmos knobs, a mesma velocity, os mesmos LFOs e o mesmo Unison; o sub é só do osc 1. Tem de seu:
+  * LEVEL (por defeito −inf: o som é o de antes), SEMI (±12 meios-tons) e CENTS (±100), contados a partir da altura do osc 1: o TUNE do osc 1 move os dois.
+  * SYNC TO OSC1 (hard sync): o ciclo do osc 2 recomeça com cada ciclo do osc 1. SEMI, CENTS e `Osc 2 Tune` na matriz mudam então o timbre e não a altura. Com o Unison, cada cópia do osc 2 segue a cópia correspondente do osc 1. Funciona também com as ondas Plaits e SFZ, onde o som corre com um atraso de menos de um ciclo do osc 2.
+
 
 Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
 
@@ -48,7 +53,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   * O ficheiro escolhido fica guardado com o set e com cada preset. Um preset gravado antes de escolher um ficheiro não o muda.
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
-* **Unison** (módulo UNISON): até 7 cópias do osc 1 (a mesma onda e o mesmo nível), 8 vozes no total. A fase de cada cópia é calculada a partir da fase
+* **Unison** (módulo UNISON): até 7 cópias do osc 1 e outras tantas do osc 2 (a mesma onda e o mesmo nível), 8 vozes no total. A fase de cada cópia é calculada a partir da fase
   do osc 1, por isso segue o glide, o bend e o envelope de pitch sem se soltar. PHASE é o ângulo de cada cópia para a seguinte; BLEND o nível das cópias.
   O nível total é compensado. Com `Off` o som é exactamente o de antes.
   * `Phase Lock`: todas na mesma altura, presas ao osc 1. PHASE muda o timbre (2 saws a 180° = uma oitava acima); com um envelope em `Uni Phase` na mod matrix soa a PWM. Com vozes e fase que se cancelam (2 a 180° num seno, 3 a 120°) o som desaparece ou fica fino.
@@ -105,6 +110,8 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Destino | O que faz uma origem a 1 com 100 % |
 |---|---|
 | Pitch | +12 meios-tons |
+| Osc 2 Level | +1 de ganho (0 dB), entre silêncio e +6 dB |
+| Osc 2 Tune | +24 meios-tons, só no osc 2 |
 | Osc Level, Sub Level | +1 de ganho (0 dB), entre silêncio e +6 dB |
 | Cutoff, Cutoff 2 | +5 oitavas |
 | Resonance, Filter Drive, Filter Env (e Resonance 2, Flt 2 Drive, Flt 2 Env), Drive | a gama inteira do knob (100 %, 24 dB, 36 dB, 96 st) |
@@ -172,6 +179,10 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Glide | 0 … 2000 **ms** | só nas notas sobrepostas; em todas com `Glide Mode` em Always |
 | | Tune | ±12 st | semitons; as casas decimais são cents (7,25 = 7 semitons e 25 cents) |
 | | Velocity Sens | 0 … 100 % | |
+| Osc 2 | O2 Level | −60 … +6 dB | −60 = desligado (por defeito) |
+| | O2 Semi | ±12 st | acima ou abaixo do osc 1 |
+| | O2 Cents | ±100 ct | |
+| | O2 Sync | on/off | hard sync ao osc 1 |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
 | | Amp Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 0 |

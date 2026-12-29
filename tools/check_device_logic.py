@@ -231,8 +231,8 @@ ENVS = ("Amp", "Filter", "Pitch", "Mod")
 OWN = ("Velocity Sens", "Osc Phase", "Sub Level dB")
 F1, F2 = ("Filter Type", "Cutoff Hz", "Filter Env Amount"), ("F2 Type", "F2 Cutoff", "F2 Env")
 ONLY = {0: "O1 Level", 1: "O1 Harm", 2: "O1 Timbre", 3: "O1 Morph", 4: "O1 Aux", 5: "F1 Cutoff", 6: "F1 Reso", 7: "F1 Env"}
-def expect(st, wave, flt, env, lfo):
-    d.flush(); d.take(); what = "panels %s, wave %d, filter %d, env %d, lfo %d" % (st, wave, flt + 1, env + 1, lfo + 1); v = look(what); x = width0
+def expect(st, wave, flt, env, lfo, osc=0):
+    d.flush(); d.take(); what = "osc %d, panels %s, wave %d, filter %d, env %d, lfo %d" % (osc + 1, st, wave, flt + 1, env + 1, lfo + 1); v = look(what); x = width0
     for f, o in zip(frames, st):
         q = d.at[f]
         if o:
@@ -243,8 +243,9 @@ def expect(st, wave, flt, env, lfo):
     def must(names, yes):
         for n in names:
             if (n in v) != bool(yes): bad.append("%s: %s is %s view" % (what, n, "not in" if yes else "in"))
-    must(["Wave", "Osc Level dB", "Tune"], True); must(OWN, not 12 <= wave < 36); must(["O1 " + n for n in ("Harmonics", "Timbre", "Morph", "Aux")], 12 <= wave < 36); must(["SFZ Load"], wave == 36)
-    must(F1, flt == 0); must(F2, flt == 1); must(["Filter Tab", "Ignore Note Off"], True)
+    one = osc == 0; must(["Wave", "Osc Level dB", "Tune", "Ignore Note Off"], one); must(OWN, one and not 12 <= wave < 36); must(["O1 " + n for n in ("Harmonics", "Timbre", "Morph", "Aux")], one and 12 <= wave < 36); must(["SFZ Load"], one and wave == 36)
+    must(["O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync"], not one)
+    must(F1, flt == 0); must(F2, flt == 1); must(["Filter Tab", "Osc Tab"], True)
     for k, e in enumerate(ENVS): must([e + " Attack", e + " Release"], st[0] and k == env)
     must(["Mod %d Amount" % k for k in range(1, 7)], st[1])
     for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, ONLY[l])], st[2] and l == lfo)
@@ -254,11 +255,12 @@ for k, st in enumerate(states + states[::-1] + states[1::2] + states[::2]):
     flt, env, lfo = k // 2 % 2, k * 3 % 4, k * 5 % 8
     wave = (0, 36, 12, 35, 36, 11)[k % 6]; d.set("Wave", wave)
     for b, o in zip(btn, st): d.set(b, o)
-    for t, v in (("Filter Tab", flt), ("Envelope Tab", env), ("LFO Tab", lfo)): d.set(t, v)
-    expect(st, wave, flt, env, lfo); n += 1
-for lfo in range(8): d.set("LFO Tab", lfo); [d.set(b, 1) for b in btn]; expect((1, 1, 1), wave, flt, env, lfo)
+    osc = (0, 0, 1, 1, 0)[k % 5]
+    for t, v in (("Osc Tab", osc), ("Filter Tab", flt), ("Envelope Tab", env), ("LFO Tab", lfo)): d.set(t, v)
+    expect(st, wave, flt, env, lfo, osc); n += 1
+for lfo in range(8): d.set("LFO Tab", lfo); [d.set(b, 1) for b in btn]; expect((1, 1, 1), wave, flt, env, lfo, osc)
 # a set saved with other tabs and panels opens like that
-d = Device(P, {btn[2]: 1, "Filter Tab": 1, "LFO Tab": 6, "Wave": 20}).start(); expect((0, 0, 1), 20, 1, 0, 6)
+d = Device(P, {btn[2]: 1, "Filter Tab": 1, "LFO Tab": 6, "Osc Tab": 1, "Wave": 20}).start(); expect((0, 0, 1), 20, 1, 0, 6, 1); d.set("Osc Tab", 0); expect((0, 0, 1), 20, 1, 0, 6)
 print("panels and tabs: %d states checked (%s)" % (n + 9, ", ".join(btn)))
 for b in sorted(set(bad))[:30]: print("FAIL:", b)
 sys.exit(1 if bad else 0)

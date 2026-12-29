@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <vector>
 #include "jc303/dfl_DiodeLadderFilter.h"
 #include "jc303/dfl_TB303OutputNetwork.h"
 
@@ -70,16 +71,19 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSfzFirst, pSfzLast = pSfzFirst + kSfzPathParams - 1, pSfzState,
     // the song position the LFOs and Beat Sync follow is this much later: as long as the device holds the notes back
     pSongDelay,
+    // OSC 2: osc 1 once more (its wave and all of its knobs) with a level and a tuning of its own, and hard sync to osc 1
+    pO2Level, pO2Semi, pO2Cents, pO2Sync,
     // the device's presets are kept here too, so that a program change is one value (DevicePresets). Not part of a preset
     pPresetWrite, pPresetLoad,
     kParamCount
 };
 
-// ---- one oscillator (1.6.0 to 1.8.0 had three with the same controls: the engine can still do that)
-static constexpr int kOscs = 1, kFilters = 2;
+// ---- the oscillators. The second one is a copy of the first: only its level and tuning are its own
+static constexpr int kOscs = 2, kFilters = 2;
 enum OscField { kOscWave = 0, kOscLevel, kOscPhase, kOscTune, kOscVelSens, kOscSubLevel, kOscSubWave, kOscHarm, kOscTimbre, kOscMorph, kOscAux, kOscFieldCount };
-static inline int oscParam(int, int field)
+static inline int oscParam(int o, int field)      // the sub belongs to osc 1; osc 2's tuning (o2Tune) comes on top of osc 1's
 {
+    if (o == 1 && field == kOscLevel) return pO2Level;
     static const int first[kOscFieldCount] = { pWave, pOscLevel, pOscPhase, pTune, pVelSens, pSubLevel, pSubWave, pO1Harm, pO1Timbre, pO1Morph, pO1Aux };
     return first[field];
 }
@@ -121,7 +125,7 @@ static inline int lfoPack(int x, int y, int curve) { return 1 + x * 2121 + y * 2
 
 // ---- mod matrix. The lists are append-only: sets and presets store the index.
 static constexpr int kModSlots = 6;
-static constexpr int kModRoutes = kModSlots + 1 + kLfos * kOscs;     // the matrix, the mod envelope's own destination, the LFOs' amounts
+static constexpr int kModRoutes = kModSlots + 1 + kLfos;     // the matrix, the mod envelope's own destination, the LFOs' amounts
 enum ModSource {
     kSrcOff = 0,
     kSrcAmpEnv, kSrcFilterEnv, kSrcPitchEnv,  // envelopes: 0..1
@@ -149,6 +153,7 @@ enum ModDest {
     kDstSpread,
     kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Key, kDstFilter2Vel,
     kDstWave,
+    kDstO2Level, kDstO2Tune,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
@@ -160,7 +165,7 @@ static const char* const kModDstNames[kModDstCount] = {
     "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
     "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
     "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel",
-    "Wave"
+    "Wave", "Osc 2 Level", "Osc 2 Tune"
 };
 // the lists of 1.6.0 to 1.8.0, for the presets of that time: what an entry is now
 static inline int newDest(int d)
@@ -190,20 +195,20 @@ static const float kModScale[kModDstCount] = {
     1, 1, 1, 1, 1, 1,  // the knobs' travel
     1,                 // 0..1
     5, 1, 24, 96, 100, 100,                      // filter 2, as filter 1
-    36                                           // the whole list of waves
+    36,                                          // the whole list of waves
+    1, 24                                        // linear gain, semitones
 };
 // the same knob of each oscillator and filter
-static const int kDstLevelOf[kOscs] = { kDstOscLevel }, kDstSubOf[kOscs] = { kDstSubLevel }, kDstPhaseOf[kOscs] = { kDstOsc1Phase };
-static const int kDstHarmOf[kOscs] = { kDstO1Harm }, kDstAuxOf[kOscs] = { kDstO1Aux };   // timbre and morph follow harmonics
+static const int kDstLevelOf[kOscs] = { kDstOscLevel, kDstO2Level };
 static const int kDstFilterOf[kFilters][6] = { { kDstCutoff, kDstResonance, kDstFilterDrive, kDstFilterEnv, kDstFilterVel, kDstFilterKey },
                                                { kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Vel, kDstFilter2Key } };
 
 // where an LFO's amounts go, and what one unit of the amount (%, semitones) adds there. The levels are factors, see Engine::render.
 // LFO 4 moves what the knob in MORPH's place does: morph in the Plaits waves, the phase in the others (100 % = 360 degrees)
-struct LfoWires { int dst[kOscs]; float scale; };
+struct LfoWires { int dst; float scale; };
 static const LfoWires kLfoWires[kLfos] = {
-    { { kDstOscLevel }, 0.01f }, { { kDstO1Harm }, 0.01f }, { { kDstO1Timbre }, 0.01f }, { { kDstO1Morph }, 0.01f },
-    { { kDstO1Aux }, 0.01f }, { { kDstCutoff }, 1.0f / 12 }, { { kDstResonance }, 0.01f }, { { kDstFilterEnv }, 1 }
+    { kDstOscLevel, 0.01f }, { kDstO1Harm, 0.01f }, { kDstO1Timbre, 0.01f }, { kDstO1Morph, 0.01f },
+    { kDstO1Aux, 0.01f }, { kDstCutoff, 1.0f / 12 }, { kDstResonance, 0.01f }, { kDstFilterEnv, 1 }
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -396,6 +401,10 @@ static const ParamInfo kParamInfo[kParamCount] = {
     MONO_SFZ_10("06"), MONO_SFZ_10("07"), MONO_SFZ_10("08"), MONO_SFZ_10("09"), MONO_SFZ_10("10"), MONO_SFZ_10("11"),
     { "sfz_state", "SFZ State", "", 0, kSfzStateMax, 0, 0, true },
     { "song_delay", "Song Delay", "ms", 0, 20, 0, 0, false },
+    // OSC 2
+    { "o2_level", "O2 Level", "dB", -60, 6.0206f, -60, -1, false },   // -60 = off
+    { "o2_semi", "O2 Semi", "st", -12, 12, 0, 0, true }, { "o2_cents", "O2 Cents", "ct", -100, 100, 0, 0, false },   // above osc 1's pitch
+    { "o2_sync", "O2 Sync", "", 0, 1, 0, 0, true },
     { "preset_write", "Preset Write", "", 0, 66, 0, 0, true },
     { "preset_load", "Preset Load", "", 0, 64, 0, 0, true }
 };
@@ -1192,6 +1201,7 @@ static inline double pulse(double p, double dt, double duty)
 struct OscState {
     double phase = 0, subPhase = 0;   // in cycles, 0..1
     double lp = 0, lp2 = 0, hp = 0;   // per-model shaping filters
+    bool given = false; double raw = 0;   // hard sync has just started its cycle over, or is about to: the wave before the filters is this
     void resetFilters() { lp = lp2 = hp = 0; }
 };
 
@@ -1233,71 +1243,98 @@ struct Oscillator {
         gMSCouple = coefG(25.0, osSr);
     }
 
+    // the wave before the shaping filters, with its own steps smoothed
+    static bool isSaw(int wave) { return wave == kWaveFatSaw || wave == kWavePolySaw || wave == kWaveSHSaw || wave == kWaveMSSaw; }
+    double raw(int wave, double p, double dt, double duty) const
+    {
+        switch (wave)
+        {
+        case kWaveAcidSaw: { const double r = wrap1(p + 0.5); return 2.0 * (1.0 - mm::exp(-kAcidK * r)) * acidNorm - 1.0 - acidDc - polyBlep(r, dt); }
+        case kWave808Sine: return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8);
+        case kWaveSine:    return mm::sin(2.0 * kPi * p);
+        default:           return isSaw(wave) ? blepSaw(p, dt) : pulse(p, dt, duty);
+        }
+    }
+
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
     // duty: square width (always 0.5 now; kept for the helper); DC from the width is removed
     double main(OscState& o, int wave, double dt, double hz, double osSr, double duty = 0.5) const
     {
-        const double p = o.phase;
+        const double x = o.given ? o.raw : raw(wave, o.phase, dt, duty);
         switch (wave)
         {
         default:
         case kWaveFatSaw:         // slightly rounded and saturated ramp
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gFat);
+            const double y = onePoleTPT(o.lp, x, gFat);
             return mm::tanh(1.1 * y) / mm::tanh(1.1);
         }
         case kWaveFatSquare:      // soft edges, gently clipped tops
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gFatSq);
+            const double y = onePoleTPT(o.lp, x, gFatSq);
             return mm::tanh(1.3 * y) / mm::tanh(1.3);
         }
         case kWaveAcidSaw:        // curved (capacitor charge) ramp with a sharp reset
-        {
-            const double r = wrap1(p + 0.5);
-            const double y = 2.0 * (1.0 - mm::exp(-kAcidK * r)) * acidNorm - 1.0 - acidDc;
-            return (y - polyBlep(r, dt)) / (1.0 + acidDc);   // peak back to 1
-        }
+            return x / (1.0 + acidDc);   // peak back to 1
         case kWaveAcidSquare:     // square made from the saw: rounded edges and tops that sag between edges
         {
-            const double sq = onePoleTPT(o.lp, pulse(p, dt, duty), gAcidRound);
+            const double sq = onePoleTPT(o.lp, x, gAcidRound);
             const double low = onePoleTPT(o.hp, sq, coefG(std::max(1.0, 0.15 * hz), osSr));
             return (sq - low) * 0.8;
         }
         case kWavePolySaw:        // clean, exact digital-controlled ramp
-            return blepSaw(p, dt);
         case kWavePolySquare:
-            return pulse(p, dt, duty);
+            return x;
         // SH-101 VCO, after the structure of palmereta's at101v Vco101 (AGPL-3.0): one rising ramp core;
         // the pulse is a comparator on that same ramp, and both leave through the VCO's AC coupling.
         // Added here: the integrator's reset is not instant (a ~0.6 us discharge, a one-pole at 14 kHz on
         // the ramp), and the comparator edges slew a little (a one-pole at 20 kHz).
         case kWaveSHSaw:
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gSHReset);
+            const double y = onePoleTPT(o.lp, x, gSHReset);
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         case kWaveSHSquare:
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gSHEdge);
+            const double y = onePoleTPT(o.lp, x, gSHEdge);
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         // MS-20 VCO: a ramp core with a slower reset than the SH-101's, the square from a comparator on it,
         // both leave through a higher AC-coupling corner (25 Hz), which makes the square's tops tilt on low notes.
         case kWaveMSSaw:
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gMSReset);
+            const double y = onePoleTPT(o.lp, x, gMSReset);
             return y - onePoleTPT(o.hp, y, gMSCouple);
         }
         case kWaveMSSquare:
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gMSEdge);
+            const double y = onePoleTPT(o.lp, x, gMSEdge);
             return y - onePoleTPT(o.hp, y, gMSCouple);
         }
         case kWave808Sine:        // TR-808 bass drum style: a sine, gently rounded at the peaks (the pitch drop is in render)
-            return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8);
         case kWaveSine:           // pure sine at the note's pitch: no harmonics, no pitch drop
-            return mm::sin(2.0 * kPi * p);
+            return x;
         }
+    }
+
+    // Hard sync: the wave starts over whenever the cycle of the oscillator it follows does. master: where that one is, step: how far it
+    // goes in a sample, ratio: this one's pitch against it. The place in the cycle follows from that, so nothing can drift. The jump at the
+    // start is rounded over the sample before and after it, like the wave's own ones (which are left out there)
+    double synced(OscState& o, int wave, double master, double step, double ratio, double hz, double osSr) const
+    {
+        const double dt = std::min(step * ratio, 0.5);
+        o.phase = wrap1(master * ratio);
+        const bool after = master < step, before = !after && master + step >= 1.0;
+        if (after || before)
+        {
+            const double t = after ? master / step : (master - 1.0) / step;
+            const double jump = raw(wave, 0.0, 0.0, 0.5) - raw(wave, wrap1((after ? master - step + 1.0 : master) * ratio), 0.0, 0.5);
+            o.raw = raw(wave, o.phase, 0.0, 0.5) + 0.5 * jump * (after ? t + t - t * t - 1.0 : t * t + t + t + 1.0);
+            o.given = true;
+        }
+        const double y = main(o, wave, dt, hz, osSr);
+        o.given = false;
+        return y;
     }
 
     // sub oscillator: one octave down, phase locked to the main oscillator
@@ -1516,6 +1553,46 @@ struct Decimator {
 
 struct LfoNow { double pos = 0; float raw = 0, out = 0, depth = 1; };   // for a note. pos in cycles since it started; raw: value; out: smoothed; depth: Delay and Rise, 0..1
 
+// Hard sync for a sound that can't start over at any moment: it runs on, and is heard a little later, by as much as it takes for a cycle of
+// it to begin where one of the oscillator it follows does. With each cycle of that one the delay is another
+struct SyncLine {
+    static constexpr int kSize = 16384;        // a power of 2
+    double lag = 0, next = 0;                  // samples; now, and after the coming jump
+    float jump = 0; bool due = false;
+    int count = 0; unsigned at = 0;            // samples since it is in use
+    void clear() { lag = next = 0; jump = 0; due = false; count = 0; at = 0; }
+    float read(const float* r, double back) const
+    {
+        const double p = back + 1.0; const int i = int(p); const float f = float(p - i);
+        const auto x = [&](int k) { return i + k >= count ? 0.0f : r[(at - unsigned(i + k)) & (kSize - 1)]; };
+        const float a = x(-1), b = x(0), c = x(1), d = x(2);
+        return b + 0.5f * f * (c - a + f * (2.0f * a - 5.0f * b + 4.0f * c - d + f * (3.0f * (b - c) + d - a)));
+    }
+    // x: the sound's next sample, phase and dt: its place in its cycle; master and step: the same of the oscillator it follows
+    float step_(float* r, float x, double phase, double dt, double master, double step)
+    {
+        ++at; r[at & (kSize - 1)] = x; if (count < kSize) ++count;
+        float y;
+        if (master < step && due)
+        {
+            const float t = float(master / step);
+            lag = next; due = false;
+            y = read(r, lag) + 0.5f * jump * (t + t - t * t - 1.0f);
+        }
+        else y = read(r, lag);
+        if (master + step >= 1.0 && !due)
+        {
+            const double t = (master - 1.0) / step;
+            double begun = wrap1(phase - t * dt);
+            if (begun > 0.9999) begun = 0.0;
+            next = std::min(begun / std::max(dt, 1e-6), double(std::max(0, std::min(count, kSize) - 4)));
+            jump = read(r, next) - y; due = true;
+            y += 0.5f * jump * float(t * t + t + t + 1.0);
+        }
+        return y;
+    }
+};
+
 struct Voice {
     bool active = false;
     int note = 0;
@@ -1527,8 +1604,8 @@ struct Voice {
     float velNorm = 1.0f;      // raw MIDI velocity 0..1
     OscState osc[kOscs];
     float oscVel[kOscs] = {1};   // each oscillator's velocity against the loudest's
-    OscState uni[kUniMax - 1]; // unison copies: only their shaping filters and current phase
-    double uniLead[kUniMax - 1] = {};   // how far each copy has moved away from osc 1, in cycles (Detune and Drift)
+    OscState uni[kOscs][kUniMax - 1]; // unison copies: only their shaping filters and current phase
+    double uniLead[kOscs][kUniMax - 1] = {};   // how far each copy has moved away from its oscillator, in cycles (Detune and Drift)
     double uniInc[kUniMax - 1] = {};    // and how much further it moves per cycle of osc 1
     double uniOff[kUniMax - 1] = {};    // phase offset now: Uni Phase and, in Beat Sync, the beating
     float uniGain[kUniMax - 1] = {};    // level of each copy now
@@ -1544,10 +1621,11 @@ struct Voice {
         double wait = 0;        // seconds until it starts (the struck models, whose phase is a matter of when they start)
         double lead = 0;        // how far ahead of osc 1 its model is, in cycles; it is kept where uniLead and uniOff want it
     };
-    PlaitsCopy plaitsUni[kUniMax - 1];
-    int plaitsUniModel = -1;    // the model they play
-    bool plaitsAligned = false; // osc 1's model started at osc 1's phase, so the copies know where it is
-    SfzVoice sfz;              // for the SFZ shape
+    PlaitsCopy plaitsUni[kOscs][kUniMax - 1];
+    int plaitsUniModel[kOscs] = { -1, -1 };    // the model they play
+    bool plaitsAligned[kOscs] = {}; // the oscillator's model started at the oscillator's phase, so the copies know where it is
+    SfzVoice sfz[kOscs];       // for the SFZ shape
+    SyncLine line[kUniMax];    // hard sync of osc 2 and its copies, for the shapes that can't start over at any moment (Plaits, SFZ)
     bool locked = false;       // Osc Phase isn't free: the oscillator started over when it left 0 (or with the note) ...
     double turn = 0;           // ... and is this far ahead since, in cycles
     double ahead = 0;          // Osc Phase: what is still to come of an LFO's step, which is rounded; the restart doesn't wait for it
@@ -1597,9 +1675,10 @@ public:
         fBell.reset();
         fWide = false; fSame = 0;
         fSmoothInit = false;
+        fLines.assign(size_t(kMaxVoices) * kUniMax * SyncLine::kSize, 0.0f);
         for (int o = 0; o < kOscs; ++o)
             for (int q = 0; q < kMaxPoly; ++q) { fPlaits[o][q].reset(); fPlaitsOwner[o][q] = nullptr; }
-        for (auto& set : fPlaitsUni) for (PlaitsOsc& p : set) p.reset();
+        for (auto& osc : fPlaitsUni) for (auto& set : osc) for (PlaitsOsc& p : set) p.reset();
         for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; fWheel[c] = fPressure[c] = fSlide[c] = 0.0f; }
         fBendS = 0.0;
         for (double& p : fLfoPos) p = 0.0;
@@ -1764,24 +1843,29 @@ public:
             OscState& osc = v.osc[o];
             if (poly)                      // free running, every voice has oscillators of its own
             {
-                osc.subPhase = wrap1(0.5 * randomBipolar(fRandomCount + 0x5eed0000u + 977u * uint32_t(o)) + 0.5);
+                osc.subPhase = wrap1(0.5 * randomBipolar(fRandomCount + 0x5eed0000u) + 0.5);
                 osc.phase = wrap1(2.0 * osc.subPhase);
             }
             else { osc.phase = fFree[o].phase; osc.subPhase = fFree[o].subPhase; }
-            if (plaitsModel(o) >= 0) takePlaits(o, v, params[pUniMode] > 0.5f ? osc.phase : -1.0);      // with unison the copies have to know its phase
+            if (plaitsModel(o) >= 0) takePlaits(o, v, params[pUniMode] > 0.5f || syncOn() ? osc.phase : -1.0);      // with unison the copies have to know its phase
             osc.resetFilters();
             fFreeHz[o] = baseHz(note, o);
         }
-        v.sfz.clear();
+        for (SfzVoice& s : v.sfz) s.clear();
+        for (SyncLine& l : v.line) l.clear();
         if (fSfz)                                  // whatever the shape: it can become SFZ during the note
-            v.sfz.choose(*fSfz, note, std::max(1, velocity), fSfzPlayed[note & 127]++, float(0.5 + 0.5 * randomBipolar(fRandomCount + 0x5f2a11u)), fSfzSwitch);
+            v.sfz[0].choose(*fSfz, note, std::max(1, velocity), fSfzPlayed[note & 127]++, float(0.5 + 0.5 * randomBipolar(fRandomCount + 0x5f2a11u)), fSfzSwitch);
+        v.sfz[1] = v.sfz[0];
         v.locked = v.restarted = false; v.turn = 0; v.lastOsc = v.heal = 0; v.alone = alone;
         // unison: with a set start phase every note's copies start together (plus Uni Phase, see turnPhase); running free, Detune and
         // Drift go on from where the last note's copies were
         for (int c = 0; c < kUniMax - 1; ++c)
         {
-            v.uni[c].resetFilters();
-            v.uniLead[c] = (!uniMoves(int(params[pUniMode] + 0.5f))) ? 0.0 : fUniLead[c];
+            for (int o = 0; o < kOscs; ++o)
+            {
+                v.uni[o][c].resetFilters();
+                v.uniLead[o][c] = (!uniMoves(int(params[pUniMode] + 0.5f))) ? 0.0 : fUniLead[o][c];
+            }
         }
         fUniSnap = true;
         if (fTransport) fUniBeat = uniBeatAtNow();
@@ -1821,11 +1905,12 @@ public:
                     if (v.model() < 0 || fPlaitsOwner[o][v.player] != &v) continue;
                     v.plaits[o] = PlaitsReader();          // what was made ahead of now is dropped
                     fPlaits[o][v.player].trigger(wrap1(v.turn));
-                    if (o == 0) { v.plaitsAligned = true; for (auto& c : v.plaitsUni) { c.live = false; c.out = PlaitsReader(); } }
+                    v.plaitsAligned[o] = true; for (auto& c : v.plaitsUni[o]) { c.live = false; c.out = PlaitsReader(); }
                 }
-                for (double& lead : v.uniLead) lead = 0.0;
+                for (auto& leads : v.uniLead) for (double& lead : leads) lead = 0.0;
+                for (SyncLine& l : v.line) l.clear();
                 if (v.alone && !fTransport) fUniBeat = 0.0;
-                if (!v.fresh) { v.restarted = true; if (v.wave == kWaveSfz) v.sfz.again(wrap1(v.turn)); }
+                if (!v.fresh) { v.restarted = true; if (v.wave == kWaveSfz) for (SfzVoice& s : v.sfz) s.again(wrap1(v.turn)); }
             }
         }
         else if (v.locked)
@@ -1870,7 +1955,9 @@ public:
         const float sens = params[oscParam(o, kOscVelSens)] * 0.01f;
         return 1.0f - sens + sens * v.velNorm;
     }
-    bool oscIsOn(int o) const { return params[oscParam(o, kOscLevel)] > -59.99f || params[oscParam(o, kOscSubLevel)] > -59.99f; }
+    bool oscIsOn(int o) const { return params[oscParam(o, kOscLevel)] > -59.99f || (o == 0 && params[pSubLevel] > -59.99f); }
+    bool syncOn() const { return params[pO2Sync] > 0.5f; }
+    float o2Tune() const { return params[pO2Semi] + 0.01f * params[pO2Cents]; }     // semitones above osc 1
 
     // ---- Plaits waves. Each oscillator has a set of models (in Poly one for each voice), played by the newest note, as on the module (so strings ring
     // on into the next note and the arpeggio goes on). The note before keeps the samples it needs for its fade.
@@ -1899,11 +1986,15 @@ public:
         if (w == v.wave) return;
         v.wave = w;
         if (!v.fresh) v.restarted = true;
-        if (fPlaitsOwner[0][v.player] == &v) fPlaitsOwner[0][v.player] = nullptr;
-        if (v.model() >= 0) takePlaits(0, v, modelStart(v, copies));
-        if (w == kWaveSfz && !v.fresh) v.sfz.again(wrap1(v.turn));
+        for (int o = 0; o < kOscs; ++o)
+        {
+            if (fPlaitsOwner[o][v.player] == &v) fPlaitsOwner[o][v.player] = nullptr;
+            if (v.model() >= 0) takePlaits(o, v, modelStart(v, o, copies));
+            if (w == kWaveSfz && !v.fresh) v.sfz[o].again(wrap1(v.turn));
+        }
+        for (SyncLine& l : v.line) l.clear();
     }
-    static double modelStart(const Voice& v, bool copies) { return copies || v.locked ? wrap1(v.osc[0].phase + v.turn) : -1.0; }
+    static double modelStart(const Voice& v, int o, bool copies) { return copies || v.locked ? wrap1(v.osc[o].phase + v.turn) : -1.0; }
     bool isSfz(int o) const { return int(params[oscParam(o, kOscWave)] + 0.5f) == kWaveSfz; }
 
     // ---- the SFZ shape's instrument. Handed over by the thread that loads it: the audio thread takes it with the next block, and
@@ -1914,7 +2005,7 @@ public:
     {
         const SfzInstrument* const next = fSfzNext.load();
         if (next == fSfz) return;
-        for (Voice& v : fVoices) v.sfz.clear();
+        for (Voice& v : fVoices) for (SfzVoice& s : v.sfz) s.clear();
         fSfz = next; fSfzSwitch = next ? next->swDefault : -1;
         for (unsigned& n : fSfzPlayed) n = 0;
         fSfzSeen.store(next);
@@ -1924,57 +2015,60 @@ public:
     {
         const int q = v.player;
         Voice* const old = fPlaitsOwner[o][q];
-        if (old && old != &v && old->active)
+        if (old && old != &v && old->active && (o == 0 || !old->plaits[o].unused()))
         {
             PlaitsReader& r = old->plaits[o];
             const int fade = int(0.004 * PlaitsOsc::rate()) + PlaitsReader::kTaps;
             while (int(r.written - r.pos) < fade) fPlaits[o][q].render(fPlaitsModel[o][q], fPlaitsLast[o][q], r);
-            if (o == 0)
-                for (int c = 0; c < kUniMax - 1; ++c)
-                {
-                    Voice::PlaitsCopy& u = old->plaitsUni[c];
-                    if (u.live && u.wait <= 0.0) while (int(u.out.written - u.out.pos) < fade) fPlaitsUni[q][c].render(fPlaitsModel[o][q], fPlaitsUniLast[q][c], u.out);
-                    u.live = false;
-                }
+            for (int c = 0; c < kUniMax - 1; ++c)
+            {
+                Voice::PlaitsCopy& u = old->plaitsUni[o][c];
+                if (u.live && u.wait <= 0.0) while (int(u.out.written - u.out.pos) < fade) fPlaitsUni[o][q][c].render(fPlaitsModel[o][q], fPlaitsUniLast[o][q][c], u.out);
+                u.live = false;
+            }
         }
         v.plaits[o] = PlaitsReader();
         fPlaitsOwner[o][q] = &v;
         fPlaits[o][q].trigger(startPhase);
-        if (o == 0) { for (auto& c : v.plaitsUni) c = Voice::PlaitsCopy(); v.plaitsUniModel = -1; v.plaitsAligned = startPhase >= 0.0; }
+        for (auto& c : v.plaitsUni[o]) c = Voice::PlaitsCopy();
+        v.plaitsUniModel[o] = -1; v.plaitsAligned[o] = startPhase >= 0.0;
     }
 
+    // where a copy at this ratio is: whole ratios follow the oscillator's cycle, the halves its double cycle (the sub's phase)
+    static double cycleOf(const OscState& s, double r) { return r == mm::floor(r) ? r * s.phase : 2.0 * r * s.subPhase; }
     // unison for a Plaits wave: the copies' sum. Each is a model of its own, a little faster or slower whenever it isn't where it should be
-    double plaitsCopies(Voice& v, int model, double hz, double dt, double step, double osSr)
+    // lines: osc 2 with hard sync; then master is osc 1 and masterDt its step
+    double plaitsCopies(int o, Voice& v, int model, double hz, double dt, double step, double osSr, float* lines, const OscState& master, double masterDt)
     {
-        const OscState& st = v.osc[0];
+        const OscState& st = v.osc[o];
         const int q = v.player;
-        const bool own = fPlaitsOwner[0][q] == &v;
-        if (own && v.plaitsUniModel != model)              // another model: the copies start again with it
+        const bool own = fPlaitsOwner[o][q] == &v;
+        if (own && v.plaitsUniModel[o] != model)              // another model: the copies start again with it
         {
-            if (v.plaitsUniModel >= 0) v.plaitsAligned = false;
-            v.plaitsUniModel = model;
-            for (auto& u : v.plaitsUni) u = Voice::PlaitsCopy();
+            if (v.plaitsUniModel[o] >= 0) v.plaitsAligned[o] = false;
+            v.plaitsUniModel[o] = model;
+            for (auto& u : v.plaitsUni[o]) u = Voice::PlaitsCopy();
         }
         const bool steady = PlaitsOsc::steady(model);
         double sum = 0.0;
         for (int c = 0; c < kUniMax - 1; ++c)
         {
-            Voice::PlaitsCopy& u = v.plaitsUni[c];
+            Voice::PlaitsCopy& u = v.plaitsUni[o][c];
             if (v.uniGain[c] <= 0.0f) { u.live = false; continue; }
             const double r = uniRatio(fUniMode, c);
-            v.uniLead[c] += dt * v.uniInc[c];
-            const double want = v.uniLead[c] + v.uniOff[c];
+            v.uniLead[o][c] += dt * v.uniInc[c];
+            const double want = v.uniLead[o][c] + v.uniOff[c];
             if (own && !u.live)
             {
-                if (steady && !v.plaitsAligned)            // unison was switched on during the note: osc 1 starts over too
+                if (steady && !v.plaitsAligned[o])            // unison was switched on during the note: osc 1 starts over too
                 {
-                    v.plaits[0] = PlaitsReader(); fPlaits[0][q].trigger(st.phase);
-                    v.plaitsAligned = v.restarted = true;
+                    v.plaits[o] = PlaitsReader(); fPlaits[o][q].trigger(st.phase);
+                    v.plaitsAligned[o] = v.restarted = true;
                 }
                 u = Voice::PlaitsCopy();
                 u.live = true; u.lead = want;
                 u.wait = steady ? 0.0 : wrap1(-want) / std::max(r * hz, 20.0);
-                fPlaitsUni[q][c].trigger(steady ? wrap1((r == mm::floor(r) ? r * st.phase : 2.0 * r * st.subPhase) + want) : -1.0);
+                fPlaitsUni[o][q][c].trigger(steady ? wrap1(cycleOf(st, r) + want) : -1.0);
             }
             if (u.wait > 0.0) { u.wait -= 1.0 / osSr; continue; }
             if (own)
@@ -1982,13 +2076,17 @@ public:
                 {
                     constexpr double block = 12.0;
                     const double base = r * hz, off = want - u.lead, by = off - mm::floor(off + 0.5);
-                    PlaitsParams& p = fPlaitsUniLast[q][c];
-                    p = fPlaitsLast[0][q];
+                    PlaitsParams& p = fPlaitsUniLast[o][q][c];
+                    p = fPlaitsLast[o][q];
                     p.hz = by == 0.0 ? base : std::clamp(base + by * PlaitsOsc::rate() / block, 0.5 * base, 2.0 * base);
                     u.lead += (p.hz - base) * block / PlaitsOsc::rate();
-                    fPlaitsUni[q][c].render(model, p, u.out);
+                    fPlaitsUni[o][q][c].render(model, p, u.out);
                 }
-            sum += u.out.next(step) * v.uniGain[c];
+            float y = u.out.next(step);
+            if (lines)
+                y = v.line[c + 1].step_(lines + (c + 1) * SyncLine::kSize, y, wrap1(cycleOf(st, r) + want), std::min(r * dt, 0.5),
+                                        wrap1(cycleOf(master, r) + v.uniLead[0][c] + v.uniOff[c]), std::min((r + v.uniInc[c]) * masterDt, 0.5));
+            sum += y * v.uniGain[c];
         }
         return sum;
     }
@@ -2001,10 +2099,10 @@ public:
             while (r.needs())
             {
                 PlaitsParams& p = fPlaitsLast[o][q];
-                const float* const m = &v.mod[kDstHarmOf[o]];
+                const float* const m = &v.mod[kDstO1Harm];
                 p.hz = hz;
                 p.harmonics = sPlaits[o][0] + m[0]; p.timbre = sPlaits[o][1] + m[1]; p.morph = sPlaits[o][2] + m[2];
-                p.aux = std::clamp(sPlaits[o][3] + v.mod[kDstAuxOf[o]], 0.0f, 1.0f);
+                p.aux = std::clamp(sPlaits[o][3] + v.mod[kDstO1Aux], 0.0f, 1.0f);
                 p.accent = 0.8f * v.vel * v.oscVel[o];
                 fPlaitsModel[o][q] = model;
                 fPlaits[o][q].render(model, p, r);
@@ -2054,7 +2152,7 @@ public:
     // pitch of a note before the pitch envelope
     double baseHz(int note, int o) const
     {
-        return noteHz(note + double(params[oscParam(o, kOscTune)]));
+        return noteHz(note + double(params[pTune]) + (o ? double(o2Tune()) : 0.0));
     }
 
     void noteOff(int note, int channel = 0)
@@ -2171,7 +2269,7 @@ public:
                       float ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, glide, curve[6], sustain[3], release[3]; };
     ModKnobs modulated(const float* m) const
     {
-        ModKnobs k = { { sOsc[0] }, { sSub[0] }, { sRes[0], sRes[1] }, { sFDrive[0], sFDrive[1] },
+        ModKnobs k = { { sOsc[0], sOsc[1] }, { sSub[0], 0.0f }, { sRes[0], sRes[1] }, { sFDrive[0], sFDrive[1] },
                        { std::max(0.0f, params[pFilterEnvAmt]), params[pF2Env] }, { params[pFilterKeyTrack], params[pF2Key] }, { params[pFilterVel], params[pF2Vel] }, params[pFDecay], sDrive, params[pAmpDecay], 1.0f,
                        params[pAmpAttack], params[pFAttack], params[pPAttack], params[pPDecay], params[pPitchDepth],
                        params[pGlide],
@@ -2180,10 +2278,8 @@ public:
                        { sSustain[0], sSustain[1], sSustain[2] }, { params[pAmpRelease], params[pFRelease], params[pPRelease] } };
         if (!fModActive) return k;
         for (int o = 0; o < kOscs; ++o)
-        {
             k.osc[o] = std::clamp(k.osc[o] + m[kDstLevelOf[o]], 0.0f, 2.0f);
-            k.sub[o] = std::clamp(k.sub[o] + m[kDstSubOf[o]], 0.0f, 2.0f);
-        }
+        k.sub[0] = std::clamp(k.sub[0] + m[kDstSubLevel], 0.0f, 2.0f);
         for (int f = 0; f < kFilters; ++f)
         {
             const int* const to = kDstFilterOf[f];
@@ -2222,7 +2318,14 @@ public:
         const float panA = float(1.0 - mm::exp(-1.0 / (0.010 * fSr)));
         // smoothed targets
         float tOsc[kOscs], tSub[kOscs];
-        for (int o = 0; o < kOscs; ++o) { tOsc[o] = dbToGain(params[oscParam(o, kOscLevel)]); tSub[o] = dbToGain(params[oscParam(o, kOscSubLevel)]); }
+        for (int o = 0; o < kOscs; ++o) { tOsc[o] = dbToGain(params[oscParam(o, kOscLevel)]); tSub[o] = o ? 0.0f : dbToGain(params[pSubLevel]); }
+        const float tO2Tune = o2Tune();
+        const bool sync = syncOn();
+        if (sync != fSync)                                 // the step this makes in a note fades out, as with a restart
+        {
+            fSync = sync;
+            for (auto& v : fVoices) { for (SyncLine& l : v.line) l.clear(); if (v.active && !v.fresh && sOsc[1] > 0.00001f) v.restarted = true; }
+        }
         const float tOut = dbToGain(params[pOutput]);
         int mode[kFilters], filterType[kFilters];
         for (int f = 0; f < kFilters; ++f)
@@ -2261,7 +2364,7 @@ public:
         {
             for (int o = 0; o < kOscs; ++o) { sOsc[o] = tOsc[o]; sSub[o] = tSub[o]; }
             for (int f = 0; f < kFilters; ++f) { sCut[f] = tCut[f]; sRes[f] = tRes[f]; sFDrive[f] = tFDrive[f]; }
-            sPar = tPar; sOut = tOut; sDrive = tDrive; sTone = tTone;
+            sPar = tPar; sOut = tOut; sO2Tune = tO2Tune; sDrive = tDrive; sTone = tTone;
             sUniPhase = tUniPhase; sUniDetune = tUniDetune; sUniBlend = tUniBlend;
             for (int o = 0; o < kOscs; ++o)
                 for (int k = 0; k < 4; ++k) sPlaits[o][k] = params[oscParam(o, kOscHarm + k)] * 0.01f;
@@ -2317,16 +2420,14 @@ public:
         {
             const bool menv = i == kModSlots;            // the mod envelope's own destination
             const int own = i - kModSlots - 1;           // 0 or more: an LFO's amount
-            int src, dst, lfo = -1, level = -1; float target;     // level: the oscillator whose level an LFO moves
+            int src, dst, lfo = -1, level = -1; float target;     // level: 0 = the LFO moves the oscillators' level
             if (own >= 0)
             {
-                const int o = own % kOscs;
-                lfo = own / kOscs; src = -1;
-                if (o >= lfoAmounts(lfo)) continue;
-                dst = kLfoWires[lfo].dst[o];
-                if (lfo == kLfoMorph && plaitsModel(o) < 0) dst = kDstPhaseOf[o];
-                target = params[lfoAmount(lfo, o)] * kLfoWires[lfo].scale;
-                if (lfo == kLfoLevel) level = o;
+                lfo = own; src = -1;
+                dst = kLfoWires[lfo].dst;
+                if (lfo == kLfoMorph && plaitsModel(0) < 0) dst = kDstOsc1Phase;
+                target = params[lfoAmount(lfo, 0)] * kLfoWires[lfo].scale;
+                if (lfo == kLfoLevel) level = 0;                  // and with it osc 2's
             }
             else
             {
@@ -2418,7 +2519,7 @@ public:
                     };
                     // the wave first: what LFO 4 moves depends on it
                     for (int i = 0; i < slotCount; ++i) if (slots[i].dst == kDstWave) v.mod[kDstWave] += source(i) * *slots[i].amt;
-                    if (!v.choking) turnWave(v, chosen, uniMode != kUniOff);
+                    if (!v.choking) turnWave(v, chosen, uniMode != kUniOff || sync);
                     for (int i = 0; i < slotCount; ++i)
                     {
                         if (slots[i].dst == kDstWave) continue;
@@ -2435,7 +2536,7 @@ public:
                     if (v.age >= newest) { newest = v.age; if (!isPoly) toneNow = v.mod[kDstDriveTone]; mudNow = v.mod[kDstMud]; }
                 }
             }
-            else for (auto& v : fVoices) if (v.active && !v.choking) turnWave(v, chosen, uniMode != kUniOff);
+            else for (auto& v : fVoices) if (v.active && !v.choking) turnWave(v, chosen, uniMode != kUniOff || sync);
             {
                 double knob = params[pOscPhase];
                 for (int i = 0; i < slotCount; ++i)
@@ -2446,6 +2547,7 @@ public:
             }
             for (int o = 0; o < kOscs; ++o) { sOsc[o] += (tOsc[o] - sOsc[o]) * a; sSub[o] += (tSub[o] - sSub[o]) * a; }
             sOut += (tOut - sOut) * a;
+            sO2Tune += (tO2Tune - sO2Tune) * a; if (std::fabs(tO2Tune - sO2Tune) < 1e-5f) sO2Tune = tO2Tune;
             for (int f = 0; f < kFilters; ++f) { sCut[f] += (tCut[f] - sCut[f]) * a; sRes[f] += (tRes[f] - sRes[f]) * a; sFDrive[f] += (tFDrive[f] - sFDrive[f]) * a; }
             sPar += (tPar - sPar) * a; if (std::fabs(tPar - sPar) < 1e-5f) sPar = tPar;
             sDrive += (tDrive - sDrive) * a; sTone += (tTone - sTone) * a;
@@ -2486,7 +2588,7 @@ public:
             {
                 fUniMode = uniMode;
                 if (!uniMoves(uniMode))                   // back in lock with osc 1 while the copies are silent
-                    for (auto& v : fVoices) for (double& lead : v.uniLead) lead = 0.0;
+                    for (auto& v : fVoices) for (auto& leads : v.uniLead) for (double& lead : leads) lead = 0.0;
             }
             for (int o = 0; o < kOscs; ++o)
                 for (int k = 0; k < 4; ++k) sPlaits[o][k] += (params[oscParam(o, kOscHarm + k)] * 0.01f - sPlaits[o][k]) * a;
@@ -2519,7 +2621,7 @@ public:
                     {
                         const float to = std::min(1.0f, vel[o] / loudest);
                         if (to != pv.oscVel[o]) { pv.oscVel[o] += (to - pv.oscVel[o]) * a; if (std::fabs(to - pv.oscVel[o]) < 1e-6f) pv.oscVel[o] = to; }
-                        knobs[vi].osc[o] *= pv.lfoGain[o] * pv.oscVel[o]; knobs[vi].sub[o] *= pv.oscVel[o];
+                        knobs[vi].osc[o] *= pv.lfoGain[0] * pv.oscVel[o]; knobs[vi].sub[o] *= pv.oscVel[o];
                     }
                     const float to = outR ? pv.place * std::clamp(sSpread + pv.mod[kDstSpread], 0.0f, 1.0f) : 0.0f;
                     pv.pan = pv.fresh || std::fabs(to - pv.pan) < 1e-5f ? to : pv.pan + (to - pv.pan) * panA;
@@ -2534,7 +2636,7 @@ public:
                     pv.lfoMs += 1000.0 / fSr;
                     if (!fVoices[vi].choking)     // a Plaits wave was chosen during the note
                         for (int o = 0; o < kOscs; ++o)
-                            if (fVoices[vi].model() >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], modelStart(fVoices[vi], uniOn));
+                            if (fVoices[vi].model() >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], modelStart(fVoices[vi], o, uniOn || sync));
                 }
 
             // the right side has its own Mud and decimator only while it differs from the left
@@ -2569,48 +2671,72 @@ public:
                     if (v.wave == kWave808Sine) dropped = true;
                     if (dropped) { drop = drop808(v.t808Ms); v.t808Ms += msPerOs; }
                     double sum = 0.0;
+                    const bool on2 = k.osc[1] > 0.00001f;
+                    if (on2 && !v.sfz[1].started && v.sfz[0].started) v.sfz[1] = v.sfz[0];      // osc 2 came up during the note
+                    OscState lead; double leadDt = 0.0;            // where osc 1 is, for hard sync
+                    const double apart = o2Apart(v);
                     for (int o = 0; o < kOscs; ++o)
                     {
                         OscState& st = v.osc[o];
                         double note = gliding(v) + bend
-                                    + params[oscParam(o, kOscTune)] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]);
+                                    + params[pTune] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]);
                         if (v.wave == kWave808Sine) note += drop;
+                        if (o) note += apart;
                         const double hz = noteHz(note);
                         const double dt = std::min(hz / osSr, 0.5);
                         const bool on = k.osc[o] > 0.00001f;
-                        if (o && !on && k.sub[o] <= 0.0f) { Oscillator::advance(st, dt); continue; }
+                        if (o && !on) { v.sfz[o].started = false; Oscillator::advance(st, dt); continue; }
                         const double turning = st.phase, subTurning = st.subPhase;    // Osc Phase turns the wave, not the pitch
                         const double shift = v.turn;
                         if (shift != 0.0) { st.subPhase = wrap1(subTurning + 0.5 * shift); st.phase = wrap1(turning + shift); }
+                        const bool synced = o && sync;
+                        float* const lines = synced ? &fLines[size_t(vi) * kUniMax * SyncLine::kSize] : nullptr;
+                        if (o == 0) { lead.phase = st.phase; lead.subPhase = st.subPhase; leadDt = dt; }
+                        const double ratio = synced ? semiToRatio(apart) : 1.0;
                         double x = 0.0;
                         if (v.wave == kWaveSfz)      // Osc Phase: where in the samples a note starts
                         {
-                            if (!v.sfz.started) v.sfz.start(wrap1(shift));
-                            if (v.sfz.count > 0) x = v.sfz.next(hz, gliding(v), osSr, v.released() || v.choking, fSinc) * k.osc[o];
+                            SfzVoice& sfz = v.sfz[o];
+                            if (!sfz.started) sfz.start(wrap1(shift));
+                            if (sfz.count > 0) x = sfz.next(hz, gliding(v), osSr, v.released() || v.choking, fSinc);
+                            if (lines) x = v.line[0].step_(lines, float(x), st.phase, dt, lead.phase, leadDt);
+                            x *= k.osc[o];
                         }
+                        else if (v.model() < 0 && synced) x = fOsc.synced(st, v.wave, lead.phase, leadDt, ratio, hz, osSr) * k.osc[o];
                         else if (v.model() < 0) x = fOsc.main(st, v.wave, dt, hz, osSr) * k.osc[o];
                         else if (on)
                         {
-                            x = plaitsSample(o, v, v.model(), hz, plaitsStep) * k.osc[o];
-                            if (o == 0 && uniOn) x = (x + plaitsCopies(v, v.model(), hz, dt, plaitsStep, osSr) * k.osc[0]) * v.uniNorm;
+                            if (o && v.plaits[o].unused() && fPlaitsOwner[o][v.player] == &v)      // its models start when osc 2 is heard
+                                fPlaits[o][v.player].trigger(v.plaitsAligned[o] ? st.phase : -1.0);
+                            x = plaitsSample(o, v, v.model(), hz, plaitsStep);
+                            if (lines) x = v.line[0].step_(lines, float(x), st.phase, dt, lead.phase, leadDt);
+                            x *= k.osc[o];
+                            if (uniOn) x = (x + plaitsCopies(o, v, v.model(), hz, dt, plaitsStep, osSr, lines, lead, leadDt) * k.osc[o]) * v.uniNorm;
                         }
-                        if (o == 0 && uniOn && v.model() < 0 && v.wave != kWaveSfz)      // the Plaits models: plaitsCopies(). The sampler has no copies
+                        else if (o == 0 && uniOn && sync && on2)        // osc 1 is silent, but osc 2's copies follow its copies
+                            for (int c = 0; c < kUniMax - 1; ++c) if (v.uniGain[c] > 0.0f) v.uniLead[0][c] += dt * v.uniInc[c];
+                        if (uniOn && v.model() < 0 && v.wave != kWaveSfz)      // the Plaits models: plaitsCopies(). The sampler has no copies
                         {
                             double copies = 0.0;
                             for (int c = 0; c < kUniMax - 1; ++c)
                             {
                                 if (v.uniGain[c] <= 0.0f) continue;
                                 const double r = uniRatio(fUniMode, c), rate = r + v.uniInc[c];
-                                // whole ratios follow osc 1's cycle, the halves its double cycle (the sub's phase)
-                                const double base = r == mm::floor(r) ? r * st.phase : 2.0 * r * st.subPhase;
-                                v.uniLead[c] += dt * v.uniInc[c];
-                                v.uni[c].phase = wrap1(base + v.uniLead[c] + v.uniOff[c]);
-                                copies += fOsc.main(v.uni[c], v.wave, std::min(rate * dt, 0.5), rate * hz, osSr) * v.uniGain[c];
+                                OscState& u = v.uni[o][c];
+                                v.uniLead[o][c] += dt * v.uniInc[c];
+                                if (synced)                       // each copy follows osc 1's copy
+                                {
+                                    const double m = wrap1(cycleOf(lead, r) + v.uniLead[0][c] + v.uniOff[c]);
+                                    copies += fOsc.synced(u, v.wave, m, std::min(rate * leadDt, 0.5), ratio, rate * hz, osSr) * v.uniGain[c];
+                                    continue;
+                                }
+                                u.phase = wrap1(cycleOf(st, r) + v.uniLead[o][c] + v.uniOff[c]);
+                                copies += fOsc.main(u, v.wave, std::min(rate * dt, 0.5), rate * hz, osSr) * v.uniGain[c];
                             }
-                            x = (x + copies * k.osc[0]) * v.uniNorm;
+                            x = (x + copies * k.osc[o]) * v.uniNorm;
                         }
                         if (k.sub[o] > 0.0f) x += Oscillator::sub(st, subWave[o], 0.5 * dt) * k.sub[o];
-                        if (shift != 0.0) { st.phase = turning; st.subPhase = subTurning; }
+                        if (shift != 0.0 || synced) { st.phase = turning; st.subPhase = subTurning; }
                         sum += x;
                         Oscillator::advance(st, dt);
                     }
@@ -2674,7 +2800,7 @@ public:
         }
         if (bendVoice)                                    // for the next free-running note
             for (int c = 0; c < kUniMax - 1; ++c)
-                fUniLead[c] = bendVoice->uniLead[c] = bendVoice->uniLead[c] - mm::floor(bendVoice->uniLead[c]);
+                for (int o = 0; o < kOscs; ++o) fUniLead[o][c] = bendVoice->uniLead[o][c] = wrap1(bendVoice->uniLead[o][c]);
         fSampInBlock += frames;
     }
 
@@ -2684,7 +2810,11 @@ private:
     Oscillator fOsc;
     OscState fFree[kOscs];          // free-running oscillator phases (used while Osc Phase is 0)
     bool fFreeLocked = false; double fFreeTurn = 0;
-    double fFreeHz[kOscs] = { noteHz(kRootNote) };
+    double fFreeHz[kOscs] = { noteHz(kRootNote), noteHz(kRootNote) };
+    std::vector<float> fLines;      // the memory of every voice's SyncLines
+    bool fSync = false;
+    float sO2Tune = 0;
+    double o2Apart(const Voice& v) const { return double(sO2Tune) + double(v.mod[kDstO2Tune]); }     // osc 2 above osc 1, semitones
     int fHeld[128];                 // keys held down, oldest first (for legato)
     int fHeldCh[128];               // their MIDI channels (MPE: each note has its own)
     double fBend[16] = {};          // pitch bend per MIDI channel, semitones
@@ -2696,14 +2826,14 @@ private:
     uint32_t fRandomCount = 0;
     int fModSrc[kModRoutes] = {}, fModDst[kModRoutes] = {};
     float fModAmt[kModRoutes] = {};  // smoothed amounts, in the destination's unit
-    double fUniLead[kUniMax - 1] = {};                    // unison: the last note's leads
+    double fUniLead[kOscs][kUniMax - 1] = {};                    // unison: the last note's leads
     double fUniBeat = 0, fUniTime = 0;                      // Beat Sync's phase in cycles, Drift's clock in seconds
     PlaitsOsc fPlaits[kOscs][kMaxPoly];                         // for each oscillator; the mono modes use the first
     Voice* fPlaitsOwner[kOscs][kMaxPoly] = {};                  // the voice each one plays for
     int fPlaitsModel[kOscs][kMaxPoly] = {};
     PlaitsParams fPlaitsLast[kOscs][kMaxPoly];
-    PlaitsOsc fPlaitsUni[kMaxPoly][kUniMax - 1];                // the unison copies
-    PlaitsParams fPlaitsUniLast[kMaxPoly][kUniMax - 1];
+    PlaitsOsc fPlaitsUni[kOscs][kMaxPoly][kUniMax - 1];                // the unison copies
+    PlaitsParams fPlaitsUniLast[kOscs][kMaxPoly][kUniMax - 1];
     float sPlaits[kOscs][4] = {};                               // harmonics, timbre, morph and aux, smoothed
     const SfzSinc& fSinc = SfzSinc::get();
     const SfzInstrument* fSfz = nullptr;                    // playing now

@@ -17,6 +17,8 @@ test:
 	./build/mod_test
 	$(CXX) -O3 -std=c++17 tools/unison_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/unison_test
 	./build/unison_test
+	$(CXX) -O3 -std=c++17 tools/osc2_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/osc2_test
+	./build/osc2_test
 	$(CXX) -O3 -std=c++17 tools/lfo_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/lfo_test
 	./build/lfo_test
 	$(CXX) -O3 -std=c++17 tools/filter_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/filter_test
