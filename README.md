@@ -17,7 +17,7 @@ Todo o processamento (oscilador, envelopes, filtros e drive) corre a **4x** a ta
 e é decimado com um FIR de 127 coeficientes (Kaiser). Latência: ~15 samples (0,3 ms a 44,1 kHz).
 
 ## Oscilador
-Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
+Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
 
 | Onda | Carácter |
 |---|---|
@@ -27,6 +27,7 @@ Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | SH-101 Saw / SH-101 Square | Roland SH-101 (VCO): rampa ascendente com o reset do integrador ligeiramente arredondado; o quadrado sai de um comparador sobre a mesma rampa; ambos com o acoplamento AC do VCO. Estrutura do `Vco101` do [palmereta/audio_tools](https://github.com/palmereta/audio_tools) at101v (AGPL-3.0) |
 | MS-20 Saw / MS-20 Square | Korg MS-20 (VCO): rampa com um reset um pouco mais lento que o do SH-101; quadrado de um comparador sobre a rampa. Acoplamento AC a 25 Hz, que inclina o topo do quadrado nas notas graves. Escrito para o MONO |
 | 808 Sine | Seno ao estilo do bombo da TR-808: cada nota começa uma oitava acima e cai até à nota (exponencial, constante de tempo de 20 ms, chega à nota aos 160 ms). Picos ligeiramente arredondados. As notas legato não reiniciam a queda. Escrito para o MONO |
+| Sine | Seno puro à altura da nota, sem harmónicos e sem a queda de pitch do 808 Sine. Com o filtro aberto não há nada para o filtro cortar: o Drive é que lhe dá harmónicos |
 
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
@@ -39,7 +40,7 @@ Onze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   `Osc 2 Beat` (0–100 % da divisão) move o ponto mais forte do batimento dentro de cada divisão: 0 % = em cima da linha da grelha,
   50 % = a meio (com RESET e o transporte parado, conta a partir do início da nota). Com `Off` não faz nada.
   `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
-  (nas ondas sem 2.º harmónico, os quadrados e o 808 Sine, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
+  (nas ondas sem 2.º harmónico, os quadrados e os senos, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
   O osc 2 segue o glide, o envelope de pitch e a queda do 808 Sine (o batimento mantém-se durante o glide e a queda); o sub segue só o osc 1.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
@@ -82,7 +83,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 
 | Grupo | Parâmetro | Intervalo | Notas |
 |---|---|---|---|
-| Osc | Wave | Moog / TB-303 / Juno-60 / SH-101 / MS-20, Saw / Square; 808 Sine | |
+| Osc | Wave | Moog / TB-303 / Juno-60 / SH-101 / MS-20, Saw / Square; 808 Sine; Sine | |
 | | Osc Level | −60 … +6 dB | |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
 | | Osc 2 Level | −60 … +6 dB | cópia da onda do osc; −60 = desligado (por defeito) |
@@ -100,6 +101,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
 | Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20 (agrupados por máquina, pela ordem dos osciladores) | ver "Filtros"; por defeito Moog 12 |
+| | Filter Type | Low Pass / Band Pass / High Pass | botões LP / BP / HP no fundo do módulo FILTER; vale para qualquer Filter Mode; por defeito LP |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12) |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
@@ -126,7 +128,7 @@ Os envelopes são one-shot: sobem de 0 a 1 no attack e descem de 1 a 0 no decay.
 * **negativo**: arranque lento e fim rápido. No decay, "segura" o corpo e corta no fim (punch).
 
 ### Filtros
-Todos são passa-baixo modelados de circuitos analógicos e correm a 4x:
+Todos são modelados de circuitos analógicos e correm a 4x. O circuito original é passa-baixo (LP); cada um tem também versões passa-banda (BP) e passa-alto (HP), ver abaixo:
 
 | Filtro | Modelo | Origem do código |
 |---|---|---|
@@ -137,6 +139,15 @@ Todos são passa-baixo modelados de circuitos analógicos e correm a 4x:
 | **MS-20** | Korg MS-20 (Korg 35, o low pass do MS-10 e dos primeiros MS-20): Sallen-Key com a ressonância a voltar por um high pass, e os díodos no laço da ressonância (limitam o pico, não o sinal, por isso com DRIVE continua a ressoar) e um andar de entrada que satura. Resolvido sem atraso (zero-delay): afinado e a auto-oscilar a partir de ~84 % de ressonância em toda a gama; o knob está curvado para o pico crescer ao longo do curso (cerca de +19 dB a 90 %). Como o Korg 35 não perde graves com a ressonância (as ladders perdem 7–9 dB) e o andar de entrada levanta as partes baixas com o drive, a saída é compensada (até −10 dB com a ressonância, até −3.5 dB com o Filter Drive) para ficar ao nível dos outros filtros; o squelch e a auto-oscilação não mudam. | escrito para o MONO a partir da descrição de Will Pirkle, "Virtual Analog (VA) Korg35 Lowpass Filter", App Note AN-5 |
 | **Juno-106** | Juno-106 (IR3109 + BA662), calibrado com medições de um Juno-6/Juno-106 real: curva da ressonância, compensação do cutoff, níveis de entrada e de auto-oscilação. Auto-oscila afinado a partir de ~80 % de ressonância, com o feedback ajustado para esse ponto não descer com o cutoff alto. | portado de [Ultramaster KR-106](https://github.com/kayrockscreenprinting/ultramaster_kr106) `Source/DSP/KR106VCF.h`, GPL-3.0 |
 | **TB-303 JC** | TB-303 (diode ladder) calibrado contra um modelo SPICE do VCF do 303: rede de acoplamento do feedback de Stinchcombe, lei do potenciómetro de ressonância, cada par de díodos com o seu tanh resolvido amostra a amostra, e a rede de saída do 303 a seguir. Como no original, não auto-oscila. O cutoff desce até 120 Hz (no JC303 original o mínimo era 200 Hz). O DRIVE usa a saturação do próprio modelo. | portado de [midilab/jc303](https://github.com/midilab/jc303) `src/dsp/open303/dfl_DiodeLadderFilter`, © 2026 David Lowenfels, AGPL-3.0-or-later (em `plugins/MONO/jc303/`) |
+
+**LP / BP / HP** (`Filter Type`): o núcleo do modelo é o mesmo nos três (mesma afinação, ressonância, auto-oscilação e saturação); muda só o ponto
+de onde o som sai, como nos filtros multimodo do Oberheim Xpander. O LP é exactamente o de antes.
+* **HP**: o sinal à entrada do primeiro andar (com o feedback da ressonância), seguido de tantos pólos passa-alto como o LP tem de passa-baixo: 12 dB/oct nos `12`, 24 dB/oct nos restantes.
+* **BP**: a saída de metade dos andares, seguida de outros tantos pólos passa-alto: 6 dB/oct de cada lado nos `12`, 12 dB/oct nos restantes. No TB-303 é o ladder inteiro seguido de dois pólos passa-alto.
+* **TB-303 JC**: usa o modo BP / HP do próprio modelo do jc303.
+* **MS-20**: o HP é o segundo filtro do MS-20 (Korg 35 passa-alto, 6 dB/oct como o original, com a mesma ressonância); o BP é o LP seguido de um pólo passa-alto, ou seja, os dois filtros do MS-20 no mesmo cutoff.
+
+O nível do BP e do HP foi ajustado com uma saw para ficar perto do LP. O HP tira o fundamental quando o cutoff passa da nota: para manter o peso, baixa o cutoff ou o Env.
 
 Nos 12 dB a saída vem do 2.º andar e o feedback continua a vir do 4.º.
 Como no hardware, nos Juno-60 e Moog a ressonância alta tira graves (cerca de −13 dB a 90 %).

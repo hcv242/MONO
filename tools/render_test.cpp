@@ -170,6 +170,71 @@ int main(int argc, char** argv)
         }
     }
 
+    // band pass / high pass versions: small-signal gain 4 octaves below, at, and 4 octaves above the cutoff
+    for (int mode = 0; mode < kFiltModeCount; ++mode)
+        for (int type = kFiltBP; type < kFiltTypeCount; ++type)
+        {
+            const double osSr = double(sr) * kOversample, fc = 640.0;
+            double db[3];
+            for (int k = 0; k < 3; ++k)
+            {
+                const double w = 2.0 * kPi * fc * (k == 0 ? 1.0 / 16 : k == 1 ? 1.0 : 16.0) / osSr;
+                MultiFilter f; double re = 0, im = 0; const int n0 = int(osSr * 0.2), n1 = n0 + int(osSr * 0.1);   // whole cycles of 40 Hz
+                for (int n = 0; n < n1; ++n)
+                {
+                    const double y = f.process(0.02 * std::sin(w * n), mode, fc, 0.0, osSr, 0.0, type);
+                    if (n >= n0) { re += y * std::sin(w * n); im += y * std::cos(w * n); }
+                }
+                db[k] = 20.0 * std::log10(2.0 * std::hypot(re, im) / (n1 - n0) / 0.02 + 1e-9);
+            }
+            // the MS-20's own high pass is 6 dB/oct (24 dB over 4 octaves), every other slope is steeper or equal
+            const bool ok = type == kFiltHP ? db[2] - db[0] > 22 && db[2] > -5 && db[2] < 6
+                                            : db[1] - db[0] > 14 && db[1] - db[2] > 14 && std::fabs(db[1]) < 13;
+            if (!ok) ++failures;
+            printf("%-30s %.1f / %.1f / %.1f dB at fc/16, fc, 16 fc  %s\n",
+                   (std::string(type == kFiltHP ? "highpass_" : "bandpass_") + kFilterModeNames[mode]).c_str(), db[0], db[1], db[2], ok ? "ok" : "FAIL");
+        }
+    // ... and they stay finite and at a sane level with everything at the top: resonance, drive, a full envelope sweep
+    for (int mode = 0; mode < kFiltModeCount; ++mode)
+        for (int type = kFiltBP; type < kFiltTypeCount; ++type)
+        {
+            double peak = 0; bool bad = false;
+            for (float drv : {0.f, 24.f})
+            {
+                Engine e; e.setSampleRate(sr);
+                e.params[pWave] = kWaveFatSquare; e.params[pOscLevel] = 6; e.params[pFilterMode] = float(mode); e.params[pFilterType] = float(type);
+                e.params[pCutoff] = 0; e.params[pResonance] = 100; e.params[pFilterDrive] = drv; e.params[pFilterEnvAmt] = 96; e.params[pFDecay] = 600;
+                std::vector<float> x(static_cast<size_t>(sr));
+                e.noteOn(31, 127); e.render(x.data(), uint32_t(x.size()));
+                for (float v : x) { if (!std::isfinite(v)) bad = true; peak = std::max(peak, double(std::fabs(v))); }
+            }
+            const bool ok = !bad && peak < 7.0 && peak > 0.05;   // the low passes reach 5.6 here
+            if (!ok) ++failures;
+            printf("%-30s peak %.2f  %s\n", (std::string(type == kFiltHP ? "highpass_max_" : "bandpass_max_") + kFilterModeNames[mode]).c_str(), peak, ok ? "ok" : "FAIL");
+        }
+
+    // Sine: on pitch from the first cycle (no 808 drop) and free of harmonics
+    {
+        Engine e; e.setSampleRate(sr);
+        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pAmpAttack] = 0; e.params[pPhaseReset] = 1;
+        e.params[pAmpDecay] = kAmpDecayInf;
+        std::vector<float> x(static_cast<size_t>(sr));
+        e.noteOn(45, 127); e.render(x.data(), uint32_t(x.size()));   // 110 Hz
+        size_t c0 = 0, c1 = 0;
+        for (size_t i = size_t(sr / 1000); i < x.size() && !c1; ++i) if (x[i - 1] < 0 && x[i] >= 0) { if (c0) c1 = i; else c0 = i; }
+        double h[2];
+        for (int k = 0; k < 2; ++k)
+        {
+            double re = 0, im = 0;
+            for (int i = sr / 2; i < sr; ++i) { const double w = 2.0 * kPi * 110.0 * (k ? 3 : 1) * i / sr; re += x[size_t(i)] * std::sin(w); im += x[size_t(i)] * std::cos(w); }
+            h[k] = std::hypot(re, im);
+        }
+        const double hz = double(sr) / double(c1 - c0), h3 = 20 * std::log10(h[1] / h[0]);
+        const bool ok = std::fabs(hz - 110) < 1.5 && h3 < -80;
+        if (!ok) ++failures;
+        printf("%-30s %.1f Hz at the start (want 110), 3rd harmonic %.0f dB  %s\n", "sine_pure", hz, h3, ok ? "ok" : "FAIL");
+    }
+
     // no release: letting go of the only key ends the note within a few ms, without a click
     {
         Engine e;
