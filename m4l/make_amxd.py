@@ -34,7 +34,7 @@ NEEDLE   = hexc("F2F2F2")
 LOGO     = hexc("A6372F")
 # a pastel for each LFO and envelope: its tab, its editor or curves, and the needle of the knob it moves
 LFO_HUES = [hexc(_h) for _h in ("F7A6B8", "F8C39B", "F3E58C", "A6E6AC", "8FE0DA", "99C9F8", "BBAEF6", "EBA8EE")]
-ENV_HUES = [hexc(_h) for _h in ("FF9482", "CBEA7E", "7F9DF2", "D8BC98")]             # amp, filter, pitch, mod
+ENV_HUES = [hexc(_h) for _h in ("F5AC9E", "DAE9B2", "9FB0EE", "D8BC98")]             # amp, filter, pitch, mod
 NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 
 FONT = "Ableton Sans Bold"
