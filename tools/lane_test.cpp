@@ -107,7 +107,7 @@ int main()
 
     // every destination does something and stays finite, at both ends of the amount
     int dead = 0, bad = 0;
-    for (int d = 1; d < kModDstCount; ++d)
+    for (int d = 1; d < kDstSpread; ++d)                  // Spread needs a chord: voice_test.cpp
         for (float amt : {100.0f, -100.0f})
         {
             const bool plaits = (d >= kDstO1Harm && d <= kDstO2Morph) || d == kDstO1Aux || d == kDstO2Aux;
@@ -129,7 +129,7 @@ int main()
             for (float x : b) if (!std::isfinite(x) || std::fabs(x) > 20) { ++bad; break; }
             if (diff(a, b) < 1e-3) { ++dead; printf("  no effect: %s %+.0f\n", kModDstNames[d], amt); }
         }
-    std::snprintf(t, sizeof t, "%d destinations, %d without effect, %d broken", kModDstCount - 1, dead, bad);
+    std::snprintf(t, sizeof t, "%d destinations, %d without effect, %d broken", kDstSpread - 1, dead, bad);
     report("every_destination", dead == 0 && bad == 0, t);
 
     // ---- ADSR

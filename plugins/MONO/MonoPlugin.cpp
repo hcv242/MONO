@@ -183,7 +183,7 @@ protected:
         for (uint32_t m = 0; m <= midiCount; ++m)
         {
             const uint32_t until = (m < midiCount) ? std::min(midi[m].frame, frames) : frames;
-            if (until > pos) { fEngine.render(L + pos, until - pos); pos = until; }
+            if (until > pos) { fEngine.render(L + pos, until - pos, R + pos); pos = until; }
             if (m == midiCount) break;
 
             const MidiEvent& ev = midi[m];

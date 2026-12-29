@@ -130,7 +130,7 @@ int main()
     // every destination changes the sound in both directions, and stays finite and near the level the knobs alone can reach with every filter and type
     for (int dst = 1; dst < kModDstCount; ++dst)
     {
-        if (dst == kDstGlide || dst >= kDstAmpSustain) continue;               // need more than one held note: lane_test.cpp
+        if (dst == kDstGlide || dst >= kDstAmpSustain) continue;               // need more than one held note: lane_test.cpp, voice_test.cpp (Spread)
         double least = 1e9, peak = 0, knob = 0; bool finite = true;
         for (float amt : { -100.0f, 100.0f })
             for (int m = 0; m < kFilterCount; ++m)

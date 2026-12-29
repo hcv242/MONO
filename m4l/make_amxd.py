@@ -699,14 +699,15 @@ VST_NAMES.update({"Unison Voices": "Uni Voices", "Unison Phase": "Uni Phase", "U
 knob_at(x + 6,            ROW1_Y, "Unison Phase",  "Uni Phase", 0, 360, 60, 0, "PHASE", 9, "%.0f deg")
 knob_at(x + 6 + STEP,     ROW1_Y, "Unison Detune", "Uni Det", 0, 50, 12, 0, "DETUNE", 9, "%.0f ct")
 knob_at(x + 6 + 2 * STEP, ROW1_Y, "Unison Blend",  "Uni Blend", 0, 100, 100, 0, "BLEND", 5)
-label("VOICES", [x + 6, 110, 48, 13], size=8.5)
-menu("Unison Voices", "Uni Voices", [str(_n) for _n in range(2, 9)], 1, [x + 6, 123, 48, 17], fontsize=9.0)
-label("BEAT RATE", [x + 60, 110, 66, 13], size=8.5)
-menu("Unison Rate", "Uni Rate", DETUNES[1:], 2, [x + 60, 123, 66, 17], fontsize=9.0)
+label("VOICES", [x + 4, 110, 42, 13], size=8.5)
+menu("Unison Voices", "Uni Voices", [str(_n) for _n in range(2, 9)], 1, [x + 6, 123, 38, 17], fontsize=9.0)
+label("RATE", [x + 47, 110, 38, 13], size=8.5)
+menu("Unison Rate", "Uni Rate", DETUNES[1:], 2, [x + 47, 123, 38, 17], fontsize=9.0)
 # PLAY, along the bottom: how overlapping notes are played (same order as kPlayModeNames), the voices of Poly, and GLIDE:
 # off = only notes that overlap glide, on = every note does
 menu("Play Mode", "Play", ["Legato", "Retrig", "Poly"], 0, [x + 6, KEY_Y, 40, 12], fontsize=8.0)
 menu("Poly Voices", "Poly", ["%d Voices" % _n for _n in range(2, 9)], 6, [x + 48, KEY_Y, 44, 12], fontsize=8.0)
+knob_at(x + 6 + 2 * STEP, ROW2_Y, "Spread", "Spread", 0, 100, 0, 0, "SPREAD", 5)      # Poly: lowest note left, highest right
 toggle("Glide Mode", "Glide All", "GLIDE", 0, [x + 94, KEY_Y, 32, 12], size=8.0, offcolor=SLATE)
 
 # 2 ── FILTER: model, slope and LP / BP / HP in one menu
@@ -998,7 +999,7 @@ MOD_DESTS = ["Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", 
              "O1 Aux", "O2 Aux", "Osc 2 Phase", "Glide", "Filter Key", "Filter Vel", "Mud",
              "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
              "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
-             "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release"]
+             "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread"]
 LFO_SHAPES = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random"]
 LFO_RATES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
              "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
@@ -1451,7 +1452,9 @@ PRESET_ORDER = [
     # 1.2.1; "Osc 2 Semi" and "Osc 2 Cents" above are always OLD_TUNE since then
     "Osc 2 Tune",
     # 1.3.0
-    "Play Mode", "Poly Voices", "Glide Mode"]
+    "Play Mode", "Poly Voices", "Glide Mode",
+    # 1.4.0
+    "Spread"]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = dict(VIRTUAL)
 for _b in boxes:

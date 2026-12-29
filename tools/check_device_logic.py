@@ -128,7 +128,7 @@ gain_db = lambda g: max(-60.0, 20 * math.log10(max(g, 1e-6)))
 def near(a, b): return len(a) == len(b) and all(x == y if isinstance(x, str) or isinstance(y, str) else abs(x - y) <= 1e-6 * max(1, abs(y)) for x, y in zip(a, b))
 sim = Sim(set(coll))
 # every length released so far (1.0.1, 1.0.3 .. 1.0.9, 1.1.0, 1.2.0), and this one
-lengths = [len(defaults), 189, 183, 123, 114, 108, 107, 101, 77, 76, FIRST]
+lengths = [len(defaults), 193, 190, 189, 183, 123, 114, 108, 107, 101, 77, 76, FIRST]
 SEMI, CENTS, TUNE, NO_TUNE = 107, 108, 189, 0.01234567   # osc 2's semitones and cents, one value since 1.2.1
 STEPS = 43                                                 # Seq Steps: up to 32 before 1.1.0, 16 since
 for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer and back

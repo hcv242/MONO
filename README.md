@@ -61,7 +61,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   * `Phase Lock`: todas na mesma altura, presas ao osc 1. PHASE muda o timbre (2 saws a 180° = uma oitava acima); com um LFO em `Uni Phase` na mod matrix soa a PWM. Com vozes e fase que se cancelam (2 a 180° num seno, 3 a 120°) o som desaparece ou fica fino.
   * `Detune`: cópias espalhadas até ±DETUNE cents. PHASE é a fase com que começam. Com RESET desligado continuam de nota para nota.
   * `Drift`: cada cópia vagueia devagar até ±DETUNE cents, como VCOs antigos.
-  * `Beat Sync`: cópias a um número fixo de Hz umas das outras: o som repete-se uma vez por BEAT RATE, em qualquer nota, preso à posição da música.
+  * `Beat Sync`: cópias a um número fixo de Hz umas das outras: o som repete-se uma vez por RATE, em qualquer nota, preso à posição da música.
   * `Octaves`, `Fifths`, `Harmonics`: razões exactas (oitavas acima e abaixo; quintas e oitavas; harmónicos 2 a 8), presas em fase ao osc 1.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
@@ -78,6 +78,8 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   * `Retrig`: cada nota recomeça os envelopes e o oscilador, mesmo com teclas sobrepostas, e desliza a partir do pitch que se ouve. Ao largar a última tecla com outras em baixo, volta à anterior sem recomeçar.
   * `Poly`: até `Poly Voices` (2 a 8) notas. Cada tecla acaba a sua nota, com o seu release. Quando faltam vozes, sai primeiro a mais antiga das que já foram largadas, depois a mais antiga. A mesma tecla outra vez substitui a sua nota.
     Cada voz tem os seus envelopes, filtro, drive, osciladores (Plaits também), bend, pressão, slide e, com Retrig, LFOs e lanes. O nível não é compensado: um acorde soa mais alto do que uma nota. O CPU sobe com as vozes.
+  * `Spread` (knob SPREAD, 0 … 100 %, só em `Poly`): espalha as notas do acorde no estéreo, por ordem de altura: a mais grave à esquerda, a do meio ao centro, a mais aguda à direita, as outras entre elas em passos iguais. A 100 % as pontas ficam só num lado. Uma nota sozinha fica ao centro.
+    Contam as teclas em baixo. Uma nota nova reposiciona as outras (em cerca de 30 ms); largar uma tecla não mexe em nada.
   * Botão GLIDE (`Glide Mode`): desligado, só deslizam as notas sobrepostas; ligado (`Always`), todas deslizam a partir da última nota, no tempo do knob GLIDE do OSC.
 * **Legato e glide** (Play Mode `Legato`): uma nota tocada enquanto outra tecla ainda está em baixo
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
@@ -128,6 +130,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Filter Key, Filter Vel | +100 % |
 | Mud | +24 dB (negativo: mais corte) |
 | Pitch Depth | +48 meios-tons |
+| Spread | +100 % |
 | Amp / Flt / Pit A Curve e D Curve | do meio ao fim do knob |
 
 **LFOs**: Sine, Triangle, Saw Up, Saw Down, Square ou Random (um valor novo em cada ciclo). O ritmo é uma divisão do tempo (8 Bars … 1/32) ou fixo
@@ -208,6 +211,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Uni Blend | 0 … 100 % | nível das cópias em relação ao osc 1 |
 | Play | Play Mode | Legato, Retrig, Poly | por defeito Legato |
 | | Poly Voices | 2 … 8 | só em Poly; por defeito 8 |
+| | Spread | 0 … 100 % | acorde espalhado no estéreo; por defeito 0 |
 | | Glide Mode | Legato, Always | Always = todas as notas deslizam |
 | Mod matrix | LFO1/2 Shape, Rate, Retrig | | ver Mod matrix |
 | | Mod1 … Mod6 Src, Dst, Amt | origem, destino, ±100 % | por defeito Off |

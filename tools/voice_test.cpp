@@ -20,18 +20,19 @@ static Ev on(double t, int note, int ch = 0) { return { t, [=](Engine& e) { e.no
 static Ev off(double t, int note, int ch = 0) { return { t, [=](Engine& e) { e.noteOff(note, ch); } }; }
 static Ev par(double t, int p, float v) { return { t, [=](Engine& e) { e.params[p] = v; } }; }
 
-static Buf play(int mode, const Fn& set, std::vector<Ev> evs, double seconds = 1)
+static Buf play(int mode, const Fn& set, std::vector<Ev> evs, double seconds = 1, Buf* right = nullptr)
 {
     Engine e; e.setSampleRate(sr);
     e.params[pPhaseReset] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pWave] = kWaveSine; e.params[pAmpDecay] = kAmpDecayInf;
     e.params[pVelSens] = 0; e.params[pPlayMode] = float(mode);
     set(e);
     Buf x(size_t(seconds * sr)); size_t next = 0;
+    if (right) right->resize(x.size());
     for (int p = 0; p < int(x.size()); p += 48)
     {
         e.setTransport(false, 0, 120.0);
         for (; next < evs.size() && evs[next].t * sr < p + 1; ++next) evs[next].f(e);
-        e.render(&x[size_t(p)], 48);
+        e.render(&x[size_t(p)], 48, right ? &(*right)[size_t(p)] : nullptr);
     }
     return x;
 }
@@ -158,6 +159,35 @@ int main()
     {   // free running: the notes of a chord don't all start in the same place
         const Buf x = play(kPlayPoly, [](Engine& e) { e.params[pPhaseReset] = 0; e.params[pWave] = 2; }, { on(0, 48), on(0, 55), on(0, 64), { 0.5, [](Engine& e) { e.allNotesOff(); } } }, 1);
         report("free_running_and_all_off", finite(x) && tone(x, midi(55), 0.1, 0.45) > 0.05 && tone(x, midi(55), 0.6, 0.95) < 1e-4);
+    }
+    {   // Spread: lowest left, middle in the centre, highest right, in any order of playing
+        const Fn wide = [](Engine& e) { e.params[pSpread] = 100; }, half = [](Engine& e) { e.params[pSpread] = 50; };
+        const auto balance = [&](const Buf& l, const Buf& r, int n, double t0, double t1) {     // -1 left .. 1 right
+            const double a = tone(l, midi(n), t0, t1), b = tone(r, midi(n), t0, t1); return (std::atan2(b, a) - M_PI / 4) / (M_PI / 4); };
+        const auto near = [](double a, double b) { return std::fabs(a - b) < 0.02; };
+        Buf r;
+        Buf l = play(kPlayPoly, wide, { on(0, 64), on(0, 48), on(0, 55) }, 1, &r);
+        snprintf(t, sizeof t, "low %.2f, middle %.2f, high %.2f", balance(l, r, 48, 0.3, 0.9), balance(l, r, 55, 0.3, 0.9), balance(l, r, 64, 0.3, 0.9));
+        report("spread_places", near(balance(l, r, 48, 0.3, 0.9), -1) && near(balance(l, r, 55, 0.3, 0.9), 0) && near(balance(l, r, 64, 0.3, 0.9), 1), t);
+        const double power = std::hypot(tone(l, midi(48), 0.3, 0.9), tone(r, midi(48), 0.3, 0.9)) / (std::sqrt(2.0) * one);
+        l = play(kPlayPoly, half, { on(0, 48), on(0, 55), on(0, 60), on(0, 64) }, 1, &r);
+        report("spread_half_four_notes", near(balance(l, r, 48, 0.3, 0.9), -0.5) && near(balance(l, r, 55, 0.3, 0.9), -1 / 6.0) && near(balance(l, r, 60, 0.3, 0.9), 1 / 6.0) && near(balance(l, r, 64, 0.3, 0.9), 0.5));
+        report("spread_same_power", std::fabs(power - 1) < 0.02);
+        l = play(kPlayPoly, wide, { on(0, 48), off(0.5, 48), on(0.5, 60) }, 1, &r);
+        report("spread_one_note_centre", diff(l, r) == 0);
+        bool same = true;
+        for (int m : { kPlayLegato, kPlayRetrig }) { l = play(m, wide, { on(0, 48), on(0.2, 55), on(0.4, 64) }, 1, &r); same = same && diff(l, r) == 0; }
+        report("spread_mono_modes_centre", same);
+        l = play(kPlayPoly, none, { on(0, 48), on(0, 64) }, 1, &r);
+        report("spread_off_is_mono", diff(l, r) == 0 && diff(l, play(kPlayPoly, none, { on(0, 48), on(0, 64) })) == 0);
+        l = play(kPlayPoly, wide, { on(0, 48), on(0.2, 55), on(0.4, 64), off(0.6, 64) }, 1.2, &r);
+        report("spread_note_by_note", near(balance(l, r, 48, 0.02, 0.19), 0) && near(balance(l, r, 55, 0.3, 0.39), 1) && near(balance(l, r, 55, 0.7, 1.1), 0) && near(balance(l, r, 48, 0.7, 1.1), -1)
+               && maxStep(l) < 3 * 1.42 * one * 2 * M_PI * midi(64) / sr && maxStep(r) < 3 * 1.42 * one * 2 * M_PI * midi(64) / sr);
+        l = play(kPlayPoly, [](Engine& e) { e.params[pSpread] = 100; e.params[pBellGain] = -12; }, { on(0, 48), on(0, 64), off(0.3, 48), off(0.3, 64), on(0.7, 55) }, 1.2, &r);
+        double d = 0; for (size_t i = size_t(1.0 * sr); i < l.size(); ++i) d = std::max(d, double(std::fabs(l[i] - r[i])));
+        report("spread_back_to_centre", d < 1e-6 && maxStep(l) < 0.1 && maxStep(r) < 0.1);
+        l = play(kPlayPoly, [](Engine& e) { e.params[pMod1Src] = kSrcVelocity; e.params[pMod1Dst] = kDstSpread; e.params[pMod1Amt] = 100; }, { on(0, 48), on(0, 64) }, 1, &r);
+        report("spread_as_destination", near(balance(l, r, 48, 0.3, 0.9), -100 / 127.0) && near(balance(l, r, 64, 0.3, 0.9), 100 / 127.0));
     }
     for (int k = 0; k < 2; ++k)
     {   // work of 8 voices

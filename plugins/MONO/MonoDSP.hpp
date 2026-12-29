@@ -76,6 +76,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pOsc2Tune,         // OSC 2: osc 2's pitch against osc 1 in semitones, with decimals for the cents (Osc 2 Octave adds 12)
     // VOICE: how notes that overlap are played
     pPlayMode, pPolyVoices, pGlideMode,
+    pSpread,            // the notes of a chord from left (lowest) to right (highest)
     kParamCount
 };
 static constexpr int kSeqMaxSteps = 16;
@@ -131,6 +132,7 @@ enum ModDest {
     kDstAmpAttack, kDstFilterAttack, kDstPitchAttack, kDstPitchDecay, kDstPitchDepth,
     kDstAmpACurve, kDstAmpDCurve, kDstFilterACurve, kDstFilterDCurve, kDstPitchACurve, kDstPitchDCurve,
     kDstAmpSustain, kDstAmpRelease, kDstFilterSustain, kDstFilterRelease, kDstPitchSustain, kDstPitchRelease,
+    kDstSpread,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
@@ -141,7 +143,7 @@ static const char* const kModDstNames[kModDstCount] = {
     "O1 Aux", "O2 Aux", "Osc 2 Phase", "Glide", "Filter Key", "Filter Vel", "Mud",
     "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
     "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
-    "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release"
+    "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread"
 };
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
 static const float kModScale[kModDstCount] = {
@@ -158,7 +160,8 @@ static const float kModScale[kModDstCount] = {
     1, 100, 100, 24,   // the knob's travel (kDstGlide and the times below), %, %, dB
     1, 1, 1, 1, 48,    // the knobs' travel, semitones
     1, 1, 1, 1, 1, 1,  // curves: from the middle to the end of the knob
-    1, 1, 1, 1, 1, 1   // the knobs' travel
+    1, 1, 1, 1, 1, 1,  // the knobs' travel
+    1                  // 0..1
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -413,6 +416,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "play_mode",    "Play Mode",         "",   0, kPlayModeCount - 1, 0, 0, true },
     { "poly_voices",  "Poly Voices",       "",   2, kMaxPoly, kMaxPoly, 0, true },
     { "glide_mode",   "Glide Mode",        "",   0, 1, 0,        0, true  },
+    { "spread",       "Spread",            "%",  0, 100, 0,      0, false },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -1602,6 +1606,7 @@ struct Voice {
     float polyPressure = 0, sWheel = 0, sPressure = 0, sSlide = 0;
     Lfo lfo[2];                // with Retrig on
     LaneNow lane[kLanes];      // in Retrig and Once
+    float place = 0, pan = 0;  // its place in the chord, -1 (left) .. 1 (right), and where it sounds now
     bool fresh = true;         // no sample made yet
     bool released() const { return amp.stage == Envelope::kRelease; }
     bool sounding() const { return active && !choking && !amp.done(); }
@@ -1625,6 +1630,7 @@ public:
         for (auto& v : fVoices) { v.active = false; v.filter.reset(); v.sat.reset(); }
         fDec.reset();
         fBell.reset();
+        fWide = false; fSame = 0;
         fSmoothInit = false;
         for (int o = 0; o < 2; ++o)
             for (int q = 0; q < kMaxPoly; ++q) { fPlaits[o][q].reset(); fPlaitsOwner[o][q] = nullptr; }
@@ -1759,6 +1765,7 @@ public:
         v.lastBend = v.bendS = fBendS;
         v.polyPressure = 0.0f;
         v.fresh = true;
+        v.place = 0.0f;
         v.player = 0;
         if (poly)                          // a set of Plaits models nobody needs; else one whose note is fading out
         {
@@ -1830,6 +1837,23 @@ public:
         v.tone.reset();
         v.choke = 1.0f; v.choking = false; v.silentCount = 0;
         v.age = ++fAgeCounter;
+        if (poly) spreadChord();
+    }
+
+    // Spread: the keys held now, from the lowest (left) to the highest (right) in even steps; a single one is in the middle.
+    // Only a new note moves the others: letting go of a key leaves every note where it is.
+    void spreadChord()
+    {
+        Voice* chord[kMaxVoices]; int count = 0;
+        for (auto& v : fVoices)
+        {
+            if (!v.sounding()) continue;
+            bool held = false;
+            for (int i = 0; i < fHeldCount; ++i) held = held || (fHeld[i] == v.note && fHeldCh[i] == v.channel);
+            if (held) chord[count++] = &v;
+        }
+        std::sort(chord, chord + count, [](const Voice* a, const Voice* b) { return a->note != b->note ? a->note < b->note : a->age < b->age; });
+        for (int i = 0; i < count; ++i) chord[i]->place = count > 1 ? 2.0f * i / (count - 1) - 1.0f : 0.0f;
     }
 
     // ---- Plaits waves. Each oscillator has a set of models (in Poly one for each voice), played by the newest note, as on the module (so strings ring
@@ -2138,9 +2162,11 @@ public:
         return k;
     }
 
-    // renders mono into out (adds nothing; overwrites)
-    void render(float* out, uint32_t frames)
+    // overwrites out with the left side and outR with the right one. Without outR it renders mono, with Spread off.
+    void render(float* out, uint32_t frames, float* outR = nullptr)
     {
+        const float tSpread = outR ? params[pSpread] * 0.01f : 0.0f;
+        const float panA = float(1.0 - mm::exp(-1.0 / (0.010 * fSr)));
         // smoothed targets
         const float tOsc = dbToGain(params[pOscLevel]);
         const float tSub = dbToGain(params[pSubLevel]);
@@ -2232,6 +2258,7 @@ public:
             for (auto& v : fVoices)
             {
                 if (!isPoly && v.active && &v != cur) v.choking = true;
+                if (!isPoly) v.place = 0.0f;
                 if (!isPoly) continue;
                 v.bendS = fBendS;
                 for (int l = 0; l < 2; ++l) v.lfo[l] = fLfo[l];
@@ -2411,6 +2438,10 @@ public:
             // each voice's knobs with its modulation added, limited to the knob's range
             ModKnobs knobs[kMaxVoices];
             ToneNow tones[kMaxVoices];
+            float panL[kMaxVoices], panR[kMaxVoices];   // 1 in the middle, equal power towards the sides
+            bool panned = false;
+            sSpread += (tSpread - sSpread) * a;
+            if (std::fabs(tSpread - sSpread) < 1e-5f) sSpread = tSpread;
             for (int vi = 0; vi < kMaxVoices; ++vi)
                 if (fVoices[vi].active)
                 {
@@ -2418,7 +2449,17 @@ public:
                     knobs[vi].osc2 *= sSyncOn;
                     const float toneMod = isPoly ? fVoices[vi].mod[kDstDriveTone] : 0.0f;
                     tones[vi] = toneMod == 0.0f ? sharedTone : toneAt(std::clamp(sTone + toneMod, -100.0f, 100.0f));
-                    fVoices[vi].fresh = false;
+                    Voice& pv = fVoices[vi];
+                    const float to = outR ? pv.place * std::clamp(sSpread + pv.mod[kDstSpread], 0.0f, 1.0f) : 0.0f;
+                    pv.pan = pv.fresh || std::fabs(to - pv.pan) < 1e-5f ? to : pv.pan + (to - pv.pan) * panA;
+                    panL[vi] = panR[vi] = 1.0f;
+                    if (pv.pan != 0.0f)
+                    {
+                        const double t = (1.0 + double(pv.pan)) * kPi * 0.25;
+                        panL[vi] = float(1.4142135623730951 * mm::sin(0.5 * kPi - t)); panR[vi] = float(1.4142135623730951 * mm::sin(t));
+                        panned = true;
+                    }
+                    pv.fresh = false;
                     if (!fVoices[vi].choking)     // a Plaits wave was chosen during the note
                         for (int o = 0; o < 2; ++o)
                             if ((o ? model2 : model1) >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], -1.0);
@@ -2426,13 +2467,16 @@ public:
                     fVoices[vi].osc2Ratio = fSync ? mm::exp2((sOsc2St + move) / 12.0) : move != 0.0 ? osc2Ratio * mm::exp2(move / 12.0) : osc2Ratio;
                 }
 
+            // the right side has its own Mud and decimator only while it differs from the left
+            if (panned && !fWide) { fWide = true; fDecR = fDec; fBellR = fBell; }
+            if (fWide && bellOn) { fBellR.b0 = fBell.b0; fBellR.b1 = fBell.b1; fBellR.b2 = fBell.b2; fBellR.a1 = fBell.a1; fBellR.a2 = fBell.a2; }
             for (int os = 0; os < kOversample; ++os)
             {
             // the free-running oscillator keeps turning between notes, at the last note's pitch
             Oscillator::advance(fFree, std::min(fFreeHz / osSr, 0.5));
             fBeatPhase += beatInc; if (fBeatPhase >= 1.0) fBeatPhase -= 1.0;
             fUniBeat += uniBeatInc; if (fUniBeat >= 1.0) fUniBeat -= 1.0;
-            float mix = 0.0f;
+            float mix = 0.0f, mixR = 0.0f;
             for (int vi = 0; vi < kMaxVoices; ++vi)
             {
                 Voice& v = fVoices[vi];
@@ -2548,11 +2592,18 @@ public:
                     if (std::fabs(s) < 1e-5f) { if (++v.silentCount > 2048 * kOversample) { v.active = false; } }
                     else v.silentCount = 0;
                 }
-                mix += s;
+                mix += s * panL[vi]; mixR += s * panR[vi];
             }
             fDec.push(bellOn ? fBell.process(mix) : mix);
+            if (fWide) fDecR.push(bellOn ? fBellR.process(mixR) : mixR);
             }
             out[n] = float(fDec.output()) * sOut * outSign;
+            if (outR)
+            {
+                outR[n] = fWide ? float(fDecR.output()) * sOut * outSign : out[n];
+                if (fWide) fSame = panned || std::fabs(out[n] - outR[n]) > 1e-7f ? 0 : fSame + 1;
+                if (fSame > 4096) { fWide = false; fSame = 0; }
+            }
         }
         if (bendVoice)                                    // for the next free-running note
             for (int c = 0; c < kUniMax - 1; ++c)
@@ -2601,6 +2652,10 @@ private:
     int fLastNote = -1;
     bool fPolyNow = false;
     int fHeldCount = 0;
+    float sSpread = 0;
+    bool fWide = false; int fSame = 0;      // left and right differ; samples since they stopped to
+    Decimator fDecR;
+    Bell fBellR;
     Decimator fDec;
     Bell fBell;
     float sBellF = 300, sBellG = 0, sBellQ = 1;
