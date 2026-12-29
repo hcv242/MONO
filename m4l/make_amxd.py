@@ -595,7 +595,7 @@ def swap_knobs(menu_id, first, own, plaits, moved=()):
         connect(sl, on, ms, 0); connect(ms, 0, tp, 0)
     for b in plaits: b["presentation_rect"] = [b["presentation_rect"][0] + SWAP_PARK] + list(b["presentation_rect"][1:])
 swap_knobs(km, len(WAVES) - 24, _shown(OWN_FIRST, PLAITS_FIRST), _shown(PLAITS_FIRST, len(boxes)))
-knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # legato is always on; legato notes slide
+knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # overlapping notes slide; with GLIDE on, all do
 # bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
 KEY_Y = CAP2 + 12
 def _restyle(bid, **kw):
@@ -690,7 +690,7 @@ toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 68, KEY_Y, 58, 12], size=8.0, 
 # 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
 x = 276; w = 132
-section("UNISON", x, w)
+section("UNISON / PLAY", x, w)
 UNI_MODES = ["Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"]
 um = menu("Unison", "Unison", UNI_MODES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(um, len(UNI_MODES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
@@ -703,6 +703,11 @@ label("VOICES", [x + 6, 110, 48, 13], size=8.5)
 menu("Unison Voices", "Uni Voices", [str(_n) for _n in range(2, 9)], 1, [x + 6, 123, 48, 17], fontsize=9.0)
 label("BEAT RATE", [x + 60, 110, 66, 13], size=8.5)
 menu("Unison Rate", "Uni Rate", DETUNES[1:], 2, [x + 60, 123, 66, 17], fontsize=9.0)
+# PLAY, along the bottom: how overlapping notes are played (same order as kPlayModeNames), the voices of Poly, and GLIDE:
+# off = only notes that overlap glide, on = every note does
+menu("Play Mode", "Play", ["Legato", "Retrig", "Poly"], 0, [x + 6, KEY_Y, 40, 12], fontsize=8.0)
+menu("Poly Voices", "Poly", ["%d Voices" % _n for _n in range(2, 9)], 6, [x + 48, KEY_Y, 44, 12], fontsize=8.0)
+toggle("Glide Mode", "Glide All", "GLIDE", 0, [x + 94, KEY_Y, 32, 12], size=8.0, offcolor=SLATE)
 
 # 2 ── FILTER: model, slope and LP / BP / HP in one menu
 x = 192 + DX; w = 132
@@ -1444,7 +1449,9 @@ PRESET_ORDER = [
     # 1.2.0
     "Amp Sustain", "Amp Release", "Filter Sustain", "Filter Release", "Pitch Sustain", "Pitch Release",
     # 1.2.1; "Osc 2 Semi" and "Osc 2 Cents" above are always OLD_TUNE since then
-    "Osc 2 Tune"]
+    "Osc 2 Tune",
+    # 1.3.0
+    "Play Mode", "Poly Voices", "Glide Mode"]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = dict(VIRTUAL)
 for _b in boxes:

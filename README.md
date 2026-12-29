@@ -1,6 +1,6 @@
 # MONO
 
-Sintetizador de baixo monofónico (basslines): um oscilador com seis formas de onda e um sub-oscilador. Não usa samples nem ficheiros externos.
+Sintetizador de baixo (basslines), monofónico ou com até 8 vozes: um oscilador com seis formas de onda e um sub-oscilador. Não usa samples nem ficheiros externos.
 Feito com o [DPF](https://github.com/DISTRHO/DPF), por isso é leve: um único `.cpp` de invólucro + um header de DSP.
 Formato gerado: **VST3** (só VST3; se tiver instalado um `MONO.vst`, `.clap` ou `.lv2` antigo, apague-o, porque o Max pode carregar o VST2 em vez do VST3).
 
@@ -74,9 +74,14 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Em `Per Note` cada nota tocada avança um passo, a partir do passo 1 quando o transporte arranca. Parado não há posição da música, por isso avança também um passo por nota.
   As notas legato não reiniciam o oscilador, por isso não mudam de fase (mas em `Per Note` gastam o seu passo).
   No device, desenha as barras com o rato (saltos de 5°) ou escolhe um passo em STEP e escreve a fase exacta em PHASE. O menu PRESETS preenche os 16 passos com um padrão (rampas, 0 180, Tresillo, Son Clave, Random…).
-* **Legato e glide**: o legato está sempre ligado. Uma nota tocada enquanto outra tecla ainda está em baixo
+* **Play Mode** (menu em baixo no módulo UNISON / PLAY): `Legato` (por defeito) e `Retrig` tocam uma nota de cada vez; `Poly` toca acordes.
+  * `Retrig`: cada nota recomeça os envelopes e o oscilador, mesmo com teclas sobrepostas, e desliza a partir do pitch que se ouve. Ao largar a última tecla com outras em baixo, volta à anterior sem recomeçar.
+  * `Poly`: até `Poly Voices` (2 a 8) notas. Cada tecla acaba a sua nota, com o seu release. Quando faltam vozes, sai primeiro a mais antiga das que já foram largadas, depois a mais antiga. A mesma tecla outra vez substitui a sua nota.
+    Cada voz tem os seus envelopes, filtro, drive, osciladores (Plaits também), bend, pressão, slide e, com Retrig, LFOs e lanes. O nível não é compensado: um acorde soa mais alto do que uma nota. O CPU sobe com as vozes.
+  * Botão GLIDE (`Glide Mode`): desligado, só deslizam as notas sobrepostas; ligado (`Always`), todas deslizam a partir da última nota, no tempo do knob GLIDE do OSC.
+* **Legato e glide** (Play Mode `Legato`): uma nota tocada enquanto outra tecla ainda está em baixo
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
-  Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide.
+  Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide (com GLIDE ligado, deslizam).
   Ao largar a última tecla com outras ainda em baixo, volta (com glide) à anterior.
 * **MPE e pitch bend**: o device Max for Live vem com MPE ligado, por isso os envelopes de pitch por nota
   do Live (Note Expression > Pitch Bend nos clips) e os controladores MPE dobram a nota que está a tocar.
@@ -85,7 +90,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   desliza a partir do pitch que se ouve, com o bend da nota anterior), o osc 2 (o batimento mantém-se) e o
   key tracking do filtro, e passa pelo mesmo atraso de 3 ms das notas, por isso fica alinhado com elas.
   No plugin VST3 sozinho, liga "MPE" no menu de contexto do plugin no Live.
-* **Monofónico**: só soa uma nota de cada vez (a última tocada). Ao largar a última tecla começa o release dos três envelopes; com Amp Release a 0 a nota acaba logo (fade de 3 ms para não dar clique).
+* **Monofónico** (`Legato` e `Retrig`): só soa uma nota de cada vez (a última tocada). Ao largar a última tecla começa o release dos três envelopes; com Amp Release a 0 a nota acaba logo (fade de 3 ms para não dar clique).
 * **Envelopes** (botão ENV): AMP, FILTER e PITCH são ADSR, um em cada separador. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
 * **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Com Sustain acima de 0, o release começa sozinho no fim do decay. Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas. Com o Amp Decay em **inf**, a nota fica a soar até à próxima nota.
 
@@ -168,7 +173,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |
 | | Osc Phase | 0 … 360° | fase de arranque quando o Phase Reset está ligado |
-| | Glide | 0 … 2000 **ms** | só nas notas legato |
+| | Glide | 0 … 2000 **ms** | só nas notas sobrepostas; em todas com `Glide Mode` em Always |
 | | Tune | ±24 st | |
 | | Velocity Sens | 0 … 100 % | |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
@@ -201,6 +206,9 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Uni Detune | 0 … 50 cents | só em Detune e Drift |
 | | Uni Rate | 4 Bars … 1/32 | só em Beat Sync |
 | | Uni Blend | 0 … 100 % | nível das cópias em relação ao osc 1 |
+| Play | Play Mode | Legato, Retrig, Poly | por defeito Legato |
+| | Poly Voices | 2 … 8 | só em Poly; por defeito 8 |
+| | Glide Mode | Legato, Always | Always = todas as notas deslizam |
 | Mod matrix | LFO1/2 Shape, Rate, Retrig | | ver Mod matrix |
 | | Mod1 … Mod6 Src, Dst, Amt | origem, destino, ±100 % | por defeito Off |
 | Lanes | Lane1 … Lane3 Dst, Amt, Rate, Mode | destino, ±100 %, duração, Loop / Retrig / Once | por defeito Off |

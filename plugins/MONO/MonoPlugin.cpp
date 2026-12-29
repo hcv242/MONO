@@ -20,7 +20,7 @@ public:
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (12 waveforms + sub + tempo-synced detuned copy + unison), amp/filter/pitch envelopes, multimode filter, drive, mod matrix with two LFOs and three multi-point envelopes."; }
+    const char* getDescription() const override { return "Bassline synth, monophonic (legato or retrig) or with up to 8 voices: oscillator (12 waveforms + sub + tempo-synced detuned copy + unison), amp/filter/pitch envelopes, multimode filter, drive, mod matrix with two LFOs and three multi-point envelopes."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(MONO_VERSION_MAJOR, MONO_VERSION_MINOR, MONO_VERSION_MICRO); }
@@ -66,6 +66,8 @@ protected:
         case pUniMode:     setEnum(kUniModeCount, [](int i) { return String(kUniModeNames[i]); }); break;
         case pUniRate:     setEnum(kDetuneCount - 1, [](int i) { return String(kDetuneNames[i + 1]); }); break;
         case pOsc2Detune:  setEnum(kDetuneCount, [](int i) { return String(kDetuneNames[i]); }); break;
+        case pPlayMode:    setEnum(kPlayModeCount, [](int i) { return String(kPlayModeNames[i]); }); break;
+        case pGlideMode:   setEnum(2, [](int i) { return String(kGlideModeNames[i]); }); break;
         case pSeqRate:     setEnum(kSeqRateCount, [](int i) { return String(kSeqRateNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
         case pAmpDecay: {   // the top of the range holds forever: show it as "inf" (any other value stays a number)
@@ -197,7 +199,7 @@ protected:
             else if (status == 0xD0 && ev.size >= 2)
                 fEngine.pressure(ch, ev.data[1] & 0x7F);
             else if (status == 0xA0 && ev.size >= 3)
-                fEngine.pressure(ch, ev.data[2] & 0x7F);
+                fEngine.polyPressure(ch, ev.data[1], ev.data[2] & 0x7F);
             else if (status == 0xB0 && ev.size >= 3)
                 fEngine.controlChange(ch, ev.data[1], ev.data[2]);
         }

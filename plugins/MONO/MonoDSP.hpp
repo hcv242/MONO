@@ -16,7 +16,8 @@ namespace mono {
 
 static constexpr double kPi = 3.14159265358979323846;
 static constexpr int kRootNote = 31;   // G1 (49 Hz) with C4 = 60: the note the oscillator plays with key track off
-static constexpr int kMaxVoices = 4;
+static constexpr int kMaxVoices = 16;      // room for the notes that sound (up to kMaxPoly) and those fading out
+static constexpr int kMaxPoly = 8;
 
 // ---------------------------------------------------------------- parameters
 
@@ -73,9 +74,20 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pLanePoint1, pLanePointLast = pLanePoint1 + 3 * 16 * 3 - 1,
     pAmpSustain, pAmpRelease, pFSustain, pFRelease, pPSustain, pPRelease,   // ENVELOPES, with pAmpAttack above
     pOsc2Tune,         // OSC 2: osc 2's pitch against osc 1 in semitones, with decimals for the cents (Osc 2 Octave adds 12)
+    // VOICE: how notes that overlap are played
+    pPlayMode, pPolyVoices, pGlideMode,
     kParamCount
 };
 static constexpr int kSeqMaxSteps = 16;
+
+enum PlayMode {
+    kPlayLegato = 0,    // one note at a time. A note played while a key is held takes over the one that sounds: no new attack
+    kPlayRetrig,        // one note at a time, every note has its own attack
+    kPlayPoly,          // up to Poly Voices notes at the same time
+    kPlayModeCount
+};
+static const char* const kPlayModeNames[kPlayModeCount] = { "Legato", "Retrig", "Poly" };
+static const char* const kGlideModeNames[2] = { "Legato", "Always" };   // glide only while a key is held, or from every note to the next
 
 // ---- LANES: three multi-point envelopes, drawn in the sequencer panel. Each has its own destination and amount, and is
 // also a source of the mod matrix.
@@ -397,6 +409,10 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "penv_sustain", "Pit Sustain",       "%",  0, 100, 0,      0, false },
     { "penv_release", "Pit Release",       "ms", 0, 5000, 60,    3, false },
     { "osc2_tune",    "Osc 2 Tune",        "st", -24, 24, 0,     0, false },   // OSC 2
+    // VOICE
+    { "play_mode",    "Play Mode",         "",   0, kPlayModeCount - 1, 0, 0, true },
+    { "poly_voices",  "Poly Voices",       "",   2, kMaxPoly, kMaxPoly, 0, true },
+    { "glide_mode",   "Glide Mode",        "",   0, 1, 0,        0, true  },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -1545,6 +1561,9 @@ struct Decimator {
     }
 };
 
+struct Lfo { double pos = 0; uint32_t seed = 0; float out = 0; };   // pos in cycles; out: value, edges rounded over 1 ms
+struct LaneNow { double pos = 0; float out = 0; };                  // the same for a lane
+
 struct Voice {
     bool active = false;
     int note = 0;
@@ -1577,6 +1596,15 @@ struct Voice {
     double t808Ms = 0;         // time since the note started, for the 808 Sine pitch drop
     Saturator sat;
     ToneShelf tone;
+    // Poly: what the notes share in the mono modes, each has for itself
+    int player = 0;            // its set of Plaits models
+    double bendS = 0;          // smoothed bend
+    float polyPressure = 0, sWheel = 0, sPressure = 0, sSlide = 0;
+    Lfo lfo[2];                // with Retrig on
+    LaneNow lane[kLanes];      // in Retrig and Once
+    bool fresh = true;         // no sample made yet
+    bool released() const { return amp.stage == Envelope::kRelease; }
+    bool sounding() const { return active && !choking && !amp.done(); }
 };
 
 // ---------------------------------------------------------------- engine
@@ -1598,7 +1626,8 @@ public:
         fDec.reset();
         fBell.reset();
         fSmoothInit = false;
-        for (int o = 0; o < 2; ++o) { fPlaits[o].reset(); fPlaitsOwner[o] = nullptr; }
+        for (int o = 0; o < 2; ++o)
+            for (int q = 0; q < kMaxPoly; ++q) { fPlaits[o][q].reset(); fPlaitsOwner[o][q] = nullptr; }
         for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; fWheel[c] = fPressure[c] = fSlide[c] = 0.0f; }
         fBendS = 0.0;
         for (Lfo& l : fLfo) l = Lfo();
@@ -1619,8 +1648,16 @@ public:
         fBend[channel] = bendSt(channel, value14);
     }
 
-    // channel pressure, or the poly pressure of a note (MONO plays one note, so both are the channel's pressure)
     void pressure(int channel, int value) { fPressure[channel & 15] = value / 127.0f; }
+    // the pressure of one key: with one note at a time it is the same as the channel's
+    void polyPressure(int channel, int note, int value)
+    {
+        if (!poly()) { pressure(channel, value); return; }
+        for (auto& v : fVoices) if (v.sounding() && v.note == note && v.channel == (channel & 15)) v.polyPressure = value / 127.0f;
+    }
+
+    int playMode() const { return std::clamp(int(params[pPlayMode] + 0.5f), 0, kPlayModeCount - 1); }
+    bool poly() const { return playMode() == kPlayPoly; }
 
     void controlChange(int channel, int cc, int value)
     {
@@ -1655,27 +1692,62 @@ public:
     void noteOn(int note, int velocity, int channel = 0)
     {
         channel &= 15;
-        // legato (always on): a note played while another key is still held doesn't restart
+        // Legato: a note played while another key is still held doesn't restart
         // the envelopes or the oscillator; the pitch glides to the new note over the Glide time
+        const int play = playMode();
+        const bool poly = play == kPlayPoly;
         const bool keyHeld = fHeldCount > 0;
         pushHeld(note, channel);
         const int seqStep = seqStepForNote();   // every note counts, so a legato note uses up its step too
-        if (keyHeld)
+        if (keyHeld && play == kPlayLegato)
         {
             if (Voice* cur = currentVoice()) { glideTo(*cur, note, channel); return; }
         }
 
-        // choke voices that are still sounding (mono, but with a click-free fade)
-        Voice* slot = nullptr;
-        for (auto& v : fVoices)
+        // where a glide comes from: the pitch heard now, or the last note's
+        double from = note;
+        if (params[pGlideMode] > 0.5f || (keyHeld && play != kPlayLegato))
         {
-            if (v.active && !v.choking) v.choking = true;
+            if (const Voice* cur = currentVoice()) from = gliding(*cur) + (poly ? 0.0 : fBendS - bendFor(channel));
+            else if (fLastNote >= 0) from = fLastNote;
         }
+        fLastNote = note;
+
+        // choke what has to go, with a click-free fade: in the mono modes every voice, in Poly the same key's last note and,
+        // when all voices are taken, the oldest one (a released one first)
+        Voice* slot = nullptr;
+        if (!poly)
+        {
+            for (auto& v : fVoices)
+            {
+                if (v.active && !v.choking) v.choking = true;
+            }
+        }
+        else
+        {
+            for (auto& v : fVoices) if (v.sounding() && v.note == note && v.channel == channel) v.choking = true;
+            const int limit = std::clamp(int(params[pPolyVoices] + 0.5f), 2, kMaxPoly);
+            for (;;)
+            {
+                int count = 0; Voice* oldest = nullptr;
+                for (auto& v : fVoices)
+                {
+                    if (!v.sounding()) continue;
+                    ++count;
+                    if (!oldest || (v.released() != oldest->released() ? v.released() : v.age < oldest->age)) oldest = &v;
+                }
+                if (count < limit) break;
+                oldest->choking = true;
+            }
+        }
+        bool alone = true;                 // nothing else sounds that a jump of a shared phase could disturb
+        if (poly) for (auto& v : fVoices) if (v.active) alone = false;
         for (auto& v : fVoices) if (!v.active) { slot = &v; break; }
         if (!slot)
         {
             slot = &fVoices[0];
-            for (auto& v : fVoices) if (v.age < slot->age) slot = &v;
+            for (auto& v : fVoices)
+                if (v.sounding() != slot->sounding() ? !v.sounding() : v.age < slot->age) slot = &v;
         }
         Voice& v = *slot;
         v.active = true;
@@ -1683,8 +1755,22 @@ public:
         v.channel = channel;
         fLastNoteCh = channel;
         fBendS = bendFor(channel);         // a new note starts at its channel's bend (no slide from the last one)
-        v.glidePos = 1.0; v.glideFrom = note;
-        v.lastBend = fBendS;
+        v.glidePos = from == note ? 1.0 : 0.0; v.glideFrom = from;
+        v.lastBend = v.bendS = fBendS;
+        v.polyPressure = 0.0f;
+        v.fresh = true;
+        v.player = 0;
+        if (poly)                          // a set of Plaits models nobody needs; else one whose note is fading out
+        {
+            int best = -1;
+            for (int q = 0; q < kMaxPoly; ++q)
+            {
+                int use = 0;
+                for (int o = 0; o < 2; ++o)
+                    if (const Voice* w = fPlaitsOwner[o][q]) if (w != &v && w->active) use = std::max(use, w->sounding() ? 2 : 1);
+                if (best < 0 || use < best) { best = use; v.player = q; }
+            }
+        }
         const float sens = params[pVelSens] * 0.01f;
         v.vel = 1.0f - sens + sens * (velocity / 127.0f);
         v.velNorm = velocity / 127.0f;
@@ -1702,6 +1788,11 @@ public:
         {
             v.osc.phase = fFree.phase;
             v.osc.subPhase = fFree.subPhase;
+            if (poly)                      // free running, every voice has an oscillator of its own
+            {
+                v.osc.subPhase = wrap1(0.5 * randomBipolar(fRandomCount + 0x5eed0000u) + 0.5);
+                v.osc.phase = wrap1(2.0 * v.osc.subPhase);
+            }
         }
         for (int o = 0; o < 2; ++o)
             if (plaitsModel(o) >= 0) takePlaits(o, v, seqOn || params[pPhaseReset] > 0.5f ? v.osc.phase : -1.0);
@@ -1718,11 +1809,11 @@ public:
         fUniSnap = true;
         fSyncSnap = true;
         if (fTransport) fUniBeat = uniBeatAtNow();
-        else if (seqOn || params[pPhaseReset] > 0.5f) fUniBeat = 0.0;
+        else if (alone && (seqOn || params[pPhaseReset] > 0.5f)) fUniBeat = 0.0;
         // osc 2: while the host plays, the beating restarts from the song position (locked to the grid);
         // stopped, a phase-reset note starts both oscillators together, a free-running one keeps the beat going
         if (fTransport) fBeatPhase = beatPhaseAtNow();
-        else if (seqOn || params[pPhaseReset] > 0.5f) fBeatPhase = 0.0;
+        else if (alone && (seqOn || params[pPhaseReset] > 0.5f)) fBeatPhase = 0.0;
         fFreeHz = baseHz(note);
         v.random = float(randomBipolar(++fRandomCount));
         for (float& m : v.mod) m = 0.0f;
@@ -1730,6 +1821,8 @@ public:
             if (params[l ? pLfo2Retrig : pLfo1Retrig] > 0.5f) { fLfo[l].pos = 0.0; fLfo[l].seed = fRandomCount; }
         for (int l = 0; l < kLanes; ++l)
             if (laneMode(l) != kLaneLoop) fLane[l].pos = 0.0;
+        for (Lfo& l : v.lfo) { l = Lfo(); l.seed = fRandomCount; }
+        for (LaneNow& l : v.lane) l = LaneNow();
         v.amp.trigger(); v.fenv.trigger(); v.penv.trigger();
         v.t808Ms = 0;
         v.filter.reset();
@@ -1739,7 +1832,7 @@ public:
         v.age = ++fAgeCounter;
     }
 
-    // ---- Plaits waves. Each oscillator has one set of models, played by the newest note, as on the module (so strings ring
+    // ---- Plaits waves. Each oscillator has a set of models (in Poly one for each voice), played by the newest note, as on the module (so strings ring
     // on into the next note and the arpeggio goes on). The note before keeps the samples it needs for its fade.
     int plaitsModel(int o) const               // chosen for osc 1 (o = 0) or osc 2; below 0 = one of MONO's own waves
     {
@@ -1749,32 +1842,34 @@ public:
 
     void takePlaits(int o, Voice& v, double startPhase)
     {
-        Voice* const old = fPlaitsOwner[o];
+        const int q = v.player;
+        Voice* const old = fPlaitsOwner[o][q];
         if (old && old != &v && old->active)
         {
             PlaitsReader& r = old->plaits[o];
             const int fade = int(0.004 * PlaitsOsc::rate()) + PlaitsReader::kTaps;
-            while (int(r.written - r.pos) < fade) fPlaits[o].render(fPlaitsModel[o], fPlaitsLast[o], r);
+            while (int(r.written - r.pos) < fade) fPlaits[o][q].render(fPlaitsModel[o][q], fPlaitsLast[o][q], r);
         }
         v.plaits[o] = PlaitsReader();
-        fPlaitsOwner[o] = &v;
-        fPlaits[o].trigger(startPhase);
+        fPlaitsOwner[o][q] = &v;
+        fPlaits[o][q].trigger(startPhase);
     }
 
     double plaitsSample(int o, Voice& v, int model, double hz, int row, double step)
     {
         PlaitsReader& r = v.plaits[o];
-        if (fPlaitsOwner[o] == &v)
+        const int q = v.player;
+        if (fPlaitsOwner[o][q] == &v)
             while (r.needs())
             {
-                PlaitsParams& p = fPlaitsLast[o];
+                PlaitsParams& p = fPlaitsLast[o][q];
                 const float* const m = &v.mod[row ? kDstO2Harm : kDstO1Harm];
                 p.hz = hz;
                 p.harmonics = sPlaits[row][0] + m[0]; p.timbre = sPlaits[row][1] + m[1]; p.morph = sPlaits[row][2] + m[2];
                 p.aux = std::clamp(sPlaits[row][3] + v.mod[row ? kDstO2Aux : kDstO1Aux], 0.0f, 1.0f);
                 p.accent = 0.8f * v.vel;
-                fPlaitsModel[o] = model;
-                fPlaits[o].render(model, p, r);
+                fPlaitsModel[o][q] = model;
+                fPlaits[o][q].render(model, p, r);
             }
         return r.next(step);
     }
@@ -1860,17 +1955,23 @@ public:
         removeHeld(note, channel);
         // Ignore Note Off: key releases change nothing; the amp envelope's decay ends the note
         if (params[pIgnoreNoteOff] > 0.5f) return;
+        if (poly())
+        {
+            for (auto& v : fVoices) if (v.sounding() && !v.released() && v.note == note && v.channel == channel) endNote(v);
+            return;
+        }
         // releasing the newest key while older ones are still down glides back to the last of them
         if (wasTop && fHeldCount > 0)
             if (Voice* cur = currentVoice()) glideTo(*cur, fHeld[fHeldCount - 1], fHeldCh[fHeldCount - 1]);
         // letting go of the last key starts the release. Without one the note ends at once (a 3 ms fade, so it doesn't click)
         if (fHeldCount == 0)
-            for (auto& v : fVoices)
-            {
-                if (!v.active) continue;
-                if (params[pAmpRelease] <= Envelope::kMinRelease && v.mod[kDstAmpRelease] == 0.0f) v.choking = true;
-                else { v.amp.release(); v.fenv.release(); v.penv.release(); }
-            }
+            for (auto& v : fVoices) if (v.active) endNote(v);
+    }
+
+    void endNote(Voice& v)
+    {
+        if (params[pAmpRelease] <= Envelope::kMinRelease && v.mod[kDstAmpRelease] == 0.0f) v.choking = true;
+        else { v.amp.release(); v.fenv.release(); v.penv.release(); }
     }
 
     // host transport, once per audio block, before render(): playing + song position in quarter notes
@@ -1933,8 +2034,6 @@ public:
     }
 
     // ---- mod matrix sources
-    struct Lfo { double pos = 0; uint32_t seed = 0; float out = 0; };   // pos in cycles; out: value, edges rounded over 1 ms
-
     static double randomBipolar(uint32_t n)          // the same n always gives the same value, -1..1
     {
         n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15;
@@ -1956,11 +2055,35 @@ public:
         }
     }
 
-    struct Lane { double pos = 0; float out = 0; LaneShape shape; };       // pos in cycles; out: value, edges rounded over 1 ms
+    struct Lane { double pos = 0; float out = 0; LaneShape shape; };       // as LaneNow, with the points
     int laneMode(int l) const { return std::clamp(int(params[laneParam(l, 3)] + 0.5f), 0, kLaneModeCount - 1); }
 
     // a controller for the note on this channel: its own channel's value or the MPE master channel's, whichever is higher
     static float perNote(const float* values, int channel) { return std::max(values[channel & 15], values[0]); }
+
+    // Poly: the mod sources that each note has for itself, one sample further
+    void moveOwnSources(Voice& v, const double* lfoInc, const int* lfoSh, const double* laneInc, const bool* ownLfo, const bool* ownLane,
+                        const bool* laneUsed, float lfoA, float a)
+    {
+        const float edge = v.fresh ? 1.0f : lfoA, ease = v.fresh ? 1.0f : a;      // a note starts with the values as they are
+        for (int l = 0; l < 2; ++l)
+        {
+            if (!ownLfo[l]) continue;
+            v.lfo[l].pos += lfoInc[l];
+            v.lfo[l].out += (float(lfoShape(lfoSh[l], v.lfo[l].pos, v.lfo[l].seed)) - v.lfo[l].out) * edge;
+        }
+        for (int l = 0; l < kLanes; ++l)
+        {
+            if (!ownLane[l] || !laneUsed[l]) continue;
+            const double t = laneMode(l) == kLaneOnce ? std::min(v.lane[l].pos, 1.0) : wrap1(v.lane[l].pos);
+            v.lane[l].out += (float(fLane[l].shape.at(t)) - v.lane[l].out) * edge;
+            v.lane[l].pos += laneInc[l];
+        }
+        if (v.released() && v.channel != 0) return;      // as with the bend
+        v.sWheel += (perNote(fWheel, v.channel) - v.sWheel) * ease;
+        v.sPressure += (std::max(perNote(fPressure, v.channel), v.polyPressure) - v.sPressure) * ease;
+        v.sSlide += (perNote(fSlide, v.channel) - v.sSlide) * ease;
+    }
 
     void allNotesOff() { fHeldCount = 0; for (auto& v : fVoices) if (v.active) v.choking = true; }
 
@@ -2082,8 +2205,11 @@ public:
         const int model1 = plaitsModel(0), model2 = plaitsModel(1);   // Plaits model, below 0 = none
         const int row2 = params[pOsc2Wave] > 0.5f ? 1 : 0;       // a copy of osc 1's wave follows osc 1's Plaits controls
         const double plaitsStep = PlaitsOsc::rate() / (fSr * kOversample);
-        if (model1 < 0) fPlaitsOwner[0] = nullptr;
-        if (model2 < 0) fPlaitsOwner[1] = nullptr;
+        for (int q = 0; q < kMaxPoly; ++q)
+        {
+            if (model1 < 0) fPlaitsOwner[0][q] = nullptr;
+            if (model2 < 0) fPlaitsOwner[1][q] = nullptr;
+        }
         // a saw's even harmonics are inverted against its fundamental: octaves up, osc 2 starts half a cycle later
         // (an octave down, a quarter) so the loudest point of the beating stays where Beat puts it
         const auto isSaw = [](int w) { return w == kWaveFatSaw || w == kWaveAcidSaw || w == kWavePolySaw || w == kWaveSHSaw || w == kWaveMSSaw; };
@@ -2097,6 +2223,22 @@ public:
         const int driveType = std::clamp(int(params[pDriveType] + 0.5f), 0, kDrvTypeCount - 1);
         const double toneGc = mm::tan(kPi * 1500.0 / osSr);
         const double toneG = toneGc / (1.0 + toneGc);
+        // Play Mode was changed: into a mono mode only the newest note stays, into Poly it takes the shared state along
+        const bool isPoly = poly();
+        if (isPoly != fPolyNow)
+        {
+            fPolyNow = isPoly;
+            Voice* const cur = currentVoice();
+            for (auto& v : fVoices)
+            {
+                if (!isPoly && v.active && &v != cur) v.choking = true;
+                if (!isPoly) continue;
+                v.bendS = fBendS;
+                for (int l = 0; l < 2; ++l) v.lfo[l] = fLfo[l];
+                for (int l = 0; l < kLanes; ++l) { v.lane[l].pos = fLane[l].pos; v.lane[l].out = fLane[l].out; }
+            }
+            if (!isPoly && cur) fBendS = cur->bendS;
+        }
         Voice* bendVoice = currentVoice();
         const double bendTarget = bendFor(bendVoice ? bendVoice->channel : fLastChannel());
         const double bendA = 1.0 - mm::exp(-1.0 / (0.002 * fSr));   // 2 ms: smooths stepped bend messages
@@ -2150,6 +2292,9 @@ public:
         }
         const float lfoA = float(1.0 - mm::exp(-1.0 / (0.001 * fSr)));
         const int modCh = bendVoice ? bendVoice->channel : fLastChannel();
+        bool ownLfo[2], ownLane[kLanes];                  // Poly: every note has its own
+        for (int l = 0; l < 2; ++l) ownLfo[l] = isPoly && params[l ? pLfo2Retrig : pLfo1Retrig] > 0.5f;
+        for (int l = 0; l < kLanes; ++l) ownLane[l] = isPoly && laneMode(l) != kLaneLoop;
         const float tWheel = perNote(fWheel, modCh), tPressure = perNote(fPressure, modCh), tSlide = perNote(fSlide, modCh);
 
         for (uint32_t n = 0; n < frames; ++n)
@@ -2177,45 +2322,58 @@ public:
                 {
                     if (!v.active) continue;
                     for (float& m : v.mod) m = 0.0f;
+                    if (isPoly) moveOwnSources(v, lfoInc, lfoSh, laneInc, ownLfo, ownLane, laneUsed, lfoA, a);
                     for (int i = 0; i < slotCount; ++i)
                     {
                         float x = 0.0f;
                         switch (slots[i].src)
                         {
-                        case kSrcLfo1:      x = fLfo[0].out; break;
-                        case kSrcLfo2:      x = fLfo[1].out; break;
+                        case kSrcLfo1:      x = ownLfo[0] ? v.lfo[0].out : fLfo[0].out; break;
+                        case kSrcLfo2:      x = ownLfo[1] ? v.lfo[1].out : fLfo[1].out; break;
                         case kSrcAmpEnv:    x = v.amp.value; break;
                         case kSrcFilterEnv: x = v.fenv.value; break;
                         case kSrcPitchEnv:  x = v.penv.value; break;
                         case kSrcVelocity:  x = v.velNorm; break;
                         case kSrcKey:       x = float((gliding(v) + v.lastBend - kRootNote) / 60.0); break;
                         case kSrcRandom:    x = v.random; break;
-                        case kSrcWheel:     x = sWheel; break;
-                        case kSrcPressure:  x = sPressure; break;
-                        case kSrcSlide:     x = sSlide; break;
-                        case kSrcLane1: case kSrcLane2: case kSrcLane3: x = fLane[slots[i].src - kSrcLane1].out; break;
+                        case kSrcWheel:     x = isPoly ? v.sWheel : sWheel; break;
+                        case kSrcPressure:  x = isPoly ? v.sPressure : sPressure; break;
+                        case kSrcSlide:     x = isPoly ? v.sSlide : sSlide; break;
+                        case kSrcLane1: case kSrcLane2: case kSrcLane3:
+                        {
+                            const int l = slots[i].src - kSrcLane1;
+                            x = ownLane[l] ? v.lane[l].out : fLane[l].out;
+                            break;
+                        }
                         default: break;
                         }
                         if (slots[i].gate && *slots[i].amt > 0.0f) x -= 1.0f;
                         v.mod[slots[i].dst] += x * *slots[i].amt;
                     }
-                    if (v.age >= newest) { newest = v.age; toneNow = v.mod[kDstDriveTone]; mudNow = v.mod[kDstMud]; }
+                    if (v.age >= newest) { newest = v.age; if (!isPoly) toneNow = v.mod[kDstDriveTone]; mudNow = v.mod[kDstMud]; }
                 }
             }
             sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOsc2 += (tOsc2 - sOsc2) * a; sBeat += (tBeat - sBeat) * a; sOut += (tOut - sOut) * a;
             sCut += (tCut - sCut) * a; sRes += (tRes - sRes) * a; sDrive += (tDrive - sDrive) * a; sFDrive += (tFDrive - sFDrive) * a; sTone += (tTone - sTone) * a;
             const float tone = std::clamp(sTone + toneNow, -100.0f, 100.0f);
             // brighter: shelf +0..+12 dB at 1.5 kHz / darker: low pass 20 kHz .. 400 Hz (exponential)
-            const double toneBoost = tone > 0.0f ? mm::pow(10.0, 0.12 * double(tone) / 20.0) : 1.0;
-            const bool toneDark = tone < -0.05f;
-            double toneLpG = 1.0;
-            if (toneDark)
+            struct ToneNow { double boost, lpG; bool dark; };
+            const auto toneAt = [&](float amount)
             {
-                const double hz = 20000.0 * mm::pow(400.0 / 20000.0, -double(tone) * 0.01);
-                const double g = mm::tan(kPi * std::min(hz, osSr * 0.45) / osSr);
-                toneLpG = g / (1.0 + g);
-            }
+                ToneNow t = { amount > 0.0f ? mm::pow(10.0, 0.12 * double(amount) / 20.0) : 1.0, 1.0, amount < -0.05f };
+                if (t.dark)
+                {
+                    const double hz = 20000.0 * mm::pow(400.0 / 20000.0, -double(amount) * 0.01);
+                    const double g = mm::tan(kPi * std::min(hz, osSr * 0.45) / osSr);
+                    t.lpG = g / (1.0 + g);
+                }
+                return t;
+            };
+            const ToneNow sharedTone = toneAt(tone);
             fBendS += (bendTarget - fBendS) * bendA;
+            if (isPoly)                   // a released note of an MPE channel keeps its bend: the channel may have a new note
+                for (auto& v : fVoices)
+                    if (v.active && !(v.released() && v.channel != 0)) v.bendS += (bendFor(v.channel) - v.bendS) * bendA;
             sBellF += (params[pBellFreq] - sBellF) * a; sBellG += (params[pBellGain] - sBellG) * a; sBellQ += (params[pBellQ] - sBellQ) * a;
             const float mud = mudNow == 0.0f ? sBellG : std::clamp(sBellG + mudNow, -24.0f, 0.0f);
             const bool bellOn = std::fabs(mud) > 0.01f;
@@ -2252,14 +2410,18 @@ public:
 
             // each voice's knobs with its modulation added, limited to the knob's range
             ModKnobs knobs[kMaxVoices];
+            ToneNow tones[kMaxVoices];
             for (int vi = 0; vi < kMaxVoices; ++vi)
                 if (fVoices[vi].active)
                 {
                     knobs[vi] = modulated(fVoices[vi].mod);
                     knobs[vi].osc2 *= sSyncOn;
+                    const float toneMod = isPoly ? fVoices[vi].mod[kDstDriveTone] : 0.0f;
+                    tones[vi] = toneMod == 0.0f ? sharedTone : toneAt(std::clamp(sTone + toneMod, -100.0f, 100.0f));
+                    fVoices[vi].fresh = false;
                     if (!fVoices[vi].choking)     // a Plaits wave was chosen during the note
                         for (int o = 0; o < 2; ++o)
-                            if ((o ? model2 : model1) >= 0 && fPlaitsOwner[o] != &fVoices[vi]) takePlaits(o, fVoices[vi], -1.0);
+                            if ((o ? model2 : model1) >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], -1.0);
                     const double move = fVoices[vi].mod[kDstOsc2Pitch];
                     fVoices[vi].osc2Ratio = fSync ? mm::exp2((sOsc2St + move) / 12.0) : move != 0.0 ? osc2Ratio * mm::exp2(move / 12.0) : osc2Ratio;
                 }
@@ -2276,6 +2438,7 @@ public:
                 Voice& v = fVoices[vi];
                 if (!v.active) continue;
                 const ModKnobs& k = knobs[vi];
+                const ToneNow& tn = tones[vi];
 
                 const float ampE = v.amp.process(osSr, k.ampAttack, k.ampDecay, k.sustain[0], k.release[0], k.curve[0], k.curve[1], oneShot, true);
                 const float filE = v.fenv.process(osSr, k.filterAttack, k.filterDecay, k.sustain[1], k.release[1], k.curve[2], k.curve[3], oneShot);
@@ -2286,7 +2449,7 @@ public:
                     if (v.glidePos < 1.0)
                         v.glidePos = std::min(1.0, v.glidePos + (k.glide > 0.05f ? 1.0 / (0.001 * k.glide * fSr * kOversample) : 1.0));
                     // pitch bend follows the sounding note; a voice fading out after a retrigger keeps its pitch
-                    const double bend = v.choking ? v.lastBend : fBendS;
+                    const double bend = v.choking ? v.lastBend : isPoly ? v.bendS : fBendS;
                     v.lastBend = bend;
                     double note = gliding(v) + bend
                                 + params[pTune] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]);
@@ -2357,7 +2520,7 @@ public:
                 float s = osc;
                 s *= ampE;
 
-                if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
+                if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, tn.boost, tn.lpG, tn.dark));
 
                 const double keyOct = k.key * 0.01
                                     * (gliding(v) + v.lastBend - kRootNote) / 12.0;
@@ -2367,7 +2530,7 @@ public:
                 const double cutoff = mm::exp2(double(sCut) + keyOct + envOct + velOct + double(v.mod[kDstCutoff]));
                 s = float(v.filter.process(s, mode, cutoff, k.res, osSr, k.filterDrive, filterType));
 
-                if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
+                if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, tn.boost, tn.lpG, tn.dark));
 
                 s *= v.vel * k.volume;
 
@@ -2416,10 +2579,10 @@ private:
     float fModAmt[kModRoutes] = {};  // smoothed amounts, in the destination's unit
     double fUniLead[kUniMax - 1] = {};                    // unison: the last note's leads
     double fUniBeat = 0, fUniTime = 0;                      // Beat Sync's phase in cycles, Drift's clock in seconds
-    PlaitsOsc fPlaits[2];                                   // osc 1 and osc 2
-    Voice* fPlaitsOwner[2] = {};                            // the voice each one plays for
-    int fPlaitsModel[2] = {};
-    PlaitsParams fPlaitsLast[2];
+    PlaitsOsc fPlaits[2][kMaxPoly];                         // osc 1 and osc 2; the mono modes use the first
+    Voice* fPlaitsOwner[2][kMaxPoly] = {};                  // the voice each one plays for
+    int fPlaitsModel[2][kMaxPoly] = {};
+    PlaitsParams fPlaitsLast[2][kMaxPoly];
     float sPlaits[2][4] = {};                               // harmonics, timbre, morph and aux, smoothed
     bool fSyncSnap = true, fSync = false;                   // a note has just started; sync as it sounds now
     float sSyncOn = 1.0f;                                   // osc 2's fade while sync changes
@@ -2435,6 +2598,8 @@ private:
     int fRpnMsb = 127, fRpnLsb = 127;
     int fLastChannel() const { return fHeldCount > 0 ? fHeldCh[fHeldCount - 1] : fLastNoteCh; }
     int fLastNoteCh = 0;
+    int fLastNote = -1;
+    bool fPolyNow = false;
     int fHeldCount = 0;
     Decimator fDec;
     Bell fBell;
