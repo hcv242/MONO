@@ -31,6 +31,11 @@ int main()
         if (more) { ++others; printf("  %s: %d others are seen\n", kModDstNames[dst], more); }
     }
     std::snprintf(t, sizeof t, "%d meters, %d wrong, %d with others", kMeterCount, wrong, others); report("every_meter", !wrong && !others, t);
+    {   // Env Time shows on the six knobs it moves, in its source's colour
+        Run r([](Engine& e) { e.params[pAmpDecay] = 500; e.params[pMod1Src] = kSrcModEnv; e.params[pMod1Dst] = kDstEnvTime; e.params[pMod1Amt] = 50; e.params[pMSustain] = 100; });
+        bool ok = r.seen() == 6; for (int d : { kDstAmpDecay, kDstFilterDecay, kDstPitchDecay, kDstAmpRelease, kDstFilterRelease, kDstPitchRelease }) ok = ok && r.at[of(d)] > meterPlace(of(d), r.e->params[kMeters[of(d)].param]) && r.e->hue(d) == kHueModEnv;
+        report("env_time_on_six_knobs", ok);
+    }
     {   // the cutoff follows the filter envelope, and the LFO moves its knob up and down
         Run r([](Engine& e) { e.params[pFilterEnvAmt] = 48; e.params[pFDecay] = 300; e.params[pCutoffHz] = 200; }, 480); const float a = r.at[of(kDstCutoff)]; r.more(4800); const float b = r.at[of(kDstCutoff)]; r.more(24000); const float c = r.at[of(kDstCutoff)];
         std::snprintf(t, sizeof t, "%.3f, %.3f, %.3f, the knob %.3f", a, b, c, meterPlace(of(kDstCutoff), 200)); report("cutoff_follows_the_envelope", a > b && b > c && std::fabs(c - meterPlace(of(kDstCutoff), 200)) < 0.01, t);

@@ -161,6 +161,7 @@ enum ModDest {
     kDstWave,
     kDstO2Level, kDstO2Tune, kDstO2Fm, kDstO2Xmod, kDstO2Am,
     kDstAmpRCurve, kDstFilterRCurve, kDstPitchRCurve,
+    kDstEnvTime,                                 // the decays and releases of all four envelopes, multiplied together
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
@@ -173,7 +174,7 @@ static const char* const kModDstNames[kModDstCount] = {
     "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
     "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel",
     "Wave", "Osc 2 Level", "Osc 2 Tune", "Osc 2 FM", "Osc X-Mod", "Osc 2 AM",
-    "Amp R Curve", "Flt R Curve", "Pit R Curve"
+    "Amp R Curve", "Flt R Curve", "Pit R Curve", "Env Time"
 };
 // the lists of 1.6.0 to 1.8.0, for the presets of that time: what an entry is now
 static inline int newDest(int d)
@@ -205,7 +206,8 @@ static const float kModScale[kModDstCount] = {
     5, 1, 24, 96, 100, 100,                      // filter 2, as filter 1
     36,                                          // the whole list of waves
     1, 24, 1, 1, 1,                              // linear gain, semitones, the knobs' travel
-    1, 1, 1                                      // curves, as above
+    1, 1, 1,                                     // curves, as above
+    4                                            // octaves of time: x16 / :16
 };
 // the same knob of each oscillator and filter
 static const int kDstLevelOf[kOscs] = { kDstOscLevel, kDstO2Level };
@@ -2250,7 +2252,7 @@ public:
 
     void endNote(Voice& v)
     {
-        if (params[pAmpRelease] <= Envelope::kMinRelease && v.mod[kDstAmpRelease] == 0.0f) v.choking = true;
+        if (params[pAmpRelease] <= Envelope::kMinRelease && v.mod[kDstAmpRelease] == 0.0f && v.mod[kDstEnvTime] <= 0.0f) v.choking = true;
         else { v.amp.release(); v.fenv.release(); v.penv.release(); v.menv.release(); }
     }
 
@@ -2340,6 +2342,13 @@ public:
 
     struct ModKnobs { float osc[kOscs], sub[kOscs], res[kFilters], filterDrive[kFilters], filterEnv[kFilters], key[kFilters], vel[kFilters], filterDecay, drive, ampDecay, volume;
                       float cross[3], ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, glide, curve[9], sustain[3], release[3]; };
+    // Env Time. A release at 0 counts as the 3 ms it lasts, so it gets longer too; an amp decay never becomes endless by it
+    static float timeFactor(const float* m) { return float(mm::exp2(std::clamp(double(m[kDstEnvTime]), -16.0, 16.0))); }
+    static float longer(float ms, float by, int p)
+    {
+        const bool rel = p == pAmpRelease || p == pFRelease || p == pPRelease || p == pMRelease;
+        return std::clamp((rel ? std::max(ms, Envelope::kMinRelease) : ms) * by, 1.0f, kParamInfo[p].max - (p == pAmpDecay ? 1.0f : 0.0f));
+    }
     ModKnobs modulated(const float* m) const
     {
         ModKnobs k = { { sOsc[0], sOsc[1] }, { sSub[0], 0.0f }, { sRes[0], sRes[1] }, { sFDrive[0], sFDrive[1] },
@@ -2381,6 +2390,13 @@ public:
         {
             k.sustain[i] = std::clamp(k.sustain[i] + m[kDstAmpSustain + 2 * i], 0.0f, 1.0f);
             k.release[i] = turned(pAmpRelease + 2 * i, m[kDstAmpRelease + 2 * i]);
+        }
+        if (m[kDstEnvTime] != 0.0f)
+        {
+            const float by = timeFactor(m);
+            if (!decayIsInf(k.ampDecay)) k.ampDecay = longer(k.ampDecay, by, pAmpDecay);
+            k.filterDecay = longer(k.filterDecay, by, pFDecay); k.pitchDecay = longer(k.pitchDecay, by, pPDecay);
+            for (int i = 0; i < 3; ++i) k.release[i] = longer(k.release[i], by, pAmpRelease + 2 * i);
         }
         return k;
     }
@@ -2553,7 +2569,11 @@ public:
                 fLfoPos[l] += lfoInc[l];
             }
             for (auto& v : fVoices)
-                if (v.active) v.menv.process(fSr, params[pMAttack], params[pMDecay], sModSustain, params[pMRelease], params[pMAttackCurve] * 0.01f, params[pMDecayCurve] * 0.01f, params[pMReleaseCurve] * 0.01f, oneShot);
+                if (v.active)
+                {
+                    const bool timed = fModActive && v.mod[kDstEnvTime] != 0.0f; const float by = timed ? timeFactor(v.mod) : 1.0f;
+                    v.menv.process(fSr, params[pMAttack], timed ? longer(params[pMDecay], by, pMDecay) : params[pMDecay], sModSustain, timed ? longer(params[pMRelease], by, pMRelease) : params[pMRelease], params[pMAttackCurve] * 0.01f, params[pMDecayCurve] * 0.01f, params[pMReleaseCurve] * 0.01f, oneShot);
+                }
             if (fModActive)
             {
                 sWheel += (tWheel - sWheel) * a; sPressure += (tPressure - sPressure) * a; sSlide += (tSlide - sSlide) * a;
@@ -2929,6 +2949,8 @@ public:
             also(set(two ? pF2Vel : pFilterVel, two ? kDstFilter2Vel : kDstFilterVel) * 0.04f, kHueOther);
             break;
         }
+        case kDstAmpDecay: case kDstFilterDecay: also(fDeepest[kDstEnvTime], fHue[kDstEnvTime]); break;
+        case kDstPitchDecay: case kDstAmpRelease: case kDstFilterRelease: case kDstPitchRelease: also(fDeepest[kDstEnvTime] / kModScale[kDstEnvTime], fHue[kDstEnvTime]); break;
         default: break;
         }
         return is;
@@ -2973,10 +2995,10 @@ public:
             case kDstFilterEnv: case kDstFilter2Env:       x = k.filterEnv[dst == kDstFilter2Env]; break;
             case kDstFilterKey: case kDstFilter2Key:       x = k.key[dst == kDstFilter2Key]; break;
             case kDstFilterVel: case kDstFilter2Vel:       x = k.vel[dst == kDstFilter2Vel]; break;
-            case kDstFilterDecay: x = k.filterDecay; break;
+            case kDstFilterDecay: on = on || fRouted[kDstEnvTime]; x = k.filterDecay; break;
             case kDstDrive:       x = k.drive; break;
             case kDstDriveTone:   x = sTone + m[dst]; break;
-            case kDstAmpDecay:    x = k.ampDecay; break;
+            case kDstAmpDecay:    on = on || (fRouted[kDstEnvTime] && !decayIsInf(k.ampDecay)); x = k.ampDecay; break;
             case kDstVolume:      x = params[pOutput] + db(k.volume); break;
             case kDstMud:         x = sBellG + m[dst]; break;
             case kDstUniPhase:    x = around(360.0f * (sUniPhase + m[dst])); break;
@@ -2990,10 +3012,10 @@ public:
             case kDstAmpAttack:   x = k.ampAttack; break;
             case kDstFilterAttack: x = k.filterAttack; break;
             case kDstPitchAttack: x = k.pitchAttack; break;
-            case kDstPitchDecay:  x = k.pitchDecay; break;
+            case kDstPitchDecay:  on = on || fRouted[kDstEnvTime]; x = k.pitchDecay; break;
             case kDstPitchDepth:  x = k.pitchDepth; break;
             case kDstAmpSustain: case kDstFilterSustain: case kDstPitchSustain: x = 100.0f * k.sustain[(dst - kDstAmpSustain) / 2]; break;
-            case kDstAmpRelease: case kDstFilterRelease: case kDstPitchRelease: x = k.release[(dst - kDstAmpRelease) / 2]; break;
+            case kDstAmpRelease: case kDstFilterRelease: case kDstPitchRelease: on = on || fRouted[kDstEnvTime]; x = k.release[(dst - kDstAmpRelease) / 2]; break;
             default: on = false; break;
             }
             if (on) to[i] = meterPlace(i, x);

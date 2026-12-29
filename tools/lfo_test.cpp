@@ -290,6 +290,30 @@ int main()
         report("release_curve", ok); report("release_curve_heard_and_moved", moved);
     }
 
+    // Env Time: every decay and release times the same, as if the knobs were turned; attacks and an endless decay stay
+    {
+        const std::vector<Note> two = {{0, 43, true}, {0.8, 43, false}};
+        const auto run = [&](float times, float amt, bool inf = false, float rel = 60) { return play([&](Engine& e) {
+            e.params[pAmpAttack] = 20; e.params[pAmpDecay] = inf ? kAmpDecayInf : 100 * times; e.params[pFDecay] = 80 * times; e.params[pPDecay] = 50 * times; e.params[pMDecay] = 70 * times;
+            e.params[pAmpRelease] = rel * times; e.params[pFRelease] = 90 * times; e.params[pPRelease] = 40 * times; e.params[pMRelease] = 30 * times;
+            for (int p : { pAmpSustain, pFSustain, pPSustain, pMSustain }) e.params[p] = 50;
+            e.params[pPitchDepth] = 12; e.params[pFilterEnvAmt] = 48; e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltFat24; e.params[pCutoffHz] = 200; e.params[pMDst] = kDstDrive; e.params[pMAmt] = 50; e.params[pOscPhase] = 1;
+            e.params[pMod1Src] = kSrcWheel; e.params[pMod1Dst] = kDstEnvTime; e.params[pMod1Amt] = amt; e.controlChange(0, 1, 127); float settle[4800]; e.render(settle, 4800); }, 1.4, 64, false, two); };
+        // loudness in steps of 10 ms: the notes start at slightly different places, so samples can't be compared
+        const auto far = [&](const Buf& a, const Buf& b) { double d = 0, top = 0; for (double s = 0; s < 1.35; s += 0.01) { d = std::max(d, std::fabs(rms(a, s, s + 0.04) - rms(b, s, s + 0.04))); top = std::max(top, rms(a, s, s + 0.04)); } return d / top; };
+        const Buf plain = run(1, 0), four = run(4, 0), up = run(1, 50), down = run(4, -50);
+        std::snprintf(t, sizeof t, "x4 %.4f, :4 %.4f, unlike the plain one %.3f", far(four, up), far(plain, down), far(plain, up));
+        report("env_time", far(four, up) < 0.02 && far(plain, down) < 0.02 && far(plain, up) > 0.2, t);
+        const double held0 = rms(run(1, 0, true), 0.3, 0.39), held1 = rms(run(1, -100, true), 0.3, 0.39);
+        std::snprintf(t, sizeof t, "%.3f, %.3f", held0, held1);
+        report("env_time_endless_stays", std::fabs(held1 / held0 - 1) < 0.05, t);
+        const Buf zero = run(1, 100, true, 0), cut = run(1, 0, true, 0);      // no release: 3 ms become 48
+        std::snprintf(t, sizeof t, "%.4f, %.4f of %.3f", rms(zero, 0.41, 0.42), rms(cut, 0.41, 0.42), held0);
+        report("env_time_no_release", rms(zero, 0.41, 0.42) > 0.1 * held0 && rms(cut, 0.41, 0.42) < 0.01 * held0, t);
+        bool fin = true; for (float a : { -100.0f, 100.0f }) for (float v : run(1, a)) fin = fin && std::isfinite(v);
+        report("env_time_finite", fin);
+    }
+
     // the mod envelope: the same as the filter envelope with the same settings, on its own destination and in the matrix
     const std::vector<Note> key1s = {{0, 43, true}, {1, 43, false}};
     const auto envs = [&](Engine& e, int from) { const int f[] = { pFAttack, pFDecay, pFSustain, pFRelease, pFAttackCurve, pFDecayCurve, pFReleaseCurve }, m[] = { pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve, pMReleaseCurve };

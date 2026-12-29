@@ -90,7 +90,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   key tracking do filtro, e passa pelo mesmo atraso de 3 ms das notas, por isso fica alinhado com elas.
   No plugin VST3 sozinho, liga "MPE" no menu de contexto do plugin no Live.
 * **Monofónico** (`Legato` e `Retrig`): só soa uma nota de cada vez (a última tocada). Ao largar a última tecla começa o release dos três envelopes; com Amp Release a 0 a nota acaba logo (fade de 3 ms para não dar clique).
-* **Envelopes** (botão ENV): AMP, FILTER, PITCH e MOD são ADSR, um em cada separador. O MOD tem o seu próprio destino e quantidade no separador (qualquer destino da mod matrix, como HARM, TIMBRE, MORPH e AUX) e é também a origem `Mod Env` da mod matrix, para chegar a mais destinos. Cada voz tem o seu. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
+* **Envelopes** (botão ENV): AMP, FILTER, PITCH e MOD são ADSR, um em cada separador. O MOD tem o seu próprio destino e quantidade no separador (qualquer destino da mod matrix, como HARM, TIMBRE, MORPH e AUX) e é também a origem `Mod Env` da mod matrix, para chegar a mais destinos. Cada voz tem o seu. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release tem a sua própria curva desde a 1.20.0.
 * **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Com Sustain acima de 0, o release começa sozinho no fim do decay. Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas. Com o Amp Decay em **inf**, a nota fica a soar até à próxima nota.
 
 `Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify, Decapitator.
@@ -132,6 +132,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Pitch Depth | +48 meios-tons |
 | Spread | +100 % |
 | Amp / Flt / Pit A Curve, D Curve e R Curve | do meio ao fim do knob |
+| Env Time | todos os decays e releases (amp, filter, pitch e mod) 16 vezes mais longos ao mesmo tempo (negativo: mais curtos), até ao máximo de cada knob. Os attacks não mudam, um Amp Decay em **inf** fica em inf e um release a 0 conta como os 3 ms que dura. Desde a 1.21.0 |
 
 Os LFOs não são origens da matriz: têm um painel e destinos próprios (ver LFOs).
 
