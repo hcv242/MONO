@@ -37,7 +37,7 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = 174           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC DET and UNISON added)
+DX = 174           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine", "Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 ROUTES = ["Pre Filter", "Post Filter"]
@@ -157,7 +157,8 @@ for i, t in enumerate(["plug %s" % PLUGIN, "params", "open"]):
 # The plugin's own parameter names (what vst~ is addressed by) are kept to 12 characters or less:
 # vst~ silently ignored "Filter Env Amount" (17), so names longer than 12 are mapped here from the
 # Live dial names. tools/check_param_names.py checks every name sent to vst~ exists in the plugin.
-VST_NAMES = {'Velocity Sens': 'Vel Sens', 'Filter Env Amount': 'Filter Env', 'Filter Velocity': 'Filter Vel', 'Filter Key Track': 'Filter Key', 'Drive Position': 'Drive Pos', 'Amp Attack Curve': 'Amp A Curve', 'Amp Decay Curve': 'Amp D Curve', 'Filter Attack': 'Flt Attack', 'Filter Decay': 'Flt Decay', 'Filter Attack Curve': 'Flt A Curve', 'Filter Decay Curve': 'Flt D Curve', 'Pitch Attack Curve': 'Pit A Curve', 'Pitch Decay Curve': 'Pit D Curve', 'Pitch Env Depth': 'Pitch Depth', 'Pitch Attack': 'Pit Attack', 'Pitch Decay': 'Pit Decay', 'Ignore Note Off': 'Ignore Off'}
+VST_NAMES = {'Velocity Sens': 'Vel Sens', 'Filter Env Amount': 'Filter Env', 'Filter Velocity': 'Filter Vel', 'Filter Key Track': 'Filter Key', 'Drive Position': 'Drive Pos', 'Amp Attack Curve': 'Amp A Curve', 'Amp Decay Curve': 'Amp D Curve', 'Filter Attack': 'Flt Attack', 'Filter Decay': 'Flt Decay', 'Filter Attack Curve': 'Flt A Curve', 'Filter Decay Curve': 'Flt D Curve', 'Pitch Attack Curve': 'Pit A Curve', 'Pitch Decay Curve': 'Pit D Curve', 'Pitch Env Depth': 'Pitch Depth', 'Pitch Attack': 'Pit Attack', 'Pitch Decay': 'Pit Decay', 'Ignore Note Off': 'Ignore Off',
+             'Osc Level dB': 'Osc Level', 'Osc 2 Level dB': 'Osc 2 Level', 'Sub Level dB': 'Sub Level'}
 
 def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
     """ui value (plain) -> normalized -> 'Name value' -> vst~"""
@@ -247,7 +248,7 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
              "activeneedlecolor": NEEDLE, "needlecolor": NEEDLE,
              "textcolor": INK, "focusbordercolor": NOFOCUS,
              "triangle": 0,
-             "saved_attribute_attributes": limit_automation(saved(vst_name, short, 1 if whole else 0, mn, mx, init, saved_style or (1 if unitstyle == 99 else unitstyle), units, exponent), vst_name)})
+             "saved_attribute_attributes": limit_automation(saved(vst_name, short, 1 if whole else 0, mn, mx, init, saved_style or unitstyle, units, exponent), vst_name)})
     vmn, vmx = vrange if vrange else (mn, mx)
     wire_param(d, vst_name, vmn, vmx, taper, x, y + 52)
     if label_src:
@@ -312,14 +313,14 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
         else:
             connect(sp, 0, lab, 0)
 
-    if unitstyle == 99:                        # linear amplitude 0..2 -> dB, 0 = silence
-        sp = o("split 0. 0.00001", outs=2, ins=3)
+    if unitstyle == 98:                        # dB, the bottom of the range = silence
+        sp = o("split -100. -59.95", outs=2, ins=3)
         inf = o("t b"); msg = message("set -inf dB", P[0] + 120, P[1], 90)
-        db = o("expr 20. * log10($f1)")
+        tb = o("t f")
         connect(dial, 0, sp, 0)
         connect(sp, 0, inf, 0); connect(inf, 0, msg, 0); connect(msg, 0, lab, 0)
-        connect(sp, 1, db, 0)
-        dec1_signed(db, "dB")
+        connect(sp, 1, tb, 0)
+        dec1_signed(tb, "dB")
         return lab
     if unitstyle == 3:                         # Hz below 1 kHz, kHz above
         sp = o("split 0. 999.4999", outs=2, ins=3)
@@ -515,7 +516,11 @@ def knob_at(x, y, name, short, mn, mx, init, taper, caption, unitstyle, units=No
     label(caption, [x - 10, y + size - 5, size + 20, 13], size=capsize)   # just under the value text
 
 MS = "%.1f ms"
-LEVEL_EXP = 0.26303          # -60..+12 dB level knob with 0 dB at the centre
+LEVEL_EXP = 0.13790          # -60..+6 dB level knob with 0 dB at the centre
+# Live writes a control's automation in the control's own unit style, so a control's value has to be the real one (Hz, dB),
+# not a knob position that only the text under the knob turns into it.
+def level_knob(x, y, name, short, init, caption):
+    knob_at(x, y, name, short, -60, 6.0206, init, "db", caption, 98, exponent=LEVEL_EXP, saved_style=4)
 PCT = None
 
 def env_column(x, title, prefix, a_def, d_def, ac_def, dc_def, d_max, depth=False, d_inf=False):
@@ -541,10 +546,10 @@ O0, O1, O2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP
 section("OSC", x, w)
 km = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(km, len(WAVES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
-knob_at(O0, ROW1_Y, "Osc Level",     "Level", 0, 2, 1, "gain", "LEVEL", 99, vrange=(-60, 6.0206))   # silence .. 0 dB (centre) .. +6 dB
+level_knob(O0, ROW1_Y, "Osc Level dB", "Level", 0, "LEVEL")   # silence .. 0 dB (centre) .. +6 dB
 knob_at(O1, ROW1_Y, "Tune",          "Tune", -24, 24, 0, 0, "TUNE", 7)
 knob_at(O2, ROW1_Y, "Velocity Sens", "Vel", 0, 100, 50, 0,  "VEL", 5)
-knob_at(O0, ROW2_Y, "Sub Level",     "Sub", 0, 2, 0, "gain", "SUB", 99, vrange=(-60, 6.0206))      # one octave down, off by default
+level_knob(O0, ROW2_Y, "Sub Level dB", "Sub", -60, "SUB")      # one octave down, off by default
 knob_at(O1, ROW2_Y, "Osc Phase",     "Phase", 0, 360, 0, 0, "PHASE", 9, "%.0f deg")                # start phase when RESET is on
 knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # legato is always on; legato notes slide
 # bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
@@ -610,20 +615,23 @@ toggle("Phase Reset", "Reset", "RESET", 0, [O1, KEY_Y, 39, 12], size=8.0, offcol
 # 1-SHOT (orange = key releases are ignored: the amp envelope's decay ends each note)
 toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
 
-# 1b ── OSC DET: osc 2, a copy of the selected wave. DETUNE puts osc 2 a fixed number of Hz above osc 1 so the
+# 1b ── OSC 2: osc 2, a copy of the selected wave. DETUNE puts osc 2 a fixed number of Hz above osc 1 so the
 # two beat once per note division at the host tempo; BEAT sets where in that division the beating is loudest
-# (0 % = on the grid line); SEMI sets osc 2's pitch in semitones and +1 OCT adds an octave to it (it then
+# (0 % = on the grid line); SEMI and CENTS set osc 2's pitch against osc 1 and +1 OCT adds an octave to it (it then
 # beats against osc 1's 2nd harmonic).
 x = 140; w = 86
-section("OSC DET", x, w)
+section("OSC 2", x, w)
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
 dd = menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(dd, len(DETUNES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
-knob_at(x + 3, ROW1_Y, "Osc 2 Level", "Osc2 Lvl", 0, 2, 0, "gain", "LEVEL", 99, vrange=(-60, 6.0206))   # off by default
+level_knob(x + 3, ROW1_Y, "Osc 2 Level dB", "Osc2 Lvl", -60, "LEVEL")   # off by default
 knob_at(x + 3 + STEP, ROW1_Y, "Osc 2 Semi", "Osc2 Semi", -24, 24, 0, 0, "SEMI", 7, whole=True)   # whole semitones against osc 1
-knob_at(x + (w - K) / 2.0, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
-toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + (w - 52) / 2.0, KEY_Y, 52, 12], size=8.0, offcolor=SLATE)
+knob_at(x + 3, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
+knob_at(x + 3 + STEP, ROW2_Y, "Osc 2 Cents", "Osc2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
+toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 4, KEY_Y, 38, 12], size=8.0, offcolor=SLATE)
+
+toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 44, KEY_Y, 38, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
 
 # 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
@@ -653,8 +661,8 @@ FTYPES = [m + " " + t for t in ("LP", "BP", "HP") for m in FMODELS]     # same o
 ft = menu("Filter Mode", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
-# cutoff: the knob is a position (0..100 %, sent linearly); the plugin turns it into Hz with the selected
-# filter's own panel range (cutoffKnobHz in MonoDSP.hpp). The value label shows those Hz, same formulas.
+# up to 1.0.7 the cutoff was a position (0..100 %) on the panel knob of the chosen filter's original (cutoffKnobHz in
+# MonoDSP.hpp): this turns one into Hz, for sounds saved by those versions
 _FI = {n: i for i, n in enumerate(FMODELS)}
 CUTOFF_HZ = ("expr min(20000.\\, "
     "($i2 == %d || $i2 == %d) * 20. * pow(1000.\\, $f1 * 0.01)" % (_FI["Moog 12"], _FI["Moog 24"]) +   # Moog
@@ -665,13 +673,8 @@ CUTOFF_HZ = ("expr min(20000.\\, "
     " + ($i2 == %d) * pow(2.\\, ((((-20.02725 * $f1 * 0.01 + 37.656787) * $f1 * 0.01 - 24.540399) * $f1 * 0.01" % _FI["Juno-106"] +
     " + 6.543372) * $f1 * 0.01 + 13.452711) * $f1 * 0.01 + 2.534583))")              # Juno-106
 CUTOFF_HZ = CUTOFF_HZ.replace("$i2 ==", "$i2 % 9 ==")                             # LP, BP and HP of a model share its range
-def cutoff_hz_src(dial, px_, py_):
-    pk = newobj("pak 0. 0", px_ + 260, py_, 70, ins=2, outs=1)
-    ql = newobj("qlim %d @defer 1" % LABEL_MS, px_ + 340, py_, 60, ins=2, outs=1)
-    ex = newobj(CUTOFF_HZ, px_ + 260, py_ + 26, 400, ins=2, outs=1)
-    connect(dial, 0, pk, 0); connect(ft, 0, pk, 1); connect(pk, 0, ql, 0); connect(ql, 0, ex, 0)
-    return ex
-knob_at(C0, ROW1_Y, "Cutoff",            "Cutoff", 0, 100, 25, 0, "CUTOFF", 3, label_src=cutoff_hz_src, saved_style=1)
+CUTOFF_DEF = 112.468                          # the old default: 25 % on the Moog's knob
+knob_at(C0, ROW1_Y, "Cutoff Hz",         "Cutoff", 5, 20000, CUTOFF_DEF, 1, "CUTOFF", 3, exponent=4.0, vrange=(4, 20000))
 knob_at(C1, ROW1_Y, "Resonance",         "Res", 0, 100, 50, 0,         "RES", 5)
 knob_at(C0, ROW2_Y, "Filter Env Amount", "Env", 0, 96, 48, 0,          "ENV", 7)
 knob_at(C2, ROW1_Y, "Filter Drive",      "FDrive", 0, 24, 0, 0,        "DRIVE", 4)
@@ -696,6 +699,36 @@ connect(oldtype, 0, _ofsel, 0); connect(_ofsel, 1, _ofdl, 0); connect(_ofdl, 0, 
 connect(ft, 0, _ofm, 1)                                              # the filter chosen now
 connect(_oft, 2, _ofx2, 1); connect(_oft, 1, _ofm, 0); connect(_ofm, 0, _ofx2, 0); connect(_ofx2, 0, ft, 0)
 connect(_oft, 0, _ofz, 0); connect(_ofz, 0, oldtype, 0)
+
+# Up to 1.0.7 these four were stored as a knob position (Cutoff, 0..100 %) or a gain (the levels, 0..2), and Live's
+# automation showed those numbers. The controls in Hz and dB have names of their own, because Live would read the old
+# numbers as Hz and dB. The old ones live on like Filter Type above: a set saved by an older version puts its value here,
+# it is converted into the new control, and this goes back to OLD_NONE, a value no knob had. OLD_NONE = nothing to convert.
+OLD_NONE = {"Cutoff": 12.34567, "Osc Level": 0.01234567, "Sub Level": 0.01234567, "Osc 2 Level": 0.01234567}
+OLD_NEW = {_n: ("Cutoff Hz" if _n == "Cutoff" else _n + " dB") for _n in OLD_NONE}
+OLD_IS_SET = "abs($f1 - %.8f) > 0.00001"      # expr condition: $f1 holds an old value
+GAIN_DB = "expr max(-60.\\, 20. * log10(max($f1\\, 0.000001)))"
+for _n, _none in OLD_NONE.items():
+    _ox, _oy = pslot()
+    _old = add({"maxclass": "live.numbox", "varname": _n, "patching_rect": [_ox, _oy, 44, 15],
+                "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+                "saved_attribute_attributes": saved(_n, "Old " + _n, 0, 0, 100 if _n == "Cutoff" else 2, _none, 1)})
+    boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
+    _new = [b["box"]["id"] for b in boxes if b["box"].get("varname") == OLD_NEW[_n]][0]
+    _tt = newobj("t f f", _ox, _oy + 20, 40, outs=2, outtype=["float", "float"])
+    _is = newobj("expr " + OLD_IS_SET % _none, _ox + 60, _oy + 40, 180)
+    _gt = newobj("gate", _ox, _oy + 60, 40, ins=2, outs=1)
+    _dl = newobj("deferlow", _ox, _oy + 80, 60)
+    _go = newobj("t b f b", _ox, _oy + 100, 50, outs=3, outtype=["bang", "float", "bang"])
+    _cv = newobj(CUTOFF_HZ if _n == "Cutoff" else GAIN_DB, _ox + 60, _oy + 120, 180, ins=2 if _n == "Cutoff" else 1)
+    _no = message(repr(_none), _ox, _oy + 120, 50)
+    connect(_old, 0, _tt, 0); connect(_tt, 1, _is, 0); connect(_is, 0, _gt, 0); connect(_tt, 0, _gt, 1)
+    connect(_gt, 0, _dl, 0); connect(_dl, 0, _go, 0)
+    if _n == "Cutoff":                                               # needs the filter chosen now
+        _md = newobj("i", _ox + 180, _oy + 100, 40, ins=2, outs=1, outtype=["int"])
+        connect(ft, 0, _md, 1); connect(_go, 2, _md, 0); connect(_md, 0, _cv, 1)
+    connect(_go, 1, _cv, 0); connect(_cv, 0, _new, 0)
+    connect(_go, 0, _no, 0); connect(_no, 0, _old, 0)
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
 x = 328 + DX; w = 86
@@ -836,7 +869,7 @@ end_module()
 # The menus have the same order as kModSrcNames, kModDstNames, kLfoShapeNames and kLfoRateNames (tools/check_mod_menus.py).
 MOD_SOURCES = ["Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide"]
 MOD_DESTS = ["Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive", "Filter Env",
-             "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune", "Uni Blend"]
+             "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch"]
 LFO_SHAPES = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random"]
 LFO_RATES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
              "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
@@ -1022,6 +1055,8 @@ PRESET_ORDER = [
     "Unison", "Unison Voices", "Unison Phase", "Unison Detune", "Unison Rate", "Unison Blend",
     # 1.0.7
     "Osc 2 Semi",
+    # 1.0.8; "Cutoff", "Osc Level", "Osc 2 Level" and "Sub Level" above are always OLD_NONE since then
+    "Osc 2 Cents", "Cutoff Hz", "Osc Level dB", "Osc 2 Level dB", "Sub Level dB", "Osc 2 Sync",
 ]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = {}
@@ -1230,14 +1265,34 @@ connect(RSITER, 0, RSPAD, 0); connect(RSPAD, 0, RSCUT, 0)
 RSNAME = pobj("zl slice 1", 230, 660, 70, ins=2, outs=2)
 RSVALS = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 230, 710, 600, ins=1, outs=NV)
 RSMERGE = pobj("expr $i1 + 9 * $i2 * ($i1 < 9)", 330, 735, 190, ins=2)
-RSBACK = pobj("pack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 230, 760, 600, ins=NV)
+RSBACK = pobj("pack " + " ".join(repr(OLD_NONE[_n]) if _n in OLD_NONE else "0" if i else "0." for _n, (_, _, i) in zip(PRESET_ORDER, _ctrls)), 230, 760, 600, ins=NV)
 RSWHOLE = pobj("zl join", 230, 785, 60, ins=2, outs=2)
 connect(RSCUT, 0, RSNAME, 0); connect(RSNAME, 1, RSVALS, 0); connect(RSNAME, 0, RSWHOLE, 0)
 _fm, _ot = PRESET_ORDER.index("Filter Mode"), PRESET_ORDER.index("Filter Type")
 for k in range(NV):                            # unpack goes from right to left: Filter Type arrives before Filter Mode
     if k == _ot: connect(RSVALS, k, RSMERGE, 1)
     elif k == _fm: connect(RSVALS, k, RSMERGE, 0); connect(RSMERGE, 0, RSBACK, k)
+    elif PRESET_ORDER[k] in OLD_NONE or PRESET_ORDER[k] in OLD_NEW.values(): pass
     else: connect(RSVALS, k, RSBACK, k)
+# a preset from before 1.0.8 has a value in the old Cutoff and level places: convert it, else keep the new control's.
+# The new controls are further right in the list, so their values are here first; Filter Mode comes just after Cutoff.
+for _k, (_n, _none) in enumerate(OLD_NONE.items()):
+    _io, _in = PRESET_ORDER.index(_n), PRESET_ORDER.index(OLD_NEW[_n])
+    _cx = 900 + _k * 330
+    _pick = pobj("expr (%s) * $f2 + (1 - (%s)) * $f3" % (OLD_IS_SET % _none, OLD_IS_SET % _none), _cx, 785, 320, ins=3)
+    connect(RSVALS, _in, _pick, 2); connect(_pick, 0, RSBACK, _in)
+    if _n == "Cutoff":
+        _hold = pobj("f", _cx, 710, 40, ins=2)
+        _tr = pobj("t b i", _cx + 60, 710, 40, outs=2, outtype=["bang", "int"])
+        _t2 = pobj("t f f", _cx, 735, 40, outs=2, outtype=["float", "float"])
+        _cv = pobj(CUTOFF_HZ, _cx + 60, 760, 250, ins=2)
+        connect(RSVALS, _io, _hold, 1); connect(RSVALS, _fm, _tr, 0)
+        connect(_tr, 1, _cv, 1); connect(_tr, 0, _hold, 0); connect(_hold, 0, _t2, 0)
+    else:
+        _t2 = pobj("t f f", _cx, 735, 40, outs=2, outtype=["float", "float"])
+        _cv = pobj(GAIN_DB, _cx + 60, 760, 250)
+        connect(RSVALS, _io, _t2, 0)
+    connect(_t2, 1, _cv, 0); connect(_cv, 0, _pick, 1); connect(_t2, 0, _pick, 0)
 connect(RSBACK, 0, RSWHOLE, 1); connect(RSWHOLE, 0, RSCH, 0)
 connect(RSCH, 1, RSJOIN, 1)
 connect(RSCH, 0, RSACC, 0); connect(RSACC, 0, RSINC, 0); connect(RSINC, 0, RSACC, 1); connect(RSINC, 0, RSJOIN, 0)

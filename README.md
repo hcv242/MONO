@@ -31,7 +31,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
-* **Osc 2 (Reese)**: uma cópia da forma de onda escolhida, no módulo OSC DET, ao lado do OSC: o knob LEVEL (`Osc 2 Level`, −60 dB = desligado, por defeito),
+* **Osc 2 (Reese)**: uma cópia da forma de onda escolhida, no módulo OSC 2, ao lado do OSC: o knob LEVEL (`Osc 2 Level`, −60 dB = desligado, por defeito),
   o menu de desafino (`Osc 2 Detune`), o knob BEAT (`Osc 2 Beat`) e o botão +1 OCT (`Osc 2 Octave`). O desafino não é em cents: o osc 2 fica um número fixo de Hz acima do osc 1, por isso os dois batem
   (e a onda combinada repete-se) sempre ao mesmo ritmo, em qualquer nota. Esse ritmo é uma divisão do tempo do projecto
   (4 Bars … 1/32, com pontuadas D e tercinas T; 1/4 = bpm / 60 Hz), lido do host (no Live, através do vst~, que segue o transporte do Live).
@@ -42,9 +42,12 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
   (nas ondas sem 2.º harmónico, os quadrados e os senos, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
   `Osc 2 Semi` (o knob SEMI, ao lado do LEVEL, −24 … +24 semitons, 0 por defeito) muda a altura do osc 2 em relação ao osc 1; o +1 OCT soma-lhe 12.
-  Em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
+  `Osc 2 Cents` (knob CENTS, −100 … +100) soma-lhe uma afinação fina. Com CENTS a 0, em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
   4.º harmónico). Nos outros intervalos os dois não têm um ciclo comum: o desafino só soma esses Hz à altura do osc 2, sem pulsar com o tempo.
   Com RESET ligado, todas as notas começam iguais.
+  `Osc 2 Sync` (botão SYNC) é hard sync: o osc 2 recomeça o ciclo sempre que o osc 1 completa o seu. A nota ouvida passa a ser a do osc 1, e SEMI / CENTS
+  mudam o timbre em vez da altura. Para o sweep clássico, liga um envelope ou LFO ao destino `Osc 2 Pitch` da mod matrix. Com sync, o desafino move o ponto
+  onde o osc 2 recomeça, e o timbre dá uma volta por divisão do tempo.
   O osc 2 segue o glide, o envelope de pitch e a queda do 808 Sine (o batimento mantém-se durante o glide e a queda); o sub segue só o osc 1.
 * **Unison** (módulo UNISON): até 7 cópias do osc 1 (a mesma onda e o mesmo nível), 8 vozes no total. A fase de cada cópia é calculada a partir da fase
   do osc 1, por isso segue o glide, o bend e o envelope de pitch sem se soltar. PHASE é o ângulo de cada cópia para a seguinte; BLEND o nível das cópias.
@@ -105,6 +108,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Filter Decay, Amp Decay | 16 vezes mais longo (negativo: mais curto); um Amp Decay em **inf** fica em inf |
 | Volume | o dobro (+6 dB); −1 = silêncio |
 | Uni Phase, Uni Detune, Uni Blend | +180°, +50 cents, +100 % |
+| Osc 2 Pitch | +24 meios-tons, só no osc 2 |
 
 **LFOs**: Sine, Triangle, Saw Up, Saw Down, Square ou Random (um valor novo em cada ciclo). O ritmo é uma divisão do tempo (8 Bars … 1/32) ou fixo
 (0,1 … 10 Hz). As divisões ficam presas à posição da música com o transporte a tocar. Com RETRIG ligado, o LFO recomeça em cada nota nova (não nas legato).
@@ -131,6 +135,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Osc 2 Beat | 0 … 100 % | onde cai o ponto mais forte do batimento dentro da divisão |
 | | Osc 2 Octave | on/off | on = osc 2 uma oitava acima |
 | | Osc 2 Semi | −24 … +24 st | altura do osc 2 em relação ao osc 1, em semitons |
+| | Osc 2 Sync | on/off | hard sync do osc 2 ao osc 1 |
+| | Osc 2 Cents | −100 … +100 ct | afinação fina do osc 2, somada ao Osc 2 Semi |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |
@@ -142,7 +148,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
 | Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP) | ver "Filtros"; por defeito Moog 12 LP |
-| | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12) |
+| | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12). Só conta com `Cutoff Hz` em Off |
+| | Cutoff Hz | Off, 5 Hz … 20 kHz | o cutoff em Hz, igual em todos os filtros. É o que o knob CUTOFF do device usa desde a 1.0.8, para a automação do Live mostrar Hz |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
 | | Drive Position | Pre Filter / Post Filter | por defeito Post Filter |
@@ -268,6 +275,9 @@ depois corre `python3 m4l/make_amxd.py m4l/MONO.amxd`. `python3 tools/check_vers
 O VST3 passou os 47 testes do validador oficial da Steinberg (Linux).
 
 ## Knob do cutoff
+
+Desde a 1.0.8 o knob CUTOFF do device vai de 5 Hz a 20 kHz em todos os filtros, e a automação do Live mostra Hz (`Cutoff Hz`). As gamas abaixo são as do
+parâmetro `Cutoff` do plugin, que o device usava até à 1.0.7; os sons guardados são convertidos para os mesmos Hz.
 Cada filtro usa a gama e a curva exponencial do knob/slider do original, por isso o centro do knob cai onde cai no hardware:
 
 | Filtro | 0 % | 50 % (centro) | 100 % | Fonte |

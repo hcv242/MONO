@@ -41,8 +41,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pIgnoreNoteOff,    // OSC: on = key releases are ignored, the amp envelope's decay ends each note
     pOsc2Level,        // OSC: second oscillator (a copy of the selected wave), -60 = off
     pOsc2Detune,       // OSC: osc 2 sits this many Hz above osc 1 so the two beat at a tempo-synced rate
-    pOsc2Beat,         // OSC DET: where in the division the beating is loudest (0..100 %, 0 = on the grid line)
-    pOsc2Octave,       // OSC DET: on = osc 2 one octave up
+    pOsc2Beat,         // OSC 2: where in the division the beating is loudest (0..100 %, 0 = on the grid line)
+    pOsc2Octave,       // OSC 2: on = osc 2 one octave up
     pSaveSlot,         // presets (plugin only): the slot (1..32) that Save Preset writes to; not part of a preset
     pSavePreset,       // presets (plugin only): trigger, stores the current sound in Save Slot; not part of a preset
     pVersion,          // no function: its name is the plugin's version number (the plugin has no panel of its own)
@@ -59,7 +59,11 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pMod4Src, pMod4Dst, pMod4Amt, pMod5Src, pMod5Dst, pMod5Amt, pMod6Src, pMod6Dst, pMod6Amt,
     // UNISON, with pUniMode above
     pUniVoices, pUniPhase, pUniDetune, pUniRate, pUniBlend,
-    pOsc2Semi,         // OSC DET: osc 2's pitch against osc 1 in semitones (Osc 2 Octave adds 12)
+    pOsc2Semi,         // OSC 2: osc 2's pitch against osc 1 in semitones (Osc 2 Octave adds 12)
+    pOsc2Cents,        // OSC 2: and this many cents
+    pOsc2Sync,         // OSC 2: hard sync, osc 2 starts its cycle again with every cycle of osc 1
+    pCutoffHz,         // FILTER: the cutoff in Hz, the same range for every filter (what the device sends since 1.0.8).
+                       // At its minimum (Off) Cutoff sets it, a position on the panel knob of the chosen filter's original
     kParamCount
 };
 static constexpr int kSeqMaxSteps = pSeqPhaseLast - pSeqPhase1 + 1;
@@ -82,12 +86,13 @@ enum ModDest {
     kDstOff = 0, kDstPitch, kDstOscLevel, kDstOsc2Level, kDstSubLevel, kDstCutoff, kDstResonance, kDstFilterDrive,
     kDstFilterEnv, kDstFilterDecay, kDstDrive, kDstDriveTone, kDstAmpDecay, kDstVolume,
     kDstUniPhase, kDstUniDetune, kDstUniBlend,
+    kDstOsc2Pitch,                             // osc 2 only: with Osc 2 Sync on, the classic sync sweep
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
     "Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive",
     "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume",
-    "Uni Phase", "Uni Detune", "Uni Blend"
+    "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch"
 };
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
 static const float kModScale[kModDstCount] = {
@@ -97,7 +102,8 @@ static const float kModScale[kModDstCount] = {
     1, 24, 96,      // whole knob range: 0..1, dB, semitones
     4,              // octaves of time: x16 / :16
     36, 100, 4, 1,  // dB, %, octaves of time, gain factor 1 + mod
-    0.5f, 50, 1     // cycles (180 degrees), cents, 0..1
+    0.5f, 50, 1,    // cycles (180 degrees), cents, 0..1
+    24              // semitones
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -155,6 +161,8 @@ enum FilterMode {
 enum FilterType { kFiltLP = 0, kFiltBP, kFiltHP, kFiltTypeCount };
 
 static constexpr float kAmpDecayInf = 10000.0f;   // ms: Amp Decay here = inf
+
+static constexpr float kCutoffHzOff = 4.0f;   // Cutoff Hz at its minimum = not used
 
 struct ParamInfo {
     const char* symbol; const char* name; const char* unit;
@@ -272,7 +280,10 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "uni_detune",   "Uni Detune",        "ct", 0, 50, 12,      0, false },
     { "uni_rate",     "Uni Rate",          "",   0, 15, 2,       0, true  },   // kDetuneNames without Off; default 1 Bar
     { "uni_blend",    "Uni Blend",         "%",  0, 100, 100,    0, false },   // level of the copies against osc 1
-    { "osc2_semi",    "Osc 2 Semi",        "st", -24, 24, 0,     0, true  },   // OSC DET
+    { "osc2_semi",    "Osc 2 Semi",        "st", -24, 24, 0,     0, true  },   // OSC 2
+    { "osc2_cents",   "Osc 2 Cents",       "ct", -100, 100, 0,   0, false },
+    { "osc2_sync",    "Osc 2 Sync",        "",   0, 1, 0,        0, true  },
+    { "cutoff_hz",    "Cutoff Hz",         "Hz", kCutoffHzOff, 20000, kCutoffHzOff, 1, false },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -1026,7 +1037,50 @@ static inline double coefG(double hz, double sr)
     return g / (1.0 + g);
 }
 
+// Hard sync, seen from one sample of the synced oscillator: where in the wave it was cut off and started again, and how
+// far away that is. Everything follows from osc 1's phase, so the jump can be band-limited on both of its sides.
+struct SyncEdge {
+    double since = 0, until = 0;   // since the last and until the next restart, in cycles of the synced oscillator
+    double t = 0, dt = 0;          // osc 1's phase (the restart is at 0) and its step
+    double from = 0, to = 0;       // the wave's phase just before and just after a restart
+};
+
 struct Oscillator {
+    // the ideal wave, edges and all (only its jump at a sync restart is taken from here)
+    double ideal(int wave, double p) const
+    {
+        switch (wave)
+        {
+        case kWaveFatSquare: case kWaveAcidSquare: case kWavePolySquare: case kWaveSHSquare: case kWaveMSSquare: return p < 0.5 ? 1.0 : -1.0;
+        case kWaveAcidSaw: return (2.0 * (1.0 - mm::exp(-kAcidK * wrap1(p + 0.5))) * acidNorm - 1.0 - acidDc) / (1.0 + acidDc);
+        case kWave808Sine: return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8);
+        case kWaveSine:    return mm::sin(2.0 * kPi * p);
+        default:           return 2.0 * wrap1(p + 0.5) - 1.0;
+        }
+    }
+
+    // what sync adds to the wave main() makes at phase p: the restart's own band-limited jump, and minus the corrections
+    // for edges of the wave that are not there, because the restart comes before them
+    double syncFix(const SyncEdge& s, int wave, double p, double dt) const
+    {
+        // an edge right at the restart is part of the restart's jump, so look just before and just after it
+        constexpr double kNear = 1e-9;
+        double y = 0.5 * (ideal(wave, wrap1(s.to + kNear)) - ideal(wave, wrap1(s.from - kNear))) * polyBlep(s.t, s.dt);
+        const auto drop = [&](double edge, double half)          // an edge at this phase, jumping by 2 x half
+        {
+            const double q = wrap1(p - edge);
+            if ((q < dt && q > s.since - kNear) || (1.0 - q < dt && 1.0 - q > s.until - kNear)) y -= half * polyBlep(q, dt);
+        };
+        switch (wave)
+        {
+        case kWave808Sine: case kWaveSine: break;
+        case kWaveFatSquare: case kWaveAcidSquare: case kWavePolySquare: case kWaveSHSquare: case kWaveMSSquare: drop(0.0, 1.0); drop(0.5, -1.0); break;
+        case kWaveAcidSaw: drop(0.5, -1.0 / (1.0 + acidDc)); break;
+        default: drop(0.5, -1.0); break;
+        }
+        return y;
+    }
+
     // exponential "capacitor" ramp of the Acid saw: shape(r) = (1 - e^-kr) / (1 - e^-k), DC removed
     static constexpr double kAcidK = 1.6;
     double acidNorm, acidDc;
@@ -1056,68 +1110,69 @@ struct Oscillator {
 
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
     // duty: square width (always 0.5 now; kept for the helper); DC from the width is removed
-    double main(OscState& o, int wave, double dt, double hz, double osSr, double duty = 0.5) const
+    double main(OscState& o, int wave, double dt, double hz, double osSr, double duty = 0.5, const SyncEdge* sync = nullptr) const
     {
         const double p = o.phase;
+        const double fix = sync ? syncFix(*sync, wave, p, dt) : 0.0;
         switch (wave)
         {
         default:
         case kWaveFatSaw:         // slightly rounded and saturated ramp
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gFat);
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt) + fix, gFat);
             return mm::tanh(1.1 * y) / mm::tanh(1.1);
         }
         case kWaveFatSquare:      // soft edges, gently clipped tops
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gFatSq);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gFatSq);
             return mm::tanh(1.3 * y) / mm::tanh(1.3);
         }
         case kWaveAcidSaw:        // curved (capacitor charge) ramp with a sharp reset
         {
             const double r = wrap1(p + 0.5);
             const double y = 2.0 * (1.0 - mm::exp(-kAcidK * r)) * acidNorm - 1.0 - acidDc;
-            return (y - polyBlep(r, dt)) / (1.0 + acidDc);   // peak back to 1
+            return (y - polyBlep(r, dt)) / (1.0 + acidDc) + fix;   // peak back to 1
         }
         case kWaveAcidSquare:     // square made from the saw: rounded edges and tops that sag between edges
         {
-            const double sq = onePoleTPT(o.lp, pulse(p, dt, duty), gAcidRound);
+            const double sq = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gAcidRound);
             const double low = onePoleTPT(o.hp, sq, coefG(std::max(1.0, 0.15 * hz), osSr));
             return (sq - low) * 0.8;
         }
         case kWavePolySaw:        // clean, exact digital-controlled ramp
-            return blepSaw(p, dt);
+            return blepSaw(p, dt) + fix;
         case kWavePolySquare:
-            return pulse(p, dt, duty);
+            return pulse(p, dt, duty) + fix;
         // SH-101 VCO, after the structure of palmereta's at101v Vco101 (AGPL-3.0): one rising ramp core;
         // the pulse is a comparator on that same ramp, and both leave through the VCO's AC coupling.
         // Added here: the integrator's reset is not instant (a ~0.6 us discharge, a one-pole at 14 kHz on
         // the ramp), and the comparator edges slew a little (a one-pole at 20 kHz).
         case kWaveSHSaw:
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gSHReset);
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt) + fix, gSHReset);
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         case kWaveSHSquare:
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gSHEdge);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gSHEdge);
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         // MS-20 VCO: a ramp core with a slower reset than the SH-101's, the square from a comparator on it,
         // both leave through a higher AC-coupling corner (25 Hz), which makes the square's tops tilt on low notes.
         case kWaveMSSaw:
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gMSReset);
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt) + fix, gMSReset);
             return y - onePoleTPT(o.hp, y, gMSCouple);
         }
         case kWaveMSSquare:
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gMSEdge);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gMSEdge);
             return y - onePoleTPT(o.hp, y, gMSCouple);
         }
         case kWave808Sine:        // TR-808 bass drum style: a sine, gently rounded at the peaks (the pitch drop is in render)
-            return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8);
+            return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8) + fix;
         case kWaveSine:           // pure sine at the note's pitch: no harmonics, no pitch drop
-            return mm::sin(2.0 * kPi * p);
+            return mm::sin(2.0 * kPi * p) + fix;
         }
     }
 
@@ -1343,6 +1398,7 @@ struct Voice {
     float uniNorm = 1.0f;               // takes the level the copies add back out
     OscState osc2;             // second oscillator: its phase is osc2Pos plus the engine's beat phase
     double osc2Pos = 0;        // osc 2's place in its cycle without the beating
+    double osc2Ratio = 1.0;    // its pitch against osc 1's now, modulation included
     bool osc2Snap = true;      // osc 2 is starting: take osc2Pos straight from osc 1
     Envelope amp, fenv, penv;
     MultiFilter filter;
@@ -1490,6 +1546,7 @@ public:
             v.uniLead[c] = (seqOn || params[pPhaseReset] > 0.5f || !uniMoves(int(params[pUniMode] + 0.5f))) ? 0.0 : fUniLead[c];
         }
         fUniSnap = true;
+        fSyncSnap = true;
         if (fTransport) fUniBeat = uniBeatAtNow();
         else if (seqOn || params[pPhaseReset] > 0.5f) fUniBeat = 0.0;
         // osc 2: while the host plays, the beating restarts from the song position (locked to the grid);
@@ -1709,9 +1766,17 @@ public:
         const float tSub = dbToGain(params[pSubLevel]);
         const float tOsc2 = dbToGain(params[pOsc2Level]);
         const int osc2Semi = std::clamp(int(std::lround(params[pOsc2Semi])), -24, 24) + (params[pOsc2Octave] > 0.5f ? 12 : 0);
-        const bool osc2Octaves = osc2Semi % 12 == 0;             // whole octaves keep an exact ratio to osc 1
-        const double osc2Ratio = osc2Octaves ? std::ldexp(1.0, osc2Semi / 12) : mm::exp2(osc2Semi / 12.0);
-        const double osc2Ease = 1.0 - mm::exp(-1.0 / (0.005 * fSr * kOversample));
+        const double osc2Cents = params[pOsc2Cents];
+        const bool osc2Octaves = osc2Semi % 12 == 0 && std::fabs(osc2Cents) < 0.05;   // whole octaves keep an exact ratio to osc 1
+        const double osc2Ratio = osc2Octaves ? std::ldexp(1.0, osc2Semi / 12) : mm::exp2((osc2Semi + osc2Cents * 0.01) / 12.0);
+        // sync: osc 2's pitch glides over 5 ms. Turning sync on or off during a note fades osc 2 out and in again.
+        const double tOsc2St = osc2Semi + osc2Cents * 0.01;
+        const bool wantSync = params[pOsc2Sync] > 0.5f;
+        if (fSyncSnap || !fSmoothInit) { fSyncSnap = false; fSync = wantSync; sSyncOn = 1.0f; sOsc2St = tOsc2St; }
+        bool osc2Moves = false;                                  // the mod matrix moves osc 2's pitch
+        for (int i = 0; i < kModSlots; ++i)
+            osc2Moves = osc2Moves || (params[pMod1Src + 3 * i] > 0.5f && int(params[pMod1Dst + 3 * i] + 0.5f) == kDstOsc2Pitch);
+        const double osc2Ease = 1.0 - mm::exp(-1.0 / (0.030 * fSr * kOversample));
         const double beatInc = beatHz() / (fSr * kOversample);   // beat phase per oversampled sample
         if (beatInc == 0.0) fBeatPhase = 0.0;                    // Off: osc 2 doubles osc 1 exactly
         // Beat: the beating's loudest point (both oscillators in phase) moves this far into each division
@@ -1720,7 +1785,7 @@ public:
         const int filterMode = std::clamp(int(params[pFilterMode] + 0.5f), 0, int(kFiltBypass));
         const int mode = filterMode == kFiltBypass ? int(kFiltBypass) : filterMode % kFiltModeCount;
         const int filterType = filterMode == kFiltBypass ? int(kFiltLP) : filterMode / kFiltModeCount;
-        const float tCut = float(mm::log2(cutoffKnobHz(mode, params[pCutoff] * 0.01)));
+        const float tCut = float(mm::log2(params[pCutoffHz] > kCutoffHzOff + 0.5f ? double(params[pCutoffHz]) : cutoffKnobHz(mode, params[pCutoff] * 0.01)));
         const float tRes = params[pResonance] * 0.01f;
         // unison: each copy fades in and out over 5 ms, so changing Unison or Uni Voices doesn't click
         const int uniMode = std::clamp(int(params[pUniMode] + 0.5f), 0, kUniModeCount - 1);
@@ -1875,6 +1940,13 @@ public:
                     for (auto& v : fVoices) for (double& lead : v.uniLead) lead = 0.0;
             }
             fUniTime += 1.0 / fSr;
+            sOsc2St += (tOsc2St - sOsc2St) * a;
+            if (fSync == wantSync && sSyncOn > 0.999f) sSyncOn = 1.0f;
+            else
+            {
+                sSyncOn += ((fSync == wantSync ? 1.0f : 0.0f) - sSyncOn) * a;
+                if (fSync != wantSync && sSyncOn < 2e-3f) { fSync = wantSync; for (auto& v : fVoices) v.osc2Snap = true; }
+            }
             if (uniOn)
                 for (auto& v : fVoices) if (v.active) updateUnison(v, fUniMode);
 
@@ -1882,7 +1954,12 @@ public:
             ModKnobs knobs[kMaxVoices];
             for (int vi = 0; vi < kMaxVoices; ++vi)
                 if (fVoices[vi].active)
+                {
                     knobs[vi] = modulated(fVoices[vi].mod);
+                    knobs[vi].osc2 *= sSyncOn;
+                    const double move = fVoices[vi].mod[kDstOsc2Pitch];
+                    fVoices[vi].osc2Ratio = fSync ? mm::exp2((sOsc2St + move) / 12.0) : move != 0.0 ? osc2Ratio * mm::exp2(move / 12.0) : osc2Ratio;
+                }
 
             for (int os = 0; os < kOversample; ++os)
             {
@@ -1933,26 +2010,36 @@ public:
                         }
                         o = (o + sum * k.osc) * v.uniNorm;
                     }
-                    // osc 2: the same wave, beatHz above osc 1's pitch + Osc 2 Semi (follows glide, pitch envelope and
+                    // osc 2: the same wave, beatHz above osc 1's pitch + Osc 2 Semi and Osc 2 Cents (follows glide, pitch envelope and
                     // the 808 drop). One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at
                     // the same rate. In unison and at -12, +12, +24 and +36 its cycle is locked to osc 1's; at the other
                     // intervals there is no common cycle, so it starts with osc 1 and runs on at its own pitch.
-                    if (k.osc2 > 0.00001f)
+                    // Hard sync: its cycle starts again with osc 1's. The beating then moves the point it starts from, so the
+                    // sound changes once per division.
+                    if (k.osc2 > 0.00001f && fSync)
                     {
-                        const bool locked = osc2Octaves && osc2Semi >= -12;
+                        const double r = v.osc2Ratio, start = fBeatPhase - double(sBeat), t = v.osc.phase;
+                        const double hz2 = r * hz + beatInc * osSr, dt2 = std::min(hz2 / osSr, 0.5);
+                        const SyncEdge edge = { r * t, r * (1.0 - t), t, dt, wrap1(r + start), wrap1(start) };
+                        v.osc2.phase = wrap1(r * t + start);
+                        o += fOsc.main(v.osc2, wave, dt2, hz2, osSr, 0.5, &edge) * k.osc2;
+                    }
+                    else if (k.osc2 > 0.00001f)
+                    {
+                        const bool locked = osc2Octaves && osc2Semi >= -12 && !osc2Moves;
                         if (locked || v.osc2Snap)
                         {
                             const double at = (osc2Semi == -12 ? v.osc.subPhase : osc2Ratio * v.osc.phase) + octFlip;
                             double off = at - v.osc2Pos; off -= mm::floor(off + 0.5);
-                            // the interval was changed during the note: slide into lock over a few ms, without a click
+                            // the interval was changed during the note: slide into lock in about 0.1 s, without a click
                             if (v.osc2Snap || std::fabs(off) < 1e-6) v.osc2Pos = at;
                             else v.osc2Pos += off * osc2Ease;
                             v.osc2Snap = false;
                         }
                         v.osc2.phase = wrap1(v.osc2Pos + fBeatPhase - double(sBeat));
-                        const double hz2 = osc2Ratio * hz + beatInc * osSr;
+                        const double hz2 = v.osc2Ratio * hz + beatInc * osSr;
                         o += fOsc.main(v.osc2, wave, std::min(hz2 / osSr, 0.5), hz2, osSr) * k.osc2;
-                        v.osc2Pos = wrap1(v.osc2Pos + osc2Ratio * dt);
+                        v.osc2Pos = wrap1(v.osc2Pos + v.osc2Ratio * dt);
                     }
                     else v.osc2Snap = true;
                     if (k.sub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * k.sub;
@@ -2021,6 +2108,9 @@ private:
     float fModAmt[kModSlots] = {};  // smoothed amounts, in the destination's unit
     double fUniLead[kUniMax - 1] = {};                    // unison: the last note's leads
     double fUniBeat = 0, fUniTime = 0;                      // Beat Sync's phase in cycles, Drift's clock in seconds
+    bool fSyncSnap = true, fSync = false;                   // a note has just started; sync as it sounds now
+    float sSyncOn = 1.0f;                                   // osc 2's fade while sync changes
+    double sOsc2St = 0;                                     // osc 2's pitch in semitones, smoothed (for sync)
     bool fUniSnap = false;                                  // a note has just started
     int fUniMode = kUniOff, fUniPlaces = 1;                 // the mode sounding now; copies on the fuller side of the spread
     float sUniOn[kUniMax - 1] = {}, sUniPhase = 0, sUniDetune = 0, sUniBlend = 1;   // smoothed

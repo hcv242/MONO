@@ -29,7 +29,7 @@ def expr(text, args):
     t = text.replace("\\,", ",").replace("&&", " and ").replace("||", " or ")
     t = re.sub(r"\$([if])(\d+)", lambda m: "(%s(A[%s]))" % ({"i": "int", "f": "float"}[m.group(1)], int(m.group(2)) - 1), t)
     t = re.sub(r"(?<![/])/(?![/])", "//" if "$f" not in text else "/", t)
-    return eval(t, {"A": args, "max": max, "min": min, "int": int, "float": float, "exp": math.exp, "pow": pow})
+    return eval(t, {"A": args, "max": max, "min": min, "int": int, "float": float, "exp": math.exp, "pow": pow, "abs": abs, "log10": math.log10})
 
 class Sim:
     def __init__(self, sinks):
@@ -58,7 +58,8 @@ class Sim:
         elif op == "expr":
             v = st.setdefault("v", [0] * 9)
             if m != "bang": v[inlet:inlet + len(m)] = m
-            if inlet == 0: out(0, [int(expr(b["text"][5:], v))])
+            if inlet == 0:
+                r = expr(b["text"][5:], v); out(0, [r if isinstance(r, float) else int(r)])
         elif op == "pak":
             v = st.setdefault("v", list(a)); v[inlet] = num(); out(0, list(v))
         elif op == "change":
@@ -76,9 +77,11 @@ class Sim:
         elif op in ("uzi", "-", "coll"): pass               # rebuilds the menus: not looked at here
         elif op == "prepend": out(0, a + m)
         elif op == "+": out(0, [num() + a[0]])
-        elif op == "i":
+        elif op in ("i", "f"):
             if inlet == 1: st["v"] = num()
-            else: out(0, [st.get("v", a[0] if a else 0)])
+            else:
+                if m != "bang": st["v"] = num()
+                out(0, [st.get("v", a[0] if a else 0)])
         elif op == "zl":
             kind = a[0]; arg = a[1] if len(a) > 1 and isinstance(a[1], int) else 0
             size = a[a.index("@zlmaxsize") + 1] if "@zlmaxsize" in a else 256
@@ -109,6 +112,16 @@ pattr = find(is_text("pattr presetdata"))
 defaults = atoms(box[find(lambda b: b.get("text", "").startswith("$1 Init "))]["text"])[2:]
 FIRST = 41
 MODE, TYPE = 14, 76                                        # places of Filter Mode and Filter Type in a preset
+OLD = {15: 12.34567, 1: 0.01234567, 4: 0.01234567, 11: 0.01234567}   # Cutoff and the levels as saved up to 1.0.7 -> "nothing here"
+NEW = {15: 109, 1: 110, 11: 111, 4: 112}                    # and where 1.0.8 keeps them, in Hz and dB
+UNITS_NV = 114                                              # length of a preset from 1.0.8
+def knob_hz(mode, p):                                       # cutoffKnobHz in MonoDSP.hpp
+    m = mode % 9
+    return min(20000.0, 20 * 1000 ** p if m < 2 else 120 * 19.95 ** p if m < 4 else 28 * math.exp(7.262 * p) if m < 6 else
+               2 ** (((((-20.02725 * p + 37.656787) * p - 24.540399) * p + 6.543372) * p + 13.452711) * p + 2.534583) if m == 6 else
+               max(7.0, min(11550.0, 268.4 * 2 ** (12.464 * p - 6.232))) if m == 7 else 50 * 300 ** p)
+gain_db = lambda g: max(-60.0, 20 * math.log10(max(g, 1e-6)))
+def near(a, b): return len(a) == len(b) and all(x == y if isinstance(x, str) or isinstance(y, str) else abs(x - y) <= 1e-6 * max(1, abs(y)) for x, y in zip(a, b))
 sim = Sim(set(coll))
 lengths = sorted({FIRST, len(defaults), *range(FIRST, len(defaults))}, reverse=True)
 for nv in lengths + [FIRST, len(defaults), FIRST]:          # also shorter after longer and back
@@ -116,6 +129,7 @@ for nv in lengths + [FIRST, len(defaults), FIRST]:          # also shorter after
     for s, d in enumerate(data):
         d[1 + MODE] = s % 9 if s < 27 else s - 5
         if nv > TYPE: d[1 + TYPE] = s // 9 if s < 27 else 0
+        for k in OLD: d[1 + k] = OLD[k] if nv >= UNITS_NV else s * 100 / 31 if k == 15 else s * 2 / 31
     sim.got = []
     sim.out(pattr, 0, sum(data, []))
     got = {m[0]: m[1:] for _, _, m in sim.got if len(m) > 1}
@@ -123,7 +137,11 @@ for nv in lengths + [FIRST, len(defaults), FIRST]:          # also shorter after
     for w in want.values():                                # LP / BP / HP moved from Filter Type into Filter Mode
         if w[1 + MODE] < 9: w[1 + MODE] += 9 * w[1 + TYPE]
         w[1 + TYPE] = 0
-    if got != want: bad.append("presets saved with %d values do not restore" % nv)
+        if nv < UNITS_NV:
+            for k, n in NEW.items():
+                w[1 + n] = knob_hz(w[1 + MODE], w[1 + k] * 0.01) if k == 15 else gain_db(w[1 + k])
+                w[1 + k] = OLD[k]
+    if got.keys() != want.keys() or not all(near(got[k], want[k]) for k in want): bad.append("presets saved with %d values do not restore" % nv)
 for n in (1, 32, 32 * FIRST, 32 * (len(defaults) + 2), 32 * (FIRST + 1) + 5):
     sim.got = []
     sim.out(pattr, 0, [0] * n)
@@ -140,6 +158,30 @@ for old_mode, old_type, new in ((3, 2, 21), (0, 1, 9), (5, 0, None), (21, 1, 21)
     sim.got = []; sim.out(ftype, 0, [old_type])
     want = [] if new is None else [(fmode, 0, [new]), (ftype, 0, [0])]
     if sim.got != want: bad.append("old filter type %d with filter %d gives %s" % (old_type, old_mode, sim.got))
+
+# ---- a set from 1.0.7 or older: the old Cutoff and level controls get their saved values, a new set's have none
+for name, new, olds in (("Cutoff", "Cutoff Hz", (0.0, 25.0, 61.5, 100.0)), ("Osc Level", "Osc Level dB", (0.0, 1.0, 2.0)),
+                        ("Sub Level", "Sub Level dB", (0.0, 0.5)), ("Osc 2 Level", "Osc 2 Level dB", (0.7,))):
+    o, n = named(name), named(new)
+    none = box[o]["saved_attribute_attributes"]["valueof"]["parameter_initial"][0]
+    for mode in range(27) if name == "Cutoff" else (0,):
+        sim = Sim({o, n, find(is_text("vst~"))})
+        if name == "Cutoff":
+            for d, di in cords[(fmode, 0)]:
+                if box[d].get("text") == "i": sim.send(d, di, [mode])
+        for v in olds + (none,):
+            sim.got = []; sim.out(o, 0, [v])
+            want = [] if v == none else [(n, [knob_hz(mode, v * 0.01) if name == "Cutoff" else gain_db(v)]), (o, [none])]
+            got = [(i, m) for i, _, m in sim.got]
+            if [g[0] for g in got] != [w[0] for w in want] or not all(near(g[1], w[1]) for g, w in zip(got, want)):
+                bad.append("old %s %g with filter %d gives %s" % (name, v, mode, got))
+print("old Cutoff and level values convert to Hz and dB")
+
+# ---- every control shows its own unit in Live's automation: nothing but these may be a bare number
+for b in box.values():
+    v = b.get("saved_attribute_attributes", {}).get("valueof", {})
+    if v.get("parameter_type") in (0, 1) and not v.get("parameter_invisible") and v.get("parameter_unitstyle") in (0, 1, None) and v["parameter_longname"] not in ("Preset Slot", "Seq Steps"):
+        bad.append("%s has no unit" % v["parameter_longname"])
 
 # ---- fold modules
 this = find(is_text("live.thisdevice"))

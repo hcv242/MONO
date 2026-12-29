@@ -475,6 +475,24 @@ int main(int argc, char** argv)
         if (!ok) ++failures;
         printf("osc2_off_doubles               %+.2f dB (want +6.02)  %s\n", db, ok ? "ok" : "FAIL");
     }
+    // Cutoff Hz: the same sound as the panel knob set to that frequency, and every filter stays sane over the whole range
+    for (int mode = 0; mode < kFilterCount; ++mode)
+    {
+        auto play = [&](float knob, float hz, float res)
+        {
+            Engine e; e.setSampleRate(sr);
+            e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = float(mode); e.params[pPhaseReset] = 1; e.params[pResonance] = res;
+            e.params[pCutoff] = knob; e.params[pCutoffHz] = hz;
+            std::vector<float> x(sr / 4); e.noteOn(40, 127); e.render(x.data(), uint32_t(x.size())); return x;
+        };
+        const auto a = play(60, kCutoffHzOff, 50), b = play(10, float(cutoffKnobHz(mode % kFiltModeCount, 0.6)), 50);
+        double d = 0, peak = 0; bool finite = true;
+        for (size_t i = 0; i < a.size(); ++i) d = std::max(d, std::fabs(double(a[i]) - b[i]));
+        for (float hz : { 5.f, 20000.f }) for (float v : play(0, hz, 100)) { finite = finite && std::isfinite(v); peak = std::max(peak, std::fabs(double(v))); }
+        const bool ok = d < 1e-3 && finite && peak < 8.0;
+        if (!ok) ++failures;
+        printf("cutoff_hz_%-20s knob against Hz %.1e, peak at 5 Hz / 20 kHz, full res %.2f  %s\n", kFilterModeNames[mode], d, peak, ok ? "ok" : "FAIL");
+    }
     // Osc 2 Semi: osc 2 alone plays at the interval set; Osc 2 Octave adds 12
     for (int oct = 0; oct < 2; ++oct)
         for (int semi : { -24, -12, -5, 0, 1, 7, 12, 19, 24 })
@@ -492,6 +510,60 @@ int main(int argc, char** argv)
             if (!ok) ++failures;
             printf("osc2_semi_%+03d%-17s %.2f Hz (want %.2f)  %s\n", semi, oct ? "_octave" : "", hz, want, ok ? "ok" : "FAIL");
         }
+    for (float ct : { -100.f, -7.f, 0.5f, 25.f, 100.f })     // Osc 2 Cents
+    {
+        Engine e; e.setSampleRate(sr);
+        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
+        e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = 7; e.params[pOsc2Cents] = ct;
+        std::vector<float> x(sr * 2); e.noteOn(57, 127); e.render(x.data(), uint32_t(x.size()));
+        double first = -1, last = -1; int n = 0;
+        for (size_t i = sr / 10; i < x.size(); ++i)
+            if (x[i - 1] < 0 && x[i] >= 0) { last = i - 1 + x[i - 1] / double(x[i - 1] - x[i]); if (first < 0) first = last; else ++n; }
+        const double got = n ? 1200 * std::log2(n * double(sr) / (last - first) / 220.0) - 700 : 1e9;
+        const bool ok = std::fabs(got - ct) < 0.1;
+        if (!ok) ++failures;
+        printf("osc2_cents_%-19g %.2f ct over 7 st  %s\n", ct, got, ok ? "ok" : "FAIL");
+    }
+    // Osc 2 Sync: whatever osc 2's pitch, the sound repeats with osc 1 (220 Hz: 55 cycles in 12000 samples), and what
+    // isn't one of its harmonics (aliasing) stays low. Turning sync on and off during a note doesn't click.
+    for (int wave = 0; wave < kWaveCount; ++wave)
+        for (double st : { -8.3, 7.0, 12.0, 16.4, 31.7 })
+        {
+            Engine e; e.setSampleRate(sr);
+            e.params[pWave] = float(wave); e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
+            e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Sync] = 1; e.params[pPhaseReset] = 1; e.params[pAmpDecay] = kAmpDecayInf;
+            const int oct = st > 24 ? 12 : 0; const double semi = std::floor(st - oct);
+            e.params[pOsc2Octave] = oct ? 1.f : 0.f; e.params[pOsc2Semi] = float(semi); e.params[pOsc2Cents] = float((st - oct - semi) * 100);
+            std::vector<float> x(sr * 3 / 4); e.noteOn(57, 127); e.render(x.data(), uint32_t(x.size()));
+            const int N = 12000; const float* y = &x[x.size() - N];
+            double total = 0, dc = 0, harm = 0; for (int i = 0; i < N; ++i) { total += double(y[i]) * y[i]; dc += y[i]; }
+            for (int h = 1; h * 220 < sr / 2; ++h)
+            {
+                double re = 0, im = 0; const double w = 2 * 3.14159265358979 * h * 220.0 / sr;
+                for (int i = 0; i < N; ++i) { re += y[i] * std::cos(w * i); im += y[i] * std::sin(w * i); }
+                harm += 2.0 * (re * re + im * im) / N;
+            }
+            const double rest = 10 * std::log10(std::max(1e-12, (total - dc * dc / N - harm) / total));
+            const bool ok = rest < -60 && total / N > 0.01;
+            if (!ok) ++failures;
+            printf("osc2_sync_%-14s %+5.1f st   rest against harmonics %.1f dB  %s\n", kWaveNames[wave], st, rest, ok ? "ok" : "FAIL");
+        }
+    {
+        Engine e; e.setSampleRate(sr);
+        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = kAmpDecayInf;
+        e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = 12;      // synced at an octave, a sine has no step of its own
+        std::vector<float> x(sr / 10); e.noteOn(45, 127); e.render(x.data(), uint32_t(x.size()));
+        float prev = x.back(); double worst = 0, peak = 0;
+        for (int k = 0; k < 6; ++k)
+        {
+            e.params[pOsc2Sync] = float((k + 1) % 2); if (k == 3) e.params[pOsc2Semi] = 24;
+            std::fill(x.begin(), x.end(), 0.f); e.render(x.data(), uint32_t(x.size()));
+            for (float v : x) { worst = std::max(worst, std::fabs(double(v) - prev)); peak = std::max(peak, std::fabs(double(v))); prev = v; }
+        }
+        const bool ok = worst < peak * 2 * 3.14159265 * 440 / sr * 1.4;
+        if (!ok) ++failures;
+        printf("osc2_sync_switch_no_click      largest step %.4f of peak %.3f  %s\n", worst, peak, ok ? "ok" : "FAIL");
+    }
     {   // +12 st is the same sound as the +1 OCT button, and with RESET a repeated note sounds the same at any interval
         auto play = [&](int semi, int oct, int notesBefore)
         {

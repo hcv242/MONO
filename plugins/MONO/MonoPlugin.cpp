@@ -75,6 +75,14 @@ protected:
             p.enumValues.values = v;
             break;
         }
+        case pCutoffHz: {
+            ParameterEnumerationValue* const v = new ParameterEnumerationValue[1];
+            v[0].value = kCutoffHzOff; v[0].label = "Off";
+            p.enumValues.count = 1;
+            p.enumValues.restrictedMode = false;
+            p.enumValues.values = v;
+            break;
+        }
         case pSavePreset:   // press to store the current sound in Save Slot (the host sees it spring back to off)
             p.hints |= kParameterIsBoolean | kParameterIsTrigger;
             break;
@@ -83,6 +91,7 @@ protected:
         case pOutPhase:
         case pIgnoreNoteOff:
         case pOsc2Octave:
+        case pOsc2Sync:
         case pSeqOn:
             p.hints |= kParameterIsBoolean;
             break;
