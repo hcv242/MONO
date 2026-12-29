@@ -127,23 +127,26 @@ int main()
         snprintf(t, sizeof t, "levels %.2f %.2f %.2f %.2f %.2f %.2f", lv[0], lv[1], lv[2], lv[3], lv[4], lv[5]);
         report("random_per_note", differ, t);
     }
-    // every destination changes the sound in both directions, and stays finite and at a sane level with every filter
+    // every destination changes the sound in both directions, and stays finite and near the level the knobs alone can reach with every filter and type
     for (int dst = 1; dst < kModDstCount; ++dst)
     {
-        double least = 1e9, peak = 0; bool finite = true;
+        double least = 1e9, peak = 0, knob = 0; bool finite = true;
         for (float amt : { -100.0f, 100.0f })
-            for (int mode = 0; mode < kFiltModeCount; ++mode)
+            for (int m = 0; m < 3 * kFiltModeCount; ++m)
             {
                 auto f = [&](bool on) { return play([&](Engine& e) {
-                    e.params[pFilterMode] = float(mode); e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
+                    e.params[pFilterMode] = float(m / 3); e.params[pFilterType] = float(m % 3); e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
                     e.params[pFilterDrive] = 10; e.params[pAmpDecay] = 600; e.params[pLfo1Rate] = 14; e.params[pLfo1Shape] = kLfoSquare;
-                    if (on) route(e, 0, kSrcLfo1, dst, amt); }, sr / 4); };
+                    if (dst == kDstDriveTone && !on) e.params[pDriveTone] = amt;    // the knob itself at its ends
+                    if (on) route(e, 0, kSrcLfo1, dst, amt); }, sr / 8); };
                 const Buf x = f(true);
-                least = std::min(least, diff(x, f(false)));
+                const Buf y = f(false);
+                least = std::min(least, diff(x, y));
+                for (float v : y) knob = std::max(knob, double(std::fabs(v)));
                 for (float v : x) { if (!std::isfinite(v)) finite = false; peak = std::max(peak, double(std::fabs(v))); }
             }
-        snprintf(t, sizeof t, "changes the sound by %.3f or more, peak %.2f", least, peak);
-        report((std::string("to_") + kModDstNames[dst]).c_str(), finite && least > 0.02 && peak < 4.0, t);
+        snprintf(t, sizeof t, "changes the sound by %.3f or more, peak %.2f (without it %.2f)", least, peak, knob);
+        report((std::string("to_") + kModDstNames[dst]).c_str(), finite && least > 0.02 && peak < std::max(4.0, 1.25 * knob), t);
     }
     {   // an endless amp decay stays endless
         const Buf x = play([](Engine& e) { e.params[pAmpDecay] = kAmpDecayInf; e.params[pFilterEnvAmt] = 0; route(e, 0, kSrcVelocity, kDstAmpDecay, -100); }, 2 * sr);

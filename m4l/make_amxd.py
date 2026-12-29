@@ -39,7 +39,7 @@ FONT = "Ableton Sans Bold"
 # ------------------------------------------------------------------ MONO parameters
 DX = 38            # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC DET added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
-WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
+WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine", "Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 ROUTES = ["Pre Filter", "Post Filter"]
 
 # ------------------------------------------------------------------ patch building
@@ -657,6 +657,10 @@ knob_at(C2, ROW1_Y, "Filter Drive",      "FDrive", 0, 24, 0, 0,        "DRIVE", 
 knob_at(C1, ROW2_Y, "Filter Velocity",   "Vel", 0, 100, 0, 0,          "VEL", 5)
 knob_at(C2, ROW2_Y, "Filter Key Track",  "KeyTrk", 0, 100, 0, 0,      "KEYTRK", 5)
 
+# bottom row: low pass / band pass / high pass version of the selected filter
+ftype = tab("Filter Type", "FltType", ["LP", "BP", "HP"], 0, [C0, KEY_Y, 121, 12])
+_restyle(ftype, fontsize=8.0, bgcolor=SLATE, activebgcolor=SLATE, textcolor=INK)
+
 # 3 ── DRIVE (own module): knob on top, type and position menus below
 x = 328 + DX; w = 86
 section("DRIVE", x, w)
@@ -972,6 +976,8 @@ PRESET_ORDER = [
     # 1.0.3
     "Phase Seq", "Seq Rate", "Seq Steps"] + ["Seq %02d" % _k for _k in range(1, 33)] + [
     # 1.0.4
+    "Filter Type",
+    # 1.0.5
     "LFO 1 Shape", "LFO 1 Rate", "LFO 1 Retrig", "LFO 2 Shape", "LFO 2 Rate", "LFO 2 Retrig",
     "Mod 1 Source", "Mod 1 Dest", "Mod 1 Amount", "Mod 2 Source", "Mod 2 Dest", "Mod 2 Amount",
     "Mod 3 Source", "Mod 3 Dest", "Mod 3 Amount", "Mod 4 Source", "Mod 4 Dest", "Mod 4 Amount",

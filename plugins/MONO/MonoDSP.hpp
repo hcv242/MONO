@@ -52,6 +52,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSeqSteps,         // number of steps before the pattern starts again, 1..32
     pSeqPhase1,        // start phase of step 1, degrees, added to Osc Phase; steps 2..32 follow
     pSeqPhaseLast = pSeqPhase1 + 31,
+    pFilterType,       // FILTER: low pass / band pass / high pass version of the selected filter
     // MOD: two LFOs and the matrix, kModSlots x (source, destination, amount)
     pLfo1Shape, pLfo1Rate, pLfo1Retrig, pLfo2Shape, pLfo2Rate, pLfo2Retrig,
     pMod1Src, pMod1Dst, pMod1Amt, pMod2Src, pMod2Dst, pMod2Amt, pMod3Src, pMod3Dst, pMod3Amt,
@@ -116,6 +117,10 @@ enum FilterMode {
     kFiltBypass = kFiltModeCount          // not a menu entry: the offline tests use it to hear the raw oscillator
 };
 
+// every filter model comes as low pass (the original circuit), band pass and high pass
+enum FilterType { kFiltLP = 0, kFiltBP, kFiltHP, kFiltTypeCount };
+static const char* const kFilterTypeNames[kFiltTypeCount] = { "Low Pass", "Band Pass", "High Pass" };
+
 static constexpr float kAmpDecayInf = 10000.0f;   // ms: Amp Decay here = inf
 
 struct ParamInfo {
@@ -127,7 +132,7 @@ struct ParamInfo {
 
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
-    { "osc_wave",     "Wave",              "",   0, 10, 0,        0, true  },   // kWaveCount - 1
+    { "osc_wave",     "Wave",              "",   0, 11, 0,        0, true  },   // kWaveCount - 1
     { "osc_level",   "Osc Level",         "dB", -60, 6.0206f, 0, -1, false },  // amplitude taper: centre = 0 dB, top = x2
     { "osc_phase",    "Osc Phase",         "deg", 0, 360, 0,     0, false },   // start phase when Phase Reset is on
     { "tune",         "Tune",              "st", -24, 24, 0,     0, false },
@@ -218,6 +223,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "seq_phase_30", "Seq 30",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_31", "Seq 31",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_32", "Seq 32",            "deg", 0, 360, 0,     0, false },
+    { "filter_type",  "Filter Type",       "",   0, 2, 0,        0, true  },   // kFiltTypeCount - 1; LP, BP, HP
     // MOD
     { "lfo1_shape", "LFO1 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo1_rate", "LFO1 Rate", "", 0, kLfoRateCount - 1, 8, 0, true }, { "lfo1_retrig", "LFO1 Retrig", "", 0, 1, 0, 0, true },
     { "lfo2_shape", "LFO2 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo2_rate", "LFO2 Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lfo2_retrig", "LFO2 Retrig", "", 0, 1, 0, 0, true },
@@ -289,11 +295,11 @@ static const char* const kFilterModeNames[kFiltModeCount] = {
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
-enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWave808Sine, kWaveCount };
-static_assert(kWaveCount == 11, "update the osc_wave range in kParamInfo");
+enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWave808Sine, kWaveSine, kWaveCount };
+static_assert(kWaveCount == 12, "update the osc_wave range in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
     "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
-    "MS-20 Saw", "MS-20 Square", "808 Sine"
+    "MS-20 Saw", "MS-20 Square", "808 Sine", "Sine"
 };
 // 808 Sine: a TR-808 bass drum style sine. Each note starts k808Drop semitones high and falls to its pitch
 // (exponential, time constant k808Tau, reaching the note exactly after k808Len). Legato notes don't restart it.
@@ -371,6 +377,28 @@ struct Envelope {
 
 // ---------------------------------------------------------------- filters (run at the oversampled rate)
 
+// Band pass and high pass versions. The resonant core of each model stays as it is (same tuning, same resonance,
+// same self-oscillation); only where the signal is taken out changes, as in the pole-mixing filters (Oberheim Xpander):
+//   HP: the signal entering the first stage (input minus the resonance feedback, already saturated), then the same
+//       number of high-pass poles at the cutoff as the low pass has low-pass poles
+//   BP: the output of the first half of the stages, then as many high-pass poles
+// Mixing the stage outputs directly gives the same response for small signals, but once the stages saturate the
+// bass no longer cancels and leaks through. These poles are linear, so the bass is gone at any drive.
+struct HighPoles {
+    double s[4] = {0, 0, 0, 0};
+    void reset() { s[0] = s[1] = s[2] = s[3] = 0; }
+    double process(double x, double G, int n)             // G = g / (1 + g), g = tan(pi fc / sr); n poles
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const double v = (x - s[i]) * G, lp = v + s[i];
+            s[i] = lp + v;
+            x -= lp;
+        }
+        return x;
+    }
+};
+
 // Juno-60: low pass (IR3109 OTA cascade). Ported from the Juno-60 VCF of Hera,
 // github.com/jpcima/Hera, Source/VCF/JpcVCF.dsp (Faust), by Jean Pierre Cimalando, ISC License:
 //   Permission to use, copy, modify, and/or distribute this software for any purpose with or without
@@ -385,7 +413,7 @@ struct JunoFilter {
     double s[4] = {0, 0, 0, 0};
     double y4 = 0;                                        // last stage output, fed back one sample later
     uint32_t noise = 22222;
-    void reset() { for (int i = 0; i < 4; ++i) s[i] = pu[i] = 0; y4 = 0; }
+    void reset() { for (int i = 0; i < 4; ++i) s[i] = pu[i] = 0; y4 = 0; hp.reset(); }
     static double tanh3(double x) { return mm::tanh(std::clamp(x, -3.0, 3.0)); }
     double white()
     {
@@ -397,7 +425,8 @@ struct JunoFilter {
         return std::fabs(x) < 1e-6 ? 1.0 : tanh3(x) / x;
     }
     double pu[4] = {0, 0, 0, 0};                          // last sample's stage inputs (for the linearisation)
-    double process(double x, double fc, double res, double sr, bool twelve)
+    HighPoles hp;
+    double process(double x, double fc, double res, double sr, bool twelve, int type = kFiltLP)
     {
         // Zero-delay loop: each tanh is replaced by x * T(x) with T taken from the previous sample, which
         // makes the loop linear for this sample and lets it be solved exactly. The original's one-sample
@@ -418,16 +447,20 @@ struct JunoFilter {
         const double tf = T(y4);
         const double out4 = (A * x + B) / (1.0 + k * tf * A);
         double u = x - k * tf * out4;
-        double out2 = 0;
+        const double in1 = u;
+        double out1 = 0, out2 = 0;
         for (int i = 0; i < 4; ++i)
         {
             pu[i] = u;
             const double y = a[i] * u + b[i];
             s[i] = 2.0 * y - s[i];
             u = y;
+            if (i == 0) out1 = y;
             if (i == 1) out2 = y;
         }
         y4 = u;
+        if (type == kFiltHP) return hp.process(tanh3(in1), G, twelve ? 2 : 4);
+        if (type == kFiltBP) return twelve ? hp.process(out1, G, 1) : hp.process(out2, G, 2);
         return twelve ? out2 : y4;
     }
 };
@@ -441,13 +474,14 @@ struct JunoFilter {
 struct FatFilter {
     static constexpr double kVT2 = 0.624;                 // 2 x thermal voltage: where the stages start to saturate
     double s[4] = {0, 0, 0, 0}, zi = 0;
-    void reset() { for (double& v : s) v = 0; zi = 0; }
+    HighPoles hp;
+    void reset() { for (double& v : s) v = 0; zi = 0; hp.reset(); }
     static double tanhXdX(double x)                       // tanh(x) / x, Pade approximation (exact enough for audio)
     {
         const double a = x * x;
         return ((a + 105.0) * a + 945.0) / ((15.0 * a + 420.0) * a + 945.0);
     }
-    double process(double in, double fc, double res, double sr, bool twelve)
+    double process(double in, double fc, double res, double sr, bool twelve, int type = kFiltLP)
     {
         fc = std::min(fc, sr * 0.45);
         const double f = mm::tan(kPi * fc / sr);
@@ -467,6 +501,8 @@ struct FatFilter {
         s[1] += 2.0 * f * (y0 - y1);
         s[2] += 2.0 * f * (y1 - y2);
         s[3] += 2.0 * f * (y2 - t4 * y3);
+        if (type == kFiltHP) return kVT2 * hp.process(mm::tanh(x - r * y3), f / (1.0 + f), twelve ? 2 : 4);
+        if (type == kFiltBP) return kVT2 * (twelve ? hp.process(y0, f / (1.0 + f), 1) : hp.process(y1, f / (1.0 + f), 2));
         return kVT2 * (twelve ? y1 : y3);
     }
 };
@@ -482,8 +518,9 @@ struct FatFilter {
 struct AcidFilter {
     double y1 = 0, y2 = 0, y3 = 0, y4 = 0;
     double hpX = 0, hpY = 0;                              // one-pole high pass in the feedback path (150 Hz)
-    void reset() { y1 = y2 = y3 = y4 = hpX = hpY = 0; }
-    double process(double in, double fc, double res, double sr)
+    HighPoles hp;
+    void reset() { y1 = y2 = y3 = y4 = hpX = hpY = 0; hp.reset(); }
+    double process(double in, double fc, double res, double sr, int type = kFiltLP)
     {
         fc = std::clamp(fc, 20.0, std::min(20000.0, sr * 0.3));
         const double wc = 2.0 * kPi * fc / sr;
@@ -505,6 +542,13 @@ struct AcidFilter {
         y2 += b0 * (y1 - 2.0 * y2 + y3);
         y3 += b0 * (y2 - 2.0 * y3 + y4);
         y4 += b0 * (y3 - 2.0 * y4);
+        if (type != kFiltLP)
+        {
+            // the diode ladder's stages load each other, so there is no clean half-way tap: the band pass is the whole
+            // ladder followed by two high-pass poles
+            const double t = mm::tan(kPi * fc / sr), G = t / (1.0 + t);
+            return type == kFiltHP ? hp.process(y0, G, 4) : 1.38 * g * hp.process(y4, G, 2);
+        }
         return 1.38 * g * y4;                             // Open303 uses 2 * g; scaled so the pass band sits at 0 dB
     }
 };
@@ -574,8 +618,9 @@ struct SH101Filter {
         return t * (1.0 - t2 * (1.0 / 3.0 - t2 * (2.0 / 15.0)));
     }
     SH101Filter() { diodeTable(); }
-    void reset() { s[0] = s[1] = s[2] = s[3] = 0; }
-    double process(double x, double fc, double res, double sr)
+    HighPoles hp;
+    void reset() { s[0] = s[1] = s[2] = s[3] = 0; hp.reset(); }
+    double process(double x, double fc, double res, double sr, int type = kFiltLP)
     {
         fc = std::clamp(fc, 7.0, 11550.0);                 // the 101's range
         const double f = fc * mm::exp2(kSingSt / 12.0);  // pole frequency for this singing frequency
@@ -595,14 +640,18 @@ struct SH101Filter {
         x = x * kDrive + double(int32_t(rng)) * (kNoise * 1.7320508 / 2147483648.0);
         const double B = ((h[0] * s[0] * G[1] + h[1] * s[1]) * G[2] + h[2] * s[2]) * G[3] + h[3] * s[3];
         const double y4 = (A * x + B) / (1.0 + A * k);    // zero-delay prediction of the loop
-        double u = x - diodeV(k * y4);
+        double u = x - diodeV(k * y4), half = 0.0;
+        const double in1 = u;
         for (int i = 0; i < 4; ++i)
         {
             const double d = g[i] * tanh5(h[i] * (u - s[i]));
             const double y = s[i] + d;
             s[i] = y + d;
             u = y;
+            if (i == 1) half = y;
         }
+        if (type == kFiltHP) return outg * hp.process(mm::tanh(in1), G[1], 4);
+        if (type == kFiltBP) return outg * hp.process(half, G[1], 2);
         return u * outg;
     }
 };
@@ -616,7 +665,8 @@ struct Juno106Filter {
     double mS[4] = {0, 0, 0, 0};
     uint32_t seed = 123456789u;
     double inputEnv = 0, envDecay = 0.999, envSr = 0;
-    void reset() { mS[0] = mS[1] = mS[2] = mS[3] = 0; inputEnv = 0; }
+    HighPoles hp;
+    void reset() { mS[0] = mS[1] = mS[2] = mS[3] = 0; inputEnv = 0; hp.reset(); }
     static double otaSat(double x)
     {
         if (x > 3.0) return 1.0;
@@ -666,7 +716,7 @@ struct Juno106Filter {
         st = 2.0 * y - st;
         return y;
     }
-    double process(double input, double fc, double res, double sr)
+    double process(double input, double fc, double res, double sr, int type = kFiltLP)
     {
         if (sr != envSr) { envSr = sr; envDecay = mm::exp(-1.0 / (0.022 * sr)); }
         // frq: cutoff normalized to Nyquist at the (already 4x) processing rate, as in ProcessSample
@@ -705,7 +755,10 @@ struct Juno106Filter {
         const double lp4 = nlStage(mS[3], lp3, gNL, g1NL, ota);
         const double frqFactor = std::clamp((frqU - 0.02) * 20.0, 0.0, 1.0);
         const double resFactor = std::clamp((k - 2.0) * 0.5, 0.0, 1.0);
-        return lp4 * 3.22 * (1.0 - frqFactor * resFactor * 0.5);
+        double out = lp4;
+        if (type == kFiltHP) out = hp.process(otaSat(u * 0.35) / 0.35, g1NL, 4);   // 0.35: the stages' saturation level above ~500 Hz
+        else if (type == kFiltBP) out = hp.process(lp2, g1NL, 2);
+        return out * 3.22 * (1.0 - frqFactor * resFactor * 0.5);
     }
 };
 
@@ -718,9 +771,13 @@ struct MS20Filter {
     static constexpr double kClip = 5.0;                  // level where the loop's diodes start to limit
     double z1 = 0, z2 = 0, z3 = 0;                        // LPF1, LPF2, feedback HPF states
     double fbPrev = 0;                                    // last sample's loop signal (for the diode linearisation)
-    void reset() { z1 = z2 = z3 = 0; fbPrev = 0; }
+    HighPoles hp;
+    void reset() { z1 = z2 = z3 = 0; fbPrev = 0; hp.reset(); }
     static double T(double x) { return std::fabs(x) < 1e-6 ? 1.0 : mm::tanh(x) / x; }   // tanh(x) / x
-    double process(double x, double fc, double res, double sr)
+    // HP: the Korg 35 high pass, the MS-20's own second filter: the same loop with the roles swapped (a high-pass pole
+    // before it, a high pass and a low pass inside), 6 dB/oct like the original, same resonance law.
+    // BP: the low pass followed by one high-pass pole, i.e. the MS-20 with both its filters at the same cutoff.
+    double process(double x, double fc, double res, double sr, int type = kFiltLP)
     {
         const double g = mm::tan(kPi * std::min(fc, sr * 0.45) / sr);
         const double G = g / (1.0 + g);
@@ -733,12 +790,22 @@ struct MS20Filter {
         const double Kt = K * T(fbPrev / kClip);
         x = mm::tanh(x);                                  // input stage overdrive
         const double v1 = (x - z1) * G, y1 = v1 + z1; z1 = y1 + v1;
+        if (type == kFiltHP)
+        {
+            const double H = 1.0 - G;                     // u = (x - y1) + Kt * LP(HP(u)), solved for u
+            const double u = (x - y1 + Kt * H * (z3 - G * z2)) / (1.0 - Kt * G * H);
+            const double v2 = (u - z2) * G, l2 = v2 + z2; z2 = l2 + v2;
+            const double v3 = (u - l2 - z3) * G, y3 = v3 + z3; z3 = y3 + v3;
+            fbPrev = K * y3;
+            return u;
+        }
         const double S = z2 * (Kt - Kt * G) / (1.0 + g) - z3 / (1.0 + g);
         const double u = (y1 + S) / (1.0 - Kt * G + Kt * G * G);
         const double v2 = (u - z2) * G, y2 = v2 + z2; z2 = y2 + v2;
         const double fb = Kt * y2;
         fbPrev = K * y2;
         const double v3 = (fb - z3) * G, y3 = v3 + z3; z3 = y3 + v3;
+        if (type == kFiltBP) return hp.process(y2, G, 1);
         return y2;
     }
 };
@@ -755,8 +822,10 @@ struct SpicyFilter {
     SpicyFilter() { out.setCouplingInFilter(true); }
     void reset() { f.reset(); out.reset(); inHp = 0; }
 
-    double process(double x, double cutoffHz, double res, double fs, double driveDb)
+    // BP / HP: the model's own mode mix of its ladder taps
+    double process(double x, double cutoffHz, double res, double fs, double driveDb, int type = kFiltLP)
     {
+        f.setMode(0.5 * type);
         if (fs != sr) {
             sr = fs; f.setSampleRate(fs); out.setSampleRate(fs);
             out.setCouplingPole(f.getCouplingPoleHz()); lastRes = -1;
@@ -775,6 +844,22 @@ struct SpicyFilter {
     }
 };
 
+// Level of the BP / HP versions, measured on a saw so that switching LP / BP / HP keeps about the same loudness
+// (above the bass that BP and HP take away). dB at resonance 0 and 100 %, linear in between, and how much more of
+// the filter drive's gain is kept (their saturated signal grows less than the low pass's).
+struct TypeTrim { double db0, db1, drive; };
+static constexpr TypeTrim kTypeTrim[kFiltModeCount][2] = {   // { BP, HP }
+    { { 6, 1, 0.16 },   { 0, 0, 0.20 } },     // Moog 12
+    { { 12, 2, 0.16 },  { 0, 0, 0.20 } },     // Moog 24
+    { { 16, 15, 0.10 }, { 0, 0, 0.15 } },     // TB-303
+    { { 0, -9.5, 0 },   { -5, -14, -0.08 } },    // TB-303 JC
+    { { 6, 1, 0 },      { 0, 0, 0.10 } },     // Juno-60 12
+    { { 12, 3, 0.05 },  { 0, 0, 0.10 } },     // Juno-60 24
+    { { 8, 0, 0.20 },   { 0, -6, 0.20 } },    // Juno-106
+    { { 10, 0, 0.35 },  { -1, -5, 0.25 } },   // SH-101
+    { { 6, 2, 0 },      { 0, -5, 0 } },       // MS-20
+};
+
 struct MultiFilter {
     JunoFilter juno;
     FatFilter fat;
@@ -783,7 +868,8 @@ struct MultiFilter {
     MS20Filter ms20;
     Juno106Filter j106;
     SpicyFilter spicy;
-    int lastMode = -1;
+    int lastMode = -1, lastType = kFiltLP;
+    double trimRes = -1.0, trimGain = 1.0;                // BP / HP level, recomputed only when the resonance moves
     double lastDriveDb = 0.0, driveGain = 1.0;            // the drive's gain, recomputed only when the drive moves
 
     void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); spicy.reset(); ms20.reset(); }
@@ -791,33 +877,39 @@ struct MultiFilter {
     static double driveComp(double dg, double e) { return dg == 1.0 ? 1.0 : mm::pow(dg, e); }   // no drive: nothing to take back
 
     // driveDb: filter drive, 0..24 dB. Pushes the signal harder into the model's own non-linearities.
-    double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0)
+    double process(double x, int mode, double cutoffHz, double res, double sr, double driveDb = 0.0, int type = kFiltLP)
     {
-        if (mode != lastMode) { reset(); lastMode = mode; }
+        if (mode != lastMode || type != lastType) { reset(); lastMode = mode; lastType = type; trimRes = -1.0; }
         if (mode == kFiltBypass) return x;
         if (driveDb != lastDriveDb) { lastDriveDb = driveDb; driveGain = mm::pow(10.0, driveDb / 20.0); }
         const double dg = driveGain;
         const double fc = std::max(cutoffHz, 10.0);
         // level: each model saturates differently, so each takes back a different share of the drive
         // (measured so the knob keeps about the same loudness; self-oscillation is not squashed)
-        double y = x, comp = 1.0;
+        double y = x, comp = 1.0, keep = 0.0;
+        if (type != kFiltLP)
+        {
+            const TypeTrim& t = kTypeTrim[mode][type - 1];
+            keep = t.drive;
+            if (res != trimRes) { trimRes = res; trimGain = mm::pow(10.0, (t.db0 + (t.db1 - t.db0) * res) / 20.0); }
+        }
         switch (mode)
         {
         case kFiltJuno12: case kFiltJuno24:
-            y = juno.process(x * dg, fc, res, sr, mode == kFiltJuno12);
-            comp = driveComp(dg, -0.22);
+            y = juno.process(x * dg, fc, res, sr, mode == kFiltJuno12, type);
+            comp = driveComp(dg, -0.22 + keep);
             break;
         case kFiltFat12: case kFiltFat24:
-            y = 2.0 * fat.process(0.5 * x * dg, fc, res, sr, mode == kFiltFat12);
-            comp = driveComp(dg, -0.42);
+            y = 2.0 * fat.process(0.5 * x * dg, fc, res, sr, mode == kFiltFat12, type);
+            comp = driveComp(dg, -0.42 + keep);
             break;
         case kFiltAcid:
-            y = acid.process(0.7 * x * dg, fc, res, sr) / 0.7;
-            comp = driveComp(dg, -0.35);
+            y = acid.process(0.7 * x * dg, fc, res, sr, type) / 0.7;
+            comp = driveComp(dg, -0.35 + keep);
             break;
         case kFiltMS20:
         {
-            y = ms20.process(0.7 * x * dg, fc, res, sr) / 0.7;
+            y = ms20.process(0.7 * x * dg, fc, res, sr, type) / 0.7;
             // the Korg 35 keeps its bass as resonance rises (the ladders lose 7..9 dB of it), and its input stage
             // lifts the quiet parts when driven: trim both so it sits with the other models at the same settings.
             // Output level only: the squelch and self-oscillation are unchanged.
@@ -825,23 +917,23 @@ struct MultiFilter {
             const double fd = std::max(driveDb, 0.0);
             const double resDb = -10.0 * (1.0 - (1.0 - r) * (1.0 - r)) * (1.0 - 0.5 * fd / 24.0);
             const double drvDb = -3.5 * (1.0 - mm::exp(-fd / 6.0));
-            comp = driveComp(dg, -0.25) * mm::pow(10.0, (resDb + drvDb) / 20.0);
+            comp = driveComp(dg, -0.25 + keep) * mm::pow(10.0, (resDb + drvDb) / 20.0);
             break;
         }
         case kFiltSH101:
-            y = sh101.process(x * dg, fc, res, sr);
-            comp = driveComp(dg, -0.95);
+            y = sh101.process(x * dg, fc, res, sr, type);
+            comp = driveComp(dg, -0.95 + keep);
             break;
         case kFiltJuno106:
-            y = j106.process(x * dg, fc, res, sr);
-            comp = driveComp(dg, -0.97);
+            y = j106.process(x * dg, fc, res, sr, type);
+            comp = driveComp(dg, -0.97 + keep);
             break;
         case kFiltSpicy:
             // the model has its own drive (to +16 dB) and level makeup
-            y = spicy.process(x, fc, res, sr, driveDb * (16.0 / 24.0));
+            y = spicy.process(x, fc, res, sr, driveDb * (16.0 / 24.0), type);
             break;
         }
-        return y * comp;
+        return type == kFiltLP ? y * comp : y * comp * trimGain;
     }
 };
 
@@ -981,6 +1073,8 @@ struct Oscillator {
         }
         case kWave808Sine:        // TR-808 bass drum style: a sine, gently rounded at the peaks (the pitch drop is in render)
             return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8);
+        case kWaveSine:           // pure sine at the note's pitch: no harmonics, no pitch drop
+            return mm::sin(2.0 * kPi * p);
         }
     }
 
@@ -1540,6 +1634,7 @@ public:
         const float a = 1.0f - mm::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
 
         const int mode = int(params[pFilterMode] + 0.5f);
+        const int filterType = std::clamp(int(params[pFilterType] + 0.5f), 0, kFiltTypeCount - 1);
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
@@ -1714,7 +1809,7 @@ public:
                 // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
                 const double velOct = (double(v.velNorm) - 1.0) * params[pFilterVel] * 0.01 * 4.0;
                 const double cutoff = mm::exp2(double(sCut) + keyOct + envOct + velOct + double(v.mod[kDstCutoff]));
-                s = float(v.filter.process(s, mode, cutoff, k.res, osSr, k.filterDrive));
+                s = float(v.filter.process(s, mode, cutoff, k.res, osSr, k.filterDrive, filterType));
 
                 if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, toneBoost, toneLpG, toneDark));
 
