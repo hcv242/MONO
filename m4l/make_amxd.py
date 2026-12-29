@@ -37,7 +37,7 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = 220           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
+DX = 261           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine", "Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 # the Plaits models, same order as kPlaitsNames in the plugin
@@ -549,10 +549,39 @@ section("OSC", x, w)
 km = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(km, len(WAVES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 level_knob(O0, ROW1_Y, "Osc Level dB", "Level", 0, "LEVEL")   # silence .. 0 dB (centre) .. +6 dB
+OWN_FIRST = len(boxes)                         # TUNE, VEL, SUB and PHASE make room for the four Plaits knobs (see below)
 knob_at(O1, ROW1_Y, "Tune",          "Tune", -24, 24, 0, 0, "TUNE", 7)
 knob_at(O2, ROW1_Y, "Velocity Sens", "Vel", 0, 100, 50, 0,  "VEL", 5)
 level_knob(O0, ROW2_Y, "Sub Level dB", "Sub", -60, "SUB")      # one octave down, off by default
 knob_at(O1, ROW2_Y, "Osc Phase",     "Phase", 0, 360, 0, 0, "PHASE", 9, "%.0f deg")                # start phase when RESET is on
+# While Wave is one of the Plaits models ("P ..."), its four controls take the places of those four knobs: HARM for TUNE,
+# TIMBRE for VEL, MORPH for PHASE and AUX for SUB. The four knobs keep their values and go on working out of sight. The ones not in
+# use are parked far to the right, as with the fold modules.
+PLAITS_FIRST = len(boxes)
+knob_at(O1, ROW1_Y, "O1 Harmonics", "O1 Harmo", 0, 100, 50, 0, "HARM", 5)
+knob_at(O2, ROW1_Y, "O1 Timbre", "O1 Timbre", 0, 100, 50, 0, "TIMBRE", 5)
+knob_at(O1, ROW2_Y, "O1 Morph", "O1 Morph", 0, 100, 50, 0, "MORPH", 5)
+knob_at(O0, ROW2_Y, "O1 Aux", "O1 Aux", 0, 100, 0, 0, "AUX", 5)
+SWAP_PARK = 10000
+_shown = lambda a, b: [q["box"] for q in boxes[a:b] if q["box"].get("presentation")]
+_own, _plaits = _shown(OWN_FIRST, PLAITS_FIRST), _shown(PLAITS_FIRST, len(boxes))
+_wx, _wy = 2600, 700
+_isp = newobj("expr $i1 >= %d" % (len(WAVES) - 24), _wx, _wy, 90, outtype=["int"])
+_ich = newobj("change 0", _wx, _wy + 25, 60, outs=3, outtype=["", "int", "int"])      # as the device is saved: MONO's own wave
+_idl = newobj("deferlow", _wx, _wy + 50, 60)
+_isl = newobj("sel 0 1", _wx, _wy + 75, 60, outs=3, outtype=["bang", "bang", ""])
+_itp = newobj("thispatcher", _wx, _wy + 200, 80, outs=2, outtype=["", ""])
+connect(km, 0, _isp, 0); connect(_isp, 0, _ich, 0); connect(_ich, 0, _idl, 0); connect(_idl, 0, _isl, 0)
+for _on, (_in, _away) in enumerate(((_own, _plaits), (_plaits, _own))):
+    _cm = []
+    for _bs, _off in ((_away, SWAP_PARK), (_in, 0)):
+        for _b in _bs:
+            _b.setdefault("varname", "swap_" + _b["id"].replace("-", "_"))
+            _q = _b["presentation_rect"]
+            _cm.append('script sendbox "%s" presentation_rect %g %g %g %g' % (_b["varname"], _q[0] + _off, _q[1], _q[2], _q[3]))
+    _ms = message(", ".join(_cm), _wx + _on * 100, _wy + 110, 80)
+    connect(_isl, _on, _ms, 0); connect(_ms, 0, _itp, 0)
+for _b in _plaits: _b["presentation_rect"] = [_b["presentation_rect"][0] + SWAP_PARK] + list(_b["presentation_rect"][1:])
 knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # legato is always on; legato notes slide
 # bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
 KEY_Y = CAP2 + 12
@@ -621,24 +650,27 @@ toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, 
 # two beat once per note division at the host tempo; BEAT sets where in that division the beating is loudest
 # (0 % = on the grid line); SEMI and CENTS set osc 2's pitch against osc 1 and +1 OCT adds an octave to it (it then
 # beats against osc 1's 2nd harmonic).
-x = 140; w = 132
+# The lower row has the controls of the Plaits models for an osc 2 wave of its own; As Osc 1 follows osc 1's.
+x = 140; w = 173
 section("OSC 2", x, w)
 wm2 = menu("Osc 2 Wave", "Osc2 Wave", ["As Osc 1"] + WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(wm2, len(WAVES) + 1, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
-label("DETUNE", [x + 53, 110, 73, 13], size=8.5)
-menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 53, 123, 73, 17], fontsize=9.0)
 level_knob(x + 6, ROW1_Y, "Osc 2 Level dB", "Osc2 Lvl", -60, "LEVEL")   # off by default
 knob_at(x + 6 + STEP, ROW1_Y, "Osc 2 Semi", "Osc2 Semi", -24, 24, 0, 0, "SEMI", 7, whole=True)   # whole semitones against osc 1
-knob_at(x + 6, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
 knob_at(x + 6 + 2 * STEP, ROW1_Y, "Osc 2 Cents", "Osc2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
-toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 6, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)
-toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 68, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
+knob_at(x + 6 + 3 * STEP, ROW1_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
+for _q, (_n, _s, _d) in enumerate((("Harmonics", "HARM", 50), ("Timbre", "TIMBRE", 50), ("Morph", "MORPH", 50), ("Aux", "AUX", 0))):
+    knob_at(x + 6 + _q * STEP, ROW2_Y, "O2 " + _n, "O2 " + _n[:5], 0, 100, _d, 0, _s, 5)
+toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 6, KEY_Y, 39, 12], size=8.0, offcolor=SLATE)
+toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 47, KEY_Y, 36, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
+label("DETUNE", [x + 85, KEY_Y - 1, 38, 13], size=8.0)
+menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 124, KEY_Y - 1, 44, 13], fontsize=8.0)
 
 # 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
-x = 276; w = 132
+x = 317; w = 132
 section("UNISON", x, w)
 UNI_MODES = ["Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"]
 um = menu("Unison", "Unison", UNI_MODES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
@@ -790,8 +822,8 @@ FOLD_PARK = 6000                # how far right a closed panel is parked
 folds = []                      # dicts: button id, x (as drawn), w (with the gap), first / last index in boxes
 def fold_module(text, longname, shortname, width):
     k = len(folds)
-    bw, bh = 12, 29                     # room for four buttons
-    bx, by = 418 + DX + OX + 51, 30 + k * 32
+    bw, bh = 12, 40                     # room for three buttons (four: 29, every 32)
+    bx, by = 418 + DX + OX + 51, 30 + k * 43
     b = add({"maxclass": "live.text", "varname": longname, "mode": 1, "text": "", "texton": "",
              "patching_rect": [20 + k * 160, 700, 30, 40], "presentation": 1, "presentation_rect": [bx, by, bw, bh],
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
@@ -870,10 +902,14 @@ end_module()
 # 5 ── MOD MATRIX: six rows of source, destination and amount, and two LFOs to use as sources. All of it runs inside the
 # plugin (Engine::render in MonoDSP.hpp): the device only sends these settings when they change, never the modulation.
 # The menus have the same order as kModSrcNames, kModDstNames, kLfoShapeNames and kLfoRateNames (tools/check_mod_menus.py).
-MOD_SOURCES = ["Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide"]
+MOD_SOURCES = ["Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide",
+               "Lane 1", "Lane 2", "Lane 3"]
 MOD_DESTS = ["Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive", "Filter Env",
              "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch",
-             "O1 Harmonics", "O1 Timbre", "O1 Morph", "O2 Harmonics", "O2 Timbre", "O2 Morph"]
+             "O1 Harmonics", "O1 Timbre", "O1 Morph", "O2 Harmonics", "O2 Timbre", "O2 Morph",
+             "O1 Aux", "O2 Aux", "Osc 2 Phase", "Glide", "Filter Key", "Filter Vel", "Mud",
+             "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
+             "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve"]
 LFO_SHAPES = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random"]
 LFO_RATES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
              "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
@@ -900,22 +936,22 @@ for _k, _y, _rate in ((1, 28, "1/4"), (2, 95, "1 Bar")):
     toggle("LFO %d Retrig" % _k, "LFO%d Rtg" % _k, "RETRIG", 0, [M3, _y + 50, 74, 12], size=8.0, offcolor=SLATE)
 end_module()
 
-# 6 ── PHASE SEQ: 32 start phases, one per step. The plugin does the stepping (seqStepForNote in MonoDSP.hpp), so nothing
+# 6 ── SEQUENCER, left half: PHASE SEQ, 16 start phases, one per step. The plugin does the stepping (seqStepForNote in MonoDSP.hpp), so nothing
 # is sent while it plays, only when a value is edited or a preset changes it. The bars are a multislider that shows as many
-# steps as STEPS says; the values live in 32 hidden, stored-only number boxes (kept with the set and in the presets).
-SEQ_STEPS = 32
+# steps as STEPS says; the values live in 16 hidden, stored-only number boxes (kept with the set and in the presets).
+SEQ_STEPS = 16
 SEQ_SNAP = 5                                   # degrees per mouse step of a bar; the PHASE box below takes every degree
 SEQ_RATES = ["Per Note", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T", "1/16",
              "1/16T", "1/32", "1/64"]          # same order as kSeqRateNames in the plugin
-w = 320
+w = 636
 x = fold_module("SEQ", "Sequencer Open", "Seq Open", w)
-SX, SY, SW, SH = x + 26, 52, 288, 90           # the bars
+SX, SY, SW, SH = x + 26, 52, 192, 90           # the bars
 section("PHASE SEQ", x, w)
 toggle("Phase Seq", "Seq On", "ON", 0, [x + 6, 29, 34, 17], size=9.0)
-label("STEP LENGTH", [x + 48, 30, 66, 13], size=8.5, just=2)
-sqr = menu("Seq Rate", "Seq Rate", SEQ_RATES, SEQ_RATES.index("1/16"), [x + 117, 29, 66, 17], fontsize=9.0)
-stepper(sqr, len(SEQ_RATES), [x + 184, 29, 14, 17], [x + 199, 29, 14, 17])
-label("STEPS", [x + 240, 30, 38, 13], size=8.5, just=2)
+label("LENGTH", [x + 42, 30, 38, 13], size=8.5, just=2)
+sqr = menu("Seq Rate", "Seq Rate", SEQ_RATES, SEQ_RATES.index("1/16"), [x + 82, 29, 52, 17], fontsize=9.0)
+stepper(sqr, len(SEQ_RATES), [x + 135, 29, 14, 17], [x + 150, 29, 14, 17])
+label("STEPS", [x + 164, 30, 30, 13], size=8.5, just=2)
 
 NOT_IN_PRESETS += ["Seq Edit", "Seq Edit Phase"]     # they only show and change one of the steps
 def seq_box(vst_name, short, mn, mx, init, rect, units=None, stored_only=True):
@@ -932,7 +968,7 @@ def seq_box(vst_name, short, mn, mx, init, rect, units=None, stored_only=True):
     if rect: b.update(presentation=1, presentation_rect=rect)
     return add(b), px_, py_
 
-SQN, _sx, _sy = seq_box("Seq Steps", "Seq Steps", 1, SEQ_STEPS, SEQ_STEPS, [x + 281, 29, 33, 17], stored_only=False)
+SQN, _sx, _sy = seq_box("Seq Steps", "Seq Steps", 1, SEQ_STEPS, SEQ_STEPS, [x + 196, 29, 23, 17], stored_only=False)
 wire_param(SQN, "Seq Steps", 1, SEQ_STEPS, 0, _sx, _sy)
 
 for _t, _y in (("360°", SY - 4), ("180°", SY + SH / 2 - 7), ("0°", SY + SH - 11)):
@@ -944,11 +980,10 @@ SQM = add({"maxclass": "multislider", "patching_rect": [6400, 100, SW, SH], "pre
            "setstyle": 1, "contdata": 1, "orientation": 1, "spacing": 1, "signed": 0,
            "candycane": 4, "slidercolor": ORANGE, "candicane2": SLATE_HI, "candicane3": SLATE_HI, "candicane4": SLATE_HI,
            "bgcolor": DARKBTN})                # every 4th bar orange
-label("EDIT STEP", [x + 26, 147, 54, 13], size=8.5, just=0)
-SQE, _, _ = seq_box("Seq Edit", "Seq Edit", 1, SEQ_STEPS, 1, [x + 80, 146, 30, 15])
-label("PHASE", [x + 118, 147, 36, 13], size=8.5, just=0)
-SQP, _, _ = seq_box("Seq Edit Phase", "Seq Phase", 0, 360, 0, [x + 154, 146, 48, 15], "%.0f deg")
-label("ORANGE = STEP 1, 5, 9 …", [x + 206, 147, 108, 13], size=7.5, just=2, color=hexc("5A5A56"))
+label("STEP", [x + 26, 147, 24, 13], size=8.5, just=0)
+SQE, _, _ = seq_box("Seq Edit", "Seq Edit", 1, SEQ_STEPS, 1, [x + 50, 146, 22, 15])
+label("PHASE", [x + 76, 147, 32, 13], size=8.5, just=0)
+SQP, _, _ = seq_box("Seq Edit Phase", "Seq Phase", 0, 360, 0, [x + 108, 146, 42, 15], "%.0f deg")
 
 def sq(text, dx, dy, w=60, ins=1, outs=1, outtype=None): return newobj(text, 6400 + dx, 200 + dy, w, ins, outs, outtype)
 def sqm(text, dx, dy, w=40): return message(text, 6400 + dx, 200 + dy, w)
@@ -961,8 +996,10 @@ SQDEG = sq("pack" + " 0" * SEQ_STEPS, 700, 325, 600, ins=SEQ_STEPS)  # degrees
 SQDRAW = sq("qlim 30 @defer 1", 0, 275, 100, ins=2)       # redraw at most every 30 ms, on the main thread
 SQTOUCH = sq("t i i i", 1400, 100, 60, outs=3, outtype=["int"] * 3)  # number of the step just moved with the mouse
 SQPUT = sq("gate %d 0" % SEQ_STEPS, 1400, 250, 600, ins=2, outs=SEQ_STEPS)   # PHASE box -> the step being edited; closed while loading
+SQBOX = []
 for k in range(SEQ_STEPS):
     nb, px_, py_ = seq_box("Seq %02d" % (k + 1), "Seq %02d" % (k + 1), 0, 360, 0, None, "%.0f deg")
+    SQBOX.append(nb)
     wire_param(nb, "Seq %02d" % (k + 1), 0, 360, 0, px_, py_)
     dx, dy = (k % 8) * 260, 450 + (k // 8) * 160
     ch = sq("change", dx, dy, 50, outs=3, outtype=["", "int", "int"])
@@ -1017,17 +1054,265 @@ SQLT = sq("t b b", 1600, 25, 40, outs=2, outtype=["bang", "bang"])
 SQLON = sqm("1", 1700, 50, 30)
 connect(THIS, 0, SQLD, 0); connect(SQLD, 0, SQLT, 0)
 connect(SQLT, 1, SQLON, 0); connect(SQLON, 0, SQEG, 0); connect(SQLT, 0, SQE, 0)
-end_module()
+# Sound controls without a Live parameter of their own: an [i] that holds the value, takes it in and gives it out like a
+# Live control does, so presets treat it like one. name -> (box id, default, True = whole number)
+VIRTUAL = {}
+for _k in range(SEQ_STEPS + 1, 33):            # steps 17..32, up to 1.0.9: only their places in the presets are left
+    VIRTUAL["Seq %02d" % _k] = (sq("i 0", 2200 + (_k % 8) * 50, (_k // 8) * 30, 40, ins=2, outtype=["int"]), 0, True)
+PRESET_IN = []                                 # (source, outlet, control): sets a control, but only if the value is new
 
-# 7 ── PLAITS: the controls of the Plaits waves ("P ..." in the wave menus), a row for each oscillator. They do nothing for
-# MONO's own waves. While Osc 2 Wave is As Osc 1, osc 2 follows the row of osc 1.
-w = 212
-x = fold_module("PLT", "Plaits Open", "Plt Open", w)
-section("PLAITS", x, w)
-for _k, _y in ((1, ROW1_Y - 8), (2, ROW2_Y)):
-    label("OSC %d" % _k, [x + 4, _y + 6, 36, 13], size=9.0)
-    for _q, (_n, _s, _d) in enumerate((("Harmonics", "HARM", 50), ("Timbre", "TIMBRE", 50), ("Morph", "MORPH", 50), ("Aux", "AUX", 0))):
-        knob_at(x + 42 + _q * STEP, _y, "O%d %s" % (_k, _n), "O%d %s" % (_k, _n[:5]), 0, 100, _d, 0, _s, 5)
+def action_menu(title, items, rect):
+    """a menu of things to do: item 0 is its title, and it shows the title again after each choice. Returns the box whose
+    outlets 0, 1, ... bang for items[0], items[1], ..."""
+    its = []
+    for i in [title] + items: its += ([","] if its else []) + i.split(" ")
+    n = len(action_menus); X = 9000 + n * 700
+    m = add({"maxclass": "umenu", "patching_rect": [X, 100, 120, 22], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 3, "outlettype": ["int", "", ""], "parameter_enable": 0, "items": its,
+             "fontname": FONT, "fontsize": 9.0, "bgcolor": ORANGE, "bgfillcolor_type": "color", "bgfillcolor_color": ORANGE,
+             "textcolor": INK, "color": INK, "elementcolor": ORANGE, "arrow": 1, "rounded": 0, "pattrmode": 0})
+    t = newobj("t b i", X, 130, 40, outs=2, outtype=["bang", "int"])
+    s0 = message("set 0", X + 60, 155, 50)
+    sel = newobj("sel " + " ".join(str(i + 1) for i in range(len(items))), X, 185, 400, outs=len(items) + 1, outtype=["bang"] * len(items) + [""])
+    connect(m, 0, t, 0); connect(t, 1, sel, 0); connect(t, 0, s0, 0); connect(s0, 0, m, 0)
+    action_menus.append((m, X))
+    return sel, X
+action_menus = []
+
+# phase presets: degrees for steps 1..16
+import math
+_n = range(SEQ_STEPS)
+PHASE_PRESETS = [
+    ("All 0", [0] * 16),
+    ("Ramp Up", [int(360 * k / 16 / 5 + .5) * 5 for k in _n]),
+    ("Ramp Down", [int(360 * (15 - k) / 16 / 5 + .5) * 5 for k in _n]),
+    ("Triangle", [45 * (k if k <= 8 else 16 - k) for k in _n]),
+    ("Sine", [int((180 - 180 * math.cos(2 * math.pi * k / 16)) / 5 + .5) * 5 for k in _n]),
+    ("0 180", [180 * (k % 2) for k in _n]),
+    ("0 90 180 270", [90 * (k % 4) for k in _n]),
+    ("0 120 240", [120 * (k % 3) for k in _n]),
+    ("Beats", [0 if k % 4 == 0 else 180 for k in _n]),
+    ("Offbeats", [180 if k % 4 == 2 else 0 for k in _n]),
+    ("Backbeat", [180 if k in (4, 12) else 0 for k in _n]),
+    ("Beat Sweep", [90 * (k % 4) + 15 * (k // 4) for k in _n]),
+    ("Tresillo", [0 if k % 8 in (0, 3, 6) else 180 for k in _n]),
+    ("Son Clave", [0 if k in (0, 3, 6, 10, 12) else 180 for k in _n]),
+    ("Acid", [0, 90, 0, 270, 180, 0, 90, 0, 0, 270, 0, 180, 90, 0, 180, 270]),
+    ("Last Beat", [0] * 12 + [90, 180, 270, 315]),
+    ("Random", None),                          # new values every time
+]
+_sel, _X = action_menu("PRESETS", [n for n, _ in PHASE_PRESETS], [x + 154, 145, 64, 17])
+SQPRE = newobj("unpack" + " 0" * SEQ_STEPS, _X, 600, 400, outs=SEQ_STEPS, outtype=["int"] * SEQ_STEPS)
+for _i, (_name, _v) in enumerate(PHASE_PRESETS):
+    if _v:
+        _m = message(" ".join(map(str, _v)), _X + (_i % 3) * 220, 220 + (_i // 3) * 30, 210)
+        connect(_sel, _i, _m, 0); connect(_m, 0, SQPRE, 0)
+    else:
+        _u = newobj("uzi %d" % SEQ_STEPS, _X, 420, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
+        _r = newobj("random 72", _X + 60, 480, 60, ins=2, outtype=["int"])
+        _m5 = newobj("* 5", _X + 60, 510, 40, ins=2, outtype=["int"])
+        _g = newobj("gate %d" % SEQ_STEPS, _X, 540, 300, ins=2, outs=SEQ_STEPS)
+        # the number of the step opens its way, then the value goes there
+        _t2 = newobj("t b i", _X, 465, 40, outs=2, outtype=["bang", "int"])
+        connect(_sel, _i, _u, 0); connect(_u, 2, _t2, 0); connect(_t2, 1, _g, 0); connect(_t2, 0, _r, 0)
+        connect(_r, 0, _m5, 0); connect(_m5, 0, _g, 1)
+        for k in range(SEQ_STEPS): PRESET_IN.append((_g, k, SQBOX[k]))
+for k in range(SEQ_STEPS): PRESET_IN.append((SQPRE, k, SQBOX[k]))
+
+# ---- SEQUENCER, right half: the LANES, three multi-point envelopes. A lane is 16 steps wide (its LENGTH says how long that
+# takes) and is played inside the plugin (LaneShape and Lane in MonoDSP.hpp); the device only sends points that were edited.
+# The editor is Max's [function]. A point is stored as one whole number, 0..16341801, or -1 for no point:
+#   (x in 1/100 steps, 0..1600) * 10201 + (y in %, 0..100) * 101 + (curve in 1/50, -50..50) + 50
+# The 48 points are kept with the set by a pattr of their own (like the presets), and in every preset.
+LANES, LANE_POINTS = 3, 16
+LANE_MODES = ["Loop", "Retrig", "Once"]
+def lane_point(px_, py_, c=0.0): return int(px_ * 100 + .5) * 10201 + int(py_ * 100 + .5) * 101 + int(c * 50 + 50.5)
+def lane_shape(points):
+    assert len(points) <= LANE_POINTS and all(a[0] < b[0] for a, b in zip(points, points[1:])), points
+    return [lane_point(*p) for p in points] + [-1] * (LANE_POINTS - len(points))
+def hits(times, heights=None, curve=-0.4, end=16):
+    """a decay from every hit to the next one"""
+    pts = [] if times[0] == 0 else [(0, 0), (times[0] - .01, 0)]
+    for i, t in enumerate(times):
+        nxt = times[i + 1] if i + 1 < len(times) else end
+        pts += [(t, heights[i] if heights else 1), (round(nxt - .01, 2), 0, curve)]
+    return pts
+def gates(spans):
+    pts = [(0, 0), (spans[0][0] - .01, 0)] if spans[0][0] else []
+    for i, (a, b) in enumerate(spans):
+        nxt = spans[i + 1][0] if i + 1 < len(spans) else 16
+        pts += [(a, 1), (b, 1), (b + .01, 0)] + ([(nxt - .01, 0)] if nxt > b + .02 else [])
+    return pts
+def rises(times):
+    pts = []
+    for i, t in enumerate(times):
+        pts += [(t, 0), ((times[i + 1] if i + 1 < len(times) else 16) - .01, 1, -0.3)]
+    return pts
+LANE_PRESETS = [
+    ("4 on the Floor", hits([0, 4, 8, 12])),
+    ("Offbeats", hits([2, 6, 10, 14])),
+    ("Backbeat", hits([4, 12])),
+    ("8ths", hits(range(0, 16, 2))),
+    ("8ths Accent", hits(range(0, 16, 2), [1, .5, .75, .5] * 2)),
+    ("Dotted 8ths", hits([0, 3, 6, 9, 12, 15])),
+    ("Triplets", hits([round(16 / 6 * k, 2) for k in range(6)])),
+    ("Tresillo", hits([0, 3, 6, 8, 11, 14])),
+    ("Cinquillo", hits([0, 4, 6, 10, 12])),
+    ("Son Clave", hits([0, 3, 6, 10, 12])),
+    ("Rumba Clave", hits([0, 3, 7, 10, 12])),
+    ("Bossa", hits([0, 3, 6, 10, 13])),
+    ("Gallop", hits([0, 2, 3, 8, 10, 11])),
+    ("Acid", hits([0, 3, 4, 7, 10, 11, 14], [1, .6, .8, 1, .5, 1, .7])),
+    ("Build Up", hits([0, 8, 12, 14, 15])),
+    ("Pump", rises([0, 4, 8, 12])),
+    ("Pump 8ths", rises(range(0, 16, 2))),
+    ("Gate 4ths", gates([(0, 2), (4, 6), (8, 10), (12, 14)])),
+    ("Gate 3-3-2", gates([(0, 4), (6, 10), (12, 15)])),
+    ("Stairs Up", [q for k in range(4) for q in ((4 * k, .25 * (k + 1)), (4 * k + 3.99, .25 * (k + 1)))]),
+    ("Stairs Down", [q for k in range(4) for q in ((4 * k, 1 - .25 * k), (4 * k + 3.99, 1 - .25 * k))]),
+    ("Ramp Up", [(0, 0), (16, 1)]),
+    ("Ramp Down", [(0, 1), (16, 0)]),
+    ("Triangle", [(0, 0), (8, 1), (16, 0)]),
+    ("Swell", [(0, 0), (12, 1, .5), (16, 0, -.4)]),
+]
+LANE_DEFAULT = lane_shape([(0, 1), (16, 0)])
+
+LX = x + 228                                   # left end of the right half
+panel([LX - 3.5, 28, 1, 132], hexc("8A8A85"))
+label("LANES", [x + 232, TOP + 1, 200, HEAD_H + 2], size=15.0, color=TITLE, just=0)
+label("CLICK ADD · SHIFT-CLICK DELETE · ALT-DRAG CURVE", [LX + 13, 28, 236, 12], size=7.5, just=0, color=hexc("5A5A56"))
+LC = LX + 268                                  # the settings, right of the editors
+for _t, _x, _w in (("DESTINATION", LC, 82), ("AMOUNT", LC + 85, 46)):
+    label(_t, [_x, 28, _w, 12], size=8.0)
+NOT_IN_PRESETS.append("Lane Snap")
+SNAP = add({"maxclass": "live.text", "varname": "Lane Snap", "mode": 1, "text": "SNAP", "texton": "SNAP",
+            "patching_rect": [12000, 40, 40, 18], "presentation": 1, "presentation_rect": [LX + 233, 27, 31, 12],
+            "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1, "fontname": FONT, "fontsize": 8.0,
+            "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,
+            "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
+            "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
+            "saved_attribute_attributes": saved("Lane Snap", "Snap", 2, 0, 1, 0, 0, enum=["off", "on"])})
+boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
+SNAPV = newobj("expr $i1 * 3", 12000, 70, 80, outtype=["int"])      # 3 = both directions
+SNAPI = newobj("i 0", 12000, 100, 40, ins=2, outtype=["int"])
+SNAPP = newobj("prepend snap2grid", 12000, 130, 110)
+connect(SNAP, 0, SNAPV, 0); connect(SNAPV, 0, SNAPI, 0); connect(SNAPI, 0, SNAPP, 0)
+
+LALL = LANES * LANE_POINTS
+LNPK = newobj("pack" + " 0" * (LALL + 1), 12000, 900, 900, ins=LALL + 1)           # inlet 0 only takes the bang
+LNSAVE = newobj("qlim 200 @defer 1", 12300, 780, 110, ins=2)
+LNUNP = newobj("unpack" + " 0" * LALL, 12000, 1150, 900, outs=LALL, outtype=["int"] * LALL)
+LANE_FN = []
+for l in range(LANES):
+    ly = 41 + l * 40.5
+    X, Y = 12000 + l * 1000, 1300
+    _n = "Lane %d" % (l + 1)
+    label(str(l + 1), [LX - 1, ly + 11, 13, 16], size=11.0)
+    panel([LX + 13, ly - 1, 252, 38], BORDER)
+    fn = add({"maxclass": "function", "varname": _n + " Editor", "patching_rect": [X, Y, 250, 60], "presentation": 1,
+              "presentation_rect": [LX + 14, ly, 250, 36], "numinlets": 1, "numoutlets": 4, "outlettype": ["float", "", "", "bang"],
+              "parameter_enable": 0, "domain": 16.0, "range": [0.0, 1.0], "mode": 1, "classic_curve": 1, "clicksustain": 0, "autosustain": 0,
+              "legend": 1, "grid": 3, "gridstep_x": 1.0, "gridstep_y": 0.25, "snap2grid": 0, "pointsize": 4.0, "linethickness": 1.5,
+              "fontname": FONT, "fontsize": 8.0, "bgcolor": DARKBTN, "gridcolor": hexc("5A5A58"), "linecolor": ORANGE, "textcolor": TITLE})
+    LANE_FN.append(fn)
+    VST_NAMES.update({_n + " Dest": "Lane%d Dst" % (l + 1), _n + " Amount": "Lane%d Amt" % (l + 1), _n + " Length": "Lane%d Rate" % (l + 1), _n + " Mode": "Lane%d Mode" % (l + 1)})
+    menu(_n + " Dest", "L%d Dst" % (l + 1), MOD_DESTS, 0, [LC, ly - 1, 82, 17], fontsize=9.0)
+    numbox(_n + " Amount", "L%d Amt" % (l + 1), -100, 100, 100, [LC + 85, ly - 1, 46, 17], None)
+    menu(_n + " Length", "L%d Len" % (l + 1), LFO_RATES, LFO_RATES.index("1 Bar"), [LC, ly + 19, 40, 17], fontsize=9.0)
+    menu(_n + " Mode", "L%d Mode" % (l + 1), LANE_MODES, 0, [LC + 42, ly + 19, 34, 17], fontsize=9.0)
+    sel, SX_ = action_menu("RHYTHM", [q for q, _ in LANE_PRESETS], [LC + 78, ly + 19, 53, 17])
+    # mouse edit -> values. [function] bangs its last outlet when the mouse is done; "dump" makes it list its points.
+    LUNP = newobj("unpack" + " 0" * LANE_POINTS, X, Y + 330, 400, outs=LANE_POINTS, outtype=["int"] * LANE_POINTS)
+    EG = newobj("gate 1 1", X, Y + 80, 60, ins=2)                  # closed while the points are drawn from here
+    ET = newobj("t b b b b b", X, Y + 110, 90, outs=5, outtype=["bang"] * 5)
+    DSHUT = message("0", X + 300, Y + 110, 30); DOPEN = message("1", X + 340, Y + 110, 30)
+    EDUMP = message("dump", X + 100, Y + 140, 50)
+    EPAD = message(" ".join(["-1"] * LANE_POINTS), X + 160, Y + 140, 130)
+    EPT = newobj("expr min(1600\\, int($f1 * 100. + 0.5)) * 10201 + int($f2 * 100. + 0.5) * 101 + int($f3 * 50. + 50.5)", X, Y + 180, 480, ins=3, outtype=["int"])
+    EGRP = newobj("zl group 64", X, Y + 240, 80, ins=2, outs=2)
+    ECUT = newobj("zl slice %d" % LANE_POINTS, X, Y + 280, 80, ins=2, outs=2)
+    connect(fn, 3, EG, 1); connect(EG, 0, ET, 0)
+    connect(ET, 4, DSHUT, 0); connect(ET, 3, EDUMP, 0); connect(EDUMP, 0, fn, 0)
+    connect(fn, 2, EPT, 0); connect(EPT, 0, EGRP, 0)
+    connect(ET, 2, EPAD, 0); connect(EPAD, 0, EGRP, 0)
+    connect(ET, 1, EGRP, 0); connect(EGRP, 0, ECUT, 0); connect(ECUT, 0, LUNP, 0)
+    connect(ET, 0, DOPEN, 0)
+    # values -> drawing, at most every 30 ms, on the main thread; not for an edit made in this editor
+    DG = newobj("gate 1 1", X + 500, Y + 80, 60, ins=2)
+    connect(DSHUT, 0, DG, 0); connect(DOPEN, 0, DG, 0)
+    DQ = newobj("qlim 30 @defer 1", X + 500, Y + 110, 100, ins=2)
+    DT = newobj("t b b b b", X + 500, Y + 140, 80, outs=4, outtype=["bang"] * 4)
+    DEOFF = message("0", X + 600, Y + 170, 30); DEON = message("1", X + 640, Y + 170, 30)
+    DCLR = message("snap2grid 0, clear, setdomain 16., setrange 0. 1.", X + 680, Y + 170, 240)
+    DPK = newobj("pack" + " 0" * (LANE_POINTS + 1), X + 500, Y + 200, 300, ins=LANE_POINTS + 1)
+    DSL = newobj("zl slice 1", X + 500, Y + 230, 70, ins=2, outs=2)
+    DIT = newobj("zl iter 1", X + 500, Y + 260, 70, ins=2, outs=2)
+    DSP = newobj("split 0 100000000", X + 500, Y + 290, 110, ins=3, outs=2, outtype=["int", "int"])
+    D3 = newobj("t i i i", X + 500, Y + 320, 60, outs=3, outtype=["int"] * 3)
+    DX_ = newobj("expr int($i1 / 10201) * 0.01", X + 500, Y + 350, 170)
+    DY_ = newobj("expr (int($i1 / 101) % 101) * 0.01", X + 680, Y + 350, 190)
+    DC_ = newobj("expr ($i1 % 101 - 50) * 0.02", X + 680, Y + 375, 170)
+    DP3 = newobj("pack 0. 0. 0.", X + 500, Y + 400, 80, ins=3)
+    DXYC = newobj("prepend xyc", X + 500, Y + 430, 80)
+    connect(DG, 0, DQ, 0); connect(DQ, 0, DT, 0)
+    connect(DT, 3, DEOFF, 0); connect(DEOFF, 0, EG, 0)
+    connect(DT, 2, DCLR, 0); connect(DCLR, 0, fn, 0)
+    connect(DT, 1, DPK, 0); connect(DPK, 0, DSL, 0); connect(DSL, 1, DIT, 0); connect(DIT, 0, DSP, 0); connect(DSP, 0, D3, 0)
+    connect(D3, 2, DC_, 0); connect(DC_, 0, DP3, 2); connect(D3, 1, DY_, 0); connect(DY_, 0, DP3, 1); connect(D3, 0, DX_, 0); connect(DX_, 0, DP3, 0)
+    connect(DP3, 0, DXYC, 0); connect(DXYC, 0, fn, 0)
+    connect(DT, 0, DEON, 0); connect(DEON, 0, EG, 0); connect(DT, 0, SNAPI, 0)
+    connect(SNAPP, 0, fn, 0)
+    # a full lane takes no more points (a click would add a 17th)
+    LFQ = newobj("qlim 30 @defer 1", X + 850, Y + 110, 100, ins=2)
+    LF = newobj("expr $i1 < 0", X + 850, Y + 140, 80, outtype=["int"])
+    LFP = newobj("prepend clickadd", X + 850, Y + 170, 100)
+    connect(LFQ, 0, LF, 0); connect(LF, 0, LFP, 0); connect(LFP, 0, fn, 0)
+    for k in range(LANE_POINTS):
+        PXX, PYY = X + (k % 4) * 240, 1800 + (k // 4) * 150
+        q = l * LANE_POINTS + k
+        b = newobj("i %d" % LANE_DEFAULT[k], PXX, PYY, 70, ins=2, outtype=["int"])
+        g = newobj("gate 1 1", PXX + 80, PYY + 25, 60, ins=2)
+        e = newobj("t i i i", PXX + 80, PYY + 50, 50, outs=3, outtype=["int"] * 3)
+        connect(b, 0, g, 1); connect(g, 0, e, 0); CTRL_PATH[b] = (g, e)
+        for o, (axis, ex) in enumerate((("X", "expr ($i1 >= 0) * (int($i1 / 10201) * 0.01 + 1.) / 17."),
+                                        ("Y", "expr ($i1 >= 0) * (int($i1 / 101) % 101) * 0.01"),
+                                        ("C", "expr ($i1 >= 0) * ($i1 % 101) * 0.01 + ($i1 < 0) * 0.5"))):
+            ee = newobj(ex, PXX + o * 78, PYY + 75, 76)
+            pp = newobj('prepend "L%d P%02d %s"' % (l + 1, k + 1, axis), PXX + o * 78, PYY + 100, 76)
+            connect(e, o, ee, 0); connect(ee, 0, pp, 0); connect(pp, 0, VST, 0)
+        connect(TRIG, 0, b, 0)                                     # send again on load
+        t4 = newobj("t i i i", PXX, PYY + 25, 60, outs=3, outtype=["int"] * 3)
+        connect(b, 0, t4, 0); connect(t4, 2, DPK, k + 1); connect(t4, 1, LNPK, q + 1); connect(t4, 0, DG, 1); connect(t4, 0, LNSAVE, 0)
+        if k == LANE_POINTS - 1: connect(b, 0, LFQ, 0)
+        VIRTUAL["%s P%02d" % (_n, k + 1)] = (b, LANE_DEFAULT[k], True)
+        PRESET_IN += [(LUNP, k, b), (LNUNP, q, b)]
+    for i, (_name, pts) in enumerate(LANE_PRESETS):
+        m = message(" ".join(map(str, lane_shape(pts))), SX_ + (i % 3) * 220, 220 + (i // 3) * 30, 210)
+        connect(sel, i, m, 0); connect(m, 0, LUNP, 0)
+
+# -- keep the points with the set: pattr (blob), as for the presets. Nothing is written until the set has loaded.
+LNPAT = newobj("pattr lanedata", 12000, 1000, 110, outs=3)
+_i = [b["box"] for b in boxes if b["box"]["id"] == LNPAT][0]
+_i.update(parameter_enable=1, saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0},
+          saved_attribute_attributes={"valueof": {"parameter_longname": "Lane Data", "parameter_shortname": "Lanes",
+                                                  "parameter_type": 3, "parameter_invisible": 1, "parameter_initial_enable": 0}})
+LNGATE = newobj("gate 1 0", 12300, 810, 60, ins=2)
+LNOPEN = message("1", 12400, 780, 30)
+LNT = newobj("t b b b", 12300, 840, 60, outs=3, outtype=["bang"] * 3)
+LNSL = newobj("zl slice 1", 12000, 930, 70, ins=2, outs=2)
+LNCH = newobj("zl change", 12000, 965, 70, ins=2, outs=2)
+LNOFF = message("0", 12400, 870, 30); LNON = message("1", 12440, 870, 30)
+LNOUT = newobj("gate 1 1", 12000, 1030, 60, ins=2)               # closed while the pattr is written from here
+LNRT = newobj("t l l", 12000, 1060, 50, outs=2)
+LNLEN = newobj("zl len", 12100, 1085, 60, ins=2, outs=2)
+LNOK = newobj("expr $i1 == %d" % LALL, 12100, 1110, 90, outtype=["int"])
+LNRG = newobj("gate 1 0", 12000, 1125, 60, ins=2)
+connect(LNSAVE, 0, LNGATE, 1); connect(LNGATE, 0, LNT, 0); connect(SQLT, 0, LNOPEN, 0); connect(LNOPEN, 0, LNGATE, 0)
+connect(LNT, 2, LNOFF, 0); connect(LNOFF, 0, LNOUT, 0)
+connect(LNT, 1, LNPK, 0); connect(LNPK, 0, LNSL, 0); connect(LNSL, 1, LNCH, 0); connect(LNCH, 0, LNPAT, 0)
+connect(LNT, 0, LNON, 0); connect(LNON, 0, LNOUT, 0)
+connect(LNPAT, 0, LNOUT, 1); connect(LNOUT, 0, LNRT, 0)
+connect(LNRT, 1, LNLEN, 0); connect(LNLEN, 0, LNOK, 0); connect(LNOK, 0, LNRG, 0); connect(LNRT, 0, LNRG, 1); connect(LNRG, 0, LNUNP, 0)
 end_module()
 
 finish_folds()
@@ -1073,10 +1358,11 @@ PRESET_ORDER = [
     # 1.0.8; "Cutoff", "Osc Level", "Osc 2 Level" and "Sub Level" above are always OLD_NONE since then
     "Osc 2 Cents", "Cutoff Hz", "Osc Level dB", "Osc 2 Level dB", "Sub Level dB", "Osc 2 Sync",
     # 1.0.9
-    "Osc 2 Wave", "O1 Harmonics", "O1 Timbre", "O1 Morph", "O1 Aux", "O2 Harmonics", "O2 Timbre", "O2 Morph", "O2 Aux",
-]
+    "Osc 2 Wave", "O1 Harmonics", "O1 Timbre", "O1 Morph", "O1 Aux", "O2 Harmonics", "O2 Timbre", "O2 Morph", "O2 Aux"] + [
+    # 1.1.0: Seq 17..32 above are unused since then
+    "Lane %d %s" % (_l, _n) for _l in (1, 2, 3) for _n in ["Dest", "Amount", "Length", "Mode"] + ["P%02d" % _k for _k in range(1, 17)]]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
-_found = {}
+_found = dict(VIRTUAL)
 for _b in boxes:
     _bb = _b["box"]
     if _bb.get("parameter_enable") and _bb.get("varname") and _bb["varname"] not in NOT_IN_PRESETS:
@@ -1120,6 +1406,8 @@ for k, (bid, _, isint) in enumerate(_ctrls):
     st = pobj("prepend set", 2000 + (k % 8) * 140, 925 + (k // 8) * 60, 80)
     connect(UNPV, k, ch, 0); connect(ch, 0, bid, 0)
     connect(bid, 0, st, 0); connect(st, 0, ch, 0)
+    for _s, _o, _b in PRESET_IN:               # the phase and rhythm presets, the lane editors and the stored lanes
+        if _b == bid: connect(_s, _o, ch, 0)
 
 # -- current preset number (1..32): a hidden Live parameter, so the menu shows it again when the set is reopened
 _cx, _cy = PX0 + 700, PY0
@@ -1290,6 +1578,9 @@ for k in range(NV):                            # unpack goes from right to left:
     if k == _ot: connect(RSVALS, k, RSMERGE, 1)
     elif k == _fm: connect(RSVALS, k, RSMERGE, 0); connect(RSMERGE, 0, RSBACK, k)
     elif PRESET_ORDER[k] in OLD_NONE or PRESET_ORDER[k] in OLD_NEW.values(): pass
+    elif PRESET_ORDER[k] == "Seq Steps":       # up to 32 before 1.1.0
+        _st = pobj("expr min($i1\\, %d)" % SEQ_STEPS, 560, 735, 120, outtype=["int"])
+        connect(RSVALS, k, _st, 0); connect(_st, 0, RSBACK, k)
     else: connect(RSVALS, k, RSBACK, k)
 # a preset from before 1.0.8 has a value in the old Cutoff and level places: convert it, else keep the new control's.
 # The new controls are further right in the list, so their values are here first; Filter Mode comes just after Cutoff.
@@ -1326,6 +1617,7 @@ DEFM = pmsg("$1 Init " + DEFAULT_VALUES, 700, 525, 600)
 DEFT = pobj("t b b", 640, 500, 40, ins=1, outs=2, outtype=["bang", "bang"])
 connect(THIS, 0, LD, 0); connect(LD, 0, LDT, 0)
 connect(LDT, 2, LDZ, 0); connect(LDZ, 0, RSFLAG, 1)
+connect(LDT, 1, LNPAT, 0)                                            # the lanes too
 connect(LDT, 1, PDATA, 0)                                            # bang: the pattr outputs its data -> restore
 connect(LDT, 0, RSFLAG, 0); connect(RSFLAG, 0, LDSEL, 0)
 connect(LDSEL, 0, DEFT, 0)

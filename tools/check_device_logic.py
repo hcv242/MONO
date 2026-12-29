@@ -25,11 +25,14 @@ def atoms(text):
             except ValueError: out.append(t)
     return out
 
+CODE = {}
 def expr(text, args):
     t = text.replace("\\,", ",").replace("&&", " and ").replace("||", " or ")
     t = re.sub(r"\$([if])(\d+)", lambda m: "(%s(A[%s]))" % ({"i": "int", "f": "float"}[m.group(1)], int(m.group(2)) - 1), t)
     t = re.sub(r"(?<![/])/(?![/])", "//" if "$f" not in text else "/", t)
-    return eval(t, {"A": args, "max": max, "min": min, "int": int, "float": float, "exp": math.exp, "pow": pow, "abs": abs, "log10": math.log10})
+    code = CODE.get(text)
+    if code is None: code = CODE[text] = compile(t.strip(), "expr", "eval")
+    return eval(code, {"A": args, "max": max, "min": min, "int": int, "float": float, "exp": math.exp, "pow": pow, "abs": abs, "log10": math.log10})
 
 class Sim:
     def __init__(self, sinks):
@@ -123,8 +126,10 @@ def knob_hz(mode, p):                                       # cutoffKnobHz in Mo
 gain_db = lambda g: max(-60.0, 20 * math.log10(max(g, 1e-6)))
 def near(a, b): return len(a) == len(b) and all(x == y if isinstance(x, str) or isinstance(y, str) else abs(x - y) <= 1e-6 * max(1, abs(y)) for x, y in zip(a, b))
 sim = Sim(set(coll))
-lengths = sorted({FIRST, len(defaults), *range(FIRST, len(defaults))}, reverse=True)
-for nv in lengths + [FIRST, len(defaults), FIRST]:          # also shorter after longer and back
+# every length released so far (1.0.1, 1.0.3 .. 1.0.9), and this one
+lengths = [len(defaults), 123, 114, 108, 107, 101, 77, 76, FIRST]
+STEPS = 43                                                 # Seq Steps: up to 32 before 1.1.0, 16 since
+for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer and back
     data = [["P%d" % s] + [s * 1000 + k for k in range(nv)] for s in range(32)]
     for s, d in enumerate(data):
         d[1 + MODE] = s % 9 if s < 27 else s - 5
@@ -137,6 +142,7 @@ for nv in lengths + [FIRST, len(defaults), FIRST]:          # also shorter after
     for w in want.values():                                # LP / BP / HP moved from Filter Type into Filter Mode
         if w[1 + MODE] < 9: w[1 + MODE] += 9 * w[1 + TYPE]
         w[1 + TYPE] = 0
+        w[1 + STEPS] = min(w[1 + STEPS], 16)
         if nv < UNITS_NV:
             for k, n in NEW.items():
                 w[1 + n] = knob_hz(w[1 + MODE], w[1 + k] * 0.01) if k == 15 else gain_db(w[1 + k])
@@ -146,7 +152,7 @@ for n in (1, 32, 32 * FIRST, 32 * (len(defaults) + 2), 32 * (FIRST + 1) + 5):
     sim.got = []
     sim.out(pattr, 0, [0] * n)
     if any(len(m) > 1 for _, _, m in sim.got): bad.append("a damaged list of %d items was accepted" % n)
-print("presets: %d values each, saved lists of %d to %d values restore" % (len(defaults), FIRST, len(defaults)))
+print("presets: %d values each, saved lists of %d to %d values restore" % (len(defaults), min(lengths), max(lengths)))
 
 # ---- a set from 1.0.4 / 1.0.5 with BP or HP in the old Filter Type control
 named = lambda n: find(lambda b: b.get("varname") == n)
@@ -200,6 +206,7 @@ parts = []
 for k, f in enumerate(frames):
     x0 = f["presentation_rect"][0]; x1 = frames[k + 1]["presentation_rect"][0] if k + 1 < len(frames) else 1e9
     parts.append([b for b in box.values() if b.get("presentation") and b["presentation_rect"][2] < P["devicewidth"]
+                  and b["presentation_rect"][0] < 5000                    # not the knobs that are swapped in OSC
                   and x0 <= b["presentation_rect"][0] + b["presentation_rect"][2] / 2 < x1])
 pos = {}
 rect = lambda b: pos.get(b.get("varname"), b["presentation_rect"])
@@ -227,6 +234,21 @@ for target in states + states[::-1] + states[1::2] + states[::2]:
             elif sum(state) and r[0] < width: bad.append("closed panel %d is in view in state %s" % (j + 1, state))
         if abs(width - x) > 0.01: bad.append("width %g, not %g, in state %s" % (width, x, state))
 print("fold modules: %s, %d states checked" % (", ".join(box[b]["varname"] for b in buttons), len(states)))
+
+# ---- OSC: with a Plaits wave its four knobs stand where TUNE, VEL, PHASE and SUB are otherwise, and back again
+wave = named("Wave")
+pairs = (("Tune", "O1 Harmonics"), ("Velocity Sens", "O1 Timbre"), ("Osc Phase", "O1 Morph"), ("Sub Level dB", "O1 Aux"))
+home = [list(names[a]["presentation_rect"]) for a, _ in pairs]
+sim = Sim(scripts | {find(is_text("vst~"))} | {i for i, b in box.items() if b["maxclass"].startswith("live.")})
+at = {n: list(names[n]["presentation_rect"]) for p in pairs for n in p}
+for w in (0, 12, 13, 35, 11, 3, 20, 0):
+    sim.got = []; sim.out(wave, 0, [w])
+    for i, _, m in sim.got:
+        if m[0] == "script" and m[2] in at: at[m[2]] = m[4:]
+    for (own, plaits), h in zip(pairs, home):
+        seen, gone = (plaits, own) if w >= 12 else (own, plaits)
+        if at[seen] != h or at[gone][0] < 5000: bad.append("wave %d: %s is at %s, %s at %s" % (w, seen, at[seen], gone, at[gone]))
+print("osc 1 knobs swap with the Plaits waves")
 
 for b in sorted(set(bad)): print("FAIL:", b)
 sys.exit(1 if bad else 0)

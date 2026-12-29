@@ -17,6 +17,8 @@ test:
 	./build/mod_test
 	$(CXX) -O3 -std=c++17 tools/unison_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/unison_test
 	./build/unison_test
+	$(CXX) -O3 -std=c++17 tools/lane_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/lane_test
+	./build/lane_test
 	$(CXX) -O3 -std=c++17 tools/plaits_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/plaits_test
 	./build/plaits_test
 	$(CXX) -O3 -ffast-math -std=c++17 tools/math_test.cpp -o build/math_test

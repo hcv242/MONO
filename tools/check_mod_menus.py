@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that the MOD MATRIX, FILTER and UNISON menus in the device list the same entries, in the same order, as the plugin (the device
+"""Checks that the MOD MATRIX, FILTER, UNISON and LANES menus in the device list the same entries, in the same order, as the plugin (the device
 sends the position in the list), and that defaults agree. Usage: python3 tools/check_mod_menus.py   (from the repository root)"""
 import json, re, sys
 src = open("plugins/MONO/MonoDSP.hpp").read()
@@ -12,6 +12,9 @@ ctl = {b["box"]["varname"]: b["box"]["saved_attribute_attributes"]["valueof"] fo
        if b["box"].get("varname") and "saved_attribute_attributes" in b["box"]}
 want = {"Mod %d Source" % k: "kModSrcNames" for k in range(1, 7)}
 want.update({"Mod %d Dest" % k: "kModDstNames" for k in range(1, 7)})
+want.update({"Lane %d Dest" % k: "kModDstNames" for k in (1, 2, 3)})
+want.update({"Lane %d Length" % k: "kLfoRateNames" for k in (1, 2, 3)})
+want.update({"Lane %d Mode" % k: "kLaneModeNames" for k in (1, 2, 3)})
 for k in (1, 2): want.update({"LFO %d Shape" % k: "kLfoShapeNames", "LFO %d Rate" % k: "kLfoRateNames"})
 P = re.findall(r'"(P [^"]+)"', open("plugins/MONO/MonoPlaits.hpp").read())
 want.update({"Filter Mode": "kFilterModeNames", "Unison": "kUniModeNames"})

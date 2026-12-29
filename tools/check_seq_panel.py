@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Runs the PHASE SEQ panel in a tiny simulation of the Max objects it uses: drawing bars, the edit boxes, changing STEPS and
-loading a set must change the right steps, and send the plugin nothing else.
+"""Runs the sequencer panel in a tiny simulation of the Max objects it uses: drawing bars, the edit boxes, changing STEPS, the
+presets, editing the lanes, and loading a set must change the right values, and send the plugin nothing else.
 Usage: python3 tools/check_seq_panel.py   (from the repository root)"""
-import json,sys,re,math
+import json,sys,re,math,random
 d=open('m4l/MONO.amxd','rb').read(); P=json.loads(d[d.index(b'{'):d.rindex(b'}')+1])['patcher']
 B={b['box']['id']:b['box'] for b in P['boxes']}; byvar={b.get('varname'):i for i,b in B.items() if b.get('varname')}
 W={}
@@ -11,11 +11,16 @@ for l in P['lines']:
 pos=lambda i:(B[i]['patching_rect'][0],B[i]['patching_rect'][1])
 for k in W: W[k].sort(key=lambda t:(-pos(t[0])[0],-pos(t[0])[1],-t[1]))   # right to left, bottom to top
 S={}; Q=[]; vst=[]; depth=0
+def num(w):
+    try: return int(w)
+    except ValueError:
+        try: return float(w)
+        except ValueError: return w
 def out(i,o,m):
     for (j,n) in W.get((i,o),[]): send(j,n,m)
 def ev(e,m):
     e=e.replace('\\,',',').replace('&&',' and '); a=m if isinstance(m,list) else [m]
-    f=lambda g:'(%r)'%(float(a[int(g[2])-1]) if g[1]=='f' else int(a[int(g[2])-1]))
+    a=a+[0]*4; f=lambda g:'(%r)'%(float(a[int(g[2])-1]) if g[1]=='f' else int(a[int(g[2])-1]))
     e=re.sub(r'\$([fi])(\d)',f,e); return eval(e,{'int':int,'max':max,'min':min,'pow':pow,'log':math.log,'log10':math.log10,'exp':math.exp,'abs':abs})
 def send(i,n,m):
     global depth; depth+=1
@@ -34,13 +39,23 @@ def _s(i,n,m):
         if not isset: out(i,0,s['v'])
         return
     if mc=='multislider':
-        s.setdefault('v',[0]*32)
-        if m[0]=='size': s['v']=(s['v']+[0]*32)[:m[1]]
+        s.setdefault('v',[0]*16)
+        if m[0]=='size': s['v']=(s['v']+[0]*16)[:m[1]]
         elif m[0]=='setlist': s['v'][:]=m[1:1+len(s['v'])]; assert len(m)-1==len(s['v']),(len(m)-1,len(s['v']))
         else: raise Exception(m)
         return
     if mc=='message':
-        if n==0: out(i,0,int(t[0]) if len(t)==1 and t[0].isdigit() else t)
+        if n==0:
+            for part in b['text'].split(','):
+                q=[num(w) for w in part.split()]; out(i,0,q[0] if len(q)==1 else q)
+        return
+    if mc=='function':
+        s.setdefault('p',[]); c=m[0] if isinstance(m,list) else m
+        if c=='clear': s['p']=[]
+        elif c=='xyc': assert all(m[1]!=q[0] for q in s['p']),'two points at %g'%m[1]; s['p'].append([float(q) for q in m[1:]]); s['p'].sort()
+        elif c=='dump':
+            for q in list(s['p']): out(i,2,list(q))
+        else: s[c]=m[1:]
         return
     if mc!='newobj': return
     o=t[0]
@@ -67,6 +82,29 @@ def _s(i,n,m):
     elif o=='prepend': 
         a=re.match(r'prepend "?([^"]+)"?$',b['text'])[1]; out(i,0,[a]+(m if isinstance(m,list) else [m]))
     elif o=='qlim': Q[:]=[q for q in Q if q[0]!=i]; Q.append((i,m))
+    elif o=='i':
+        s.setdefault('v',int(t[1]) if len(t)>1 else 0)
+        if m!='bang': s['v']=int(m)
+        if n==0: out(i,0,s['v'])
+    elif o=='sel':
+        if str(m) in t[1:]: out(i,t.index(str(m))-1,'bang')
+    elif o=='split':
+        out(i,0 if float(t[1])<=m<=float(t[2]) else 1,m)
+    elif o=='uzi':
+        for k in range(1,int(t[1])+1): out(i,2,k)
+    elif o=='random': out(i,0,random.randrange(int(t[1])))
+    elif o=='pattr':
+        if m!='bang': s['v']=list(m)
+        if 'v' in s: out(i,0,list(s['v']))
+    elif o=='zl' and t[1]=='group':
+        L=s.setdefault('l',[])
+        if m=='bang': s['l']=[]; L and out(i,0,L); return
+        L+=m if isinstance(m,list) else [m]; assert len(L)<int(t[2])
+    elif o=='zl' and t[1]=='len': out(i,0,len(m))
+    elif o=='zl' and t[1]=='iter':
+        for q in m: out(i,0,q)
+    elif o=='zl' and t[1]=='change':
+        if m!=s.get('l'): s['l']=list(m); out(i,0,m)
     elif o=='zl' and t[1] in('slice','nth'):
         s.setdefault('n',int(t[2]))
         if n==1: s['n']=m; return
@@ -76,28 +114,84 @@ def _s(i,n,m):
         else: out(i,0,m[s['n']-1])
 def flush():
     while Q: i,m=Q.pop(0); out(i,0,m)
-seq=[byvar['Seq %02d'%k] for k in range(1,33)]
+seq=[byvar['Seq %02d'%k] for k in range(1,17)]
 ms=[i for i,b in B.items() if b['maxclass']=='multislider'][0]
 vals=lambda:[S[i]['v'] for i in seq]
 def drag(k,u): S[ms]['v'][k-1]=u; out(ms,0,list(S[ms]['v']))
 def reset(): vst.clear()
 # load: stored values come out; an edit box holds a stale value
-send(byvar['Seq Edit'],0,7); send(byvar['Seq Edit Phase'],0,123); send(byvar['Seq Steps'],0,32)
+send(byvar['Seq Edit'],0,7); send(byvar['Seq Edit Phase'],0,123); send(byvar['Seq Steps'],0,16)
 for i in seq: send(i,0,'bang')
-flush(); assert vals()==[0]*32
+flush(); assert vals()==[0]*16
 ld=[i for i,b in B.items() if b.get('text')=='delay 1000' and W.get((i,0)) and any(B[j].get('text')=='t b b' for j,_ in W[(i,0)])]
 for i in ld:
     try: out(i,0,'bang')
     except Exception as e: print('skip',e)
-flush(); assert vals()==[0]*32 and S[byvar['Seq Edit Phase']]['v']==0
+flush(); assert vals()==[0]*16 and S[byvar['Seq Edit Phase']]['v']==0
 reset(); drag(3,18); assert vals()[2]==90; assert len(vst)==1 and abs(vst[0][1]-.25)<1e-9 and vst[0][0]=='Seq 03',vst
 flush(); assert S[byvar['Seq Edit']]['v']==3 and S[byvar['Seq Edit Phase']]['v']==90
 reset(); send(byvar['Seq Edit Phase'],0,92); flush(); assert vals()[2]==92 and S[ms]['v'][2]==18 and len(vst)==1
 reset(); drag(4,36); flush(); assert vals()[2:4]==[92,180] and len(vst)==1      # exact 92 survives a drag of another bar
 send(byvar['Seq Steps'],0,8); flush(); assert len(S[ms]['v'])==8 and vals()[2:4]==[92,180]
 reset(); drag(8,72); flush(); assert vals()[7]==360 and len(vst)==1
-send(byvar['Seq 20'],0,45); send(byvar['Seq Steps'],0,32); flush(); assert S[ms]['v'][19]==9 and vals()[19]==45
-send(byvar['Seq Edit'],0,20); flush(); assert S[byvar['Seq Edit Phase']]['v']==45
-send(byvar['Seq Edit Phase'],0,200); flush(); assert vals()[19]==200
+send(byvar['Seq 12'],0,45); send(byvar['Seq Steps'],0,16); flush(); assert S[ms]['v'][11]==9 and vals()[11]==45
+send(byvar['Seq Edit'],0,12); flush(); assert S[byvar['Seq Edit Phase']]['v']==45
+send(byvar['Seq Edit Phase'],0,200); flush(); assert vals()[11]==200
 reset(); flush(); assert not vst
-print('sequencer panel: all checks passed')
+
+# ---- phase presets: every one fills the 16 steps, the bars follow, unchanged steps are not sent again
+menus=[i for i,b in B.items() if b['maxclass']=='umenu' and (b.get('items') or [''])[0] in('PRESETS','RHYTHM')]
+menus.sort(key=lambda i:(B[i]['presentation_rect'][0],B[i]['presentation_rect'][1]))
+def titles(i): return [q.strip() for q in ' '.join(B[i]['items']).split(',')]
+phase=menus[0]; seen=set()
+for k,name in enumerate(titles(phase)[1:],1):
+    was=vals(); reset(); out(phase,0,k); flush()
+    now=vals(); assert len(vst)==sum(a!=b for a,b in zip(was,now)),(name,len(vst)); assert all(v%5==0 and 0<=v<=360 for v in now)
+    assert [round(v/5) for v in now]==S[ms]['v'],name; seen.add(tuple(now))
+assert len(seen)==len(titles(phase))-1
+reset(); out(phase,0,1); flush(); assert vals()==[0]*16
+
+# ---- lanes
+fn=[byvar['Lane %d Editor'%k] for k in(1,2,3)]; rhythm=menus[1:]; assert len(rhythm)==3
+store=[i for i,b in B.items() if b.get('text')=='pattr lanedata'][0]
+lane={}                                          # what the plugin has: (lane, point, axis) -> value in its own unit
+def take():
+    for name,v in vst:
+        m=re.match(r'L(\d) P(\d\d) ([XYC])$',name)
+        if not m: continue
+        assert -1e-9<=v<=1+1e-9,(name,v)
+        lane[int(m[1])-1,int(m[2])-1,m[3]]={'X':v*17-1,'Y':v,'C':v*2-1}[m[3]]
+    k=len(vst); vst.clear(); return k
+def pts(l): return [[lane[l,k,a] for a in 'XYC'] for k in range(16) if lane[l,k,'X']>-.5]
+close=lambda a,b,e=1e-6: len(a)==len(b) and all(abs(p-q)<e for x,y in zip(a,b) for p,q in zip(x,y))
+trig=[i for i,b in B.items() if b.get('text')=='t b b' and any(B[j].get('text','').startswith('vst~')==0 for j,_ in W.get((i,0),[])) and len(W.get((i,0),[]))>100][0]
+for j,n in W[(trig,0)]:
+    if B[j].get('text','').startswith('i '): send(j,n,'bang')            # the device sends everything on load
+flush(); take()
+assert len(lane)==144
+for l in range(3): assert close(pts(l),[[0,1,0],[16,0,0]]) and close(S[fn[l]]['p'],pts(l))
+assert 'v' not in S.get(store,{})or len(S[store]['v'])==48
+def edit(l,p): S[fn[l]]['p']=sorted(p); out(fn[l],3,'bang')
+edit(1,[[0,0,0],[4,1,.5],[8.256,.333,-.5],[16,1,0]]); assert take()==12
+flush(); assert close(pts(1),[[0,0,0],[4,1,.5],[8.26,.33,-.5],[16,1,0]]) and close(pts(0),[[0,1,0],[16,0,0]])
+assert S[fn[1]]['p'][2][0]==8.256                       # an edit is not drawn over
+reset(); edit(1,[[0,0,0],[4,1,.5],[8.26,.33,-.5],[16,1,0]]); flush(); assert not vst      # nothing new, nothing sent
+edit(1,[]); flush(); take(); assert pts(1)==[]           # every point deleted
+full=[[k,k/20,0] for k in range(16)]
+edit(1,full); flush(); take(); assert close(pts(1),full) and S[fn[1]]['clickadd']==[0]
+edit(1,full[:15]); flush(); take(); assert S[fn[1]]['clickadd']==[1]
+shapes=set()
+for l in range(3):
+    for k,name in enumerate(titles(rhythm[l])[1:],1):
+        out(rhythm[l],0,k); flush(); take(); p=pts(l); assert close(S[fn[l]]['p'],p),name
+        assert p[0][0]==0 or name,name; assert all(a[0]<b[0] for a,b in zip(p,p[1:])) and p[-1][0]<=16.0000001 and len(p)>=2,name
+        shapes.add(str(p))
+assert len(shapes)==len(titles(rhythm[0]))-1,'two rhythms are the same'
+send(byvar['Lane Snap'],0,1) if B[byvar['Lane Snap']]['maxclass']=='live.numbox' else out(byvar['Lane Snap'],0,1)
+assert S[fn[0]]['snap2grid']==[3]; out(rhythm[0],0,3); flush(); take(); assert S[fn[0]]['snap2grid']==[3]
+# saved with the set and back: a new device gets the same points from the pattr
+saved=list(S[store]['v']); assert len(saved)==48; want=[pts(l) for l in range(3)]
+S.clear(); Q.clear(); vst.clear(); lane.clear()
+S[store]={'v':saved}; send(store,0,'bang'); flush(); take()
+assert [pts(l) for l in range(3)]==want and all(close(S[fn[l]]['p'],want[l]) for l in range(3)) and S[store]['v']==saved
+print('sequencer panel: all checks passed (%d phase presets, %d rhythms)'%(len(titles(phase))-1,len(shapes)))

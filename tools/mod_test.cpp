@@ -130,12 +130,13 @@ int main()
     // every destination changes the sound in both directions, and stays finite and near the level the knobs alone can reach with every filter and type
     for (int dst = 1; dst < kModDstCount; ++dst)
     {
+        if (dst == kDstGlide) continue;               // needs two notes: lane_test.cpp
         double least = 1e9, peak = 0, knob = 0; bool finite = true;
         for (float amt : { -100.0f, 100.0f })
             for (int m = 0; m < kFilterCount; ++m)
             {
                 auto f = [&](bool on) { return play([&](Engine& e) {
-                    e.params[pFilterMode] = float(m); if (dst >= kDstO1Harm) { e.params[pWave] = kWaveCount + 10; e.params[pOsc2Wave] = 1 + kWaveCount + 10; } else if (dst >= kDstUniPhase) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
+                    e.params[pFilterMode] = float(m); if (dst >= kDstO1Harm && dst <= kDstO2Aux) { e.params[pWave] = kWaveCount + 10; e.params[pOsc2Wave] = 1 + kWaveCount + 10; } else if (dst >= kDstUniPhase) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } if (dst >= kDstPitchAttack) { e.params[pPitchDepth] = 12; e.params[pPAttack] = 20; } e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
                     e.params[pFilterDrive] = 10; e.params[pAmpDecay] = 600; e.params[pLfo1Rate] = 14; e.params[pLfo1Shape] = kLfoSquare;
                     if (dst == kDstDriveTone && !on) e.params[pDriveTone] = amt;    // the knob itself at its ends
                     if (on) route(e, 0, kSrcLfo1, dst, amt); }, sr / 8); };

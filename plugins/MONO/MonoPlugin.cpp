@@ -20,7 +20,7 @@ public:
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (12 waveforms + sub + tempo-synced detuned copy + unison), amp/filter/pitch envelopes, multimode filter, drive, mod matrix with two LFOs."; }
+    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (12 waveforms + sub + tempo-synced detuned copy + unison), amp/filter/pitch envelopes, multimode filter, drive, mod matrix with two LFOs and three multi-point envelopes."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(MONO_VERSION_MAJOR, MONO_VERSION_MINOR, MONO_VERSION_MICRO); }
@@ -103,6 +103,14 @@ protected:
         case pLfo1Retrig:
         case pLfo2Retrig:  p.hints |= kParameterIsBoolean; break;
         default: break;
+        }
+        if (index >= pSeqPhase1 + kSeqMaxSteps && index <= pSeqPhaseLast) p.hints |= kParameterIsHidden;   // unused
+        if (index >= pLane1Dst && index <= pLaneSettingsLast)
+        {
+            const int field = (index - pLane1Dst) % 4;    // destination, amount, length, mode
+            if (field == 0) setEnum(kModDstCount, [](int i) { return String(kModDstNames[i]); });
+            else if (field == 2) setEnum(kLfoRateCount, [](int i) { return String(kLfoRateNames[i]); });
+            else if (field == 3) setEnum(kLaneModeCount, [](int i) { return String(kLaneModeNames[i]); });
         }
         if (index >= pMod1Src && index <= pMod6Amt)
         {
