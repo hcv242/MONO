@@ -111,6 +111,32 @@ else:
     v.write_text(t)
     print("order: patched", v)
 
+# ---- MONO_COMMAND_PATCH (VST3): every value the host sends reaches the plugin, also one that seems to be no change. Preset Write and
+# Preset Load are commands that always read 0: "Preset Write 0", the end of writing the presets, was thrown away as no change, and the knobs
+# stayed without effect. And the plugin has to know the last value of each parameter that the host sent (DevicePresets).
+t = v.read_text()
+if "MONO_COMMAND_PATCH" in t:
+    print("commands: already patched")
+else:
+    for old, new in (("""            if (isHigh == (fPlugin.getParameterValue(index) > midRange))
+                return;
+
+""", "            // MONO_COMMAND_PATCH: no value is left out\n"), ("""            if (d_roundToInt(fPlugin.getParameterValue(index)) == ivalue)
+                return;
+
+""", ""), ("""        else
+        {
+            // deal with low resolution of some hosts, which convert double to float internally and lose precision
+            if (std::abs(ranges.getNormalizedValue(static_cast<double>(fPlugin.getParameterValue(index))) - normalized) < 0.0000001)
+                return;
+        }
+""", "")):
+        if t.count(old) != 1:
+            sys.exit("patch_dpf: DPF changed, can't find: " + old.strip().splitlines()[0])
+        t = t.replace(old, new)
+    v.write_text(t)
+    print("commands: patched", v)
+
 p = pathlib.Path(sys.argv[1]) / "distrho" / "DistrhoDetails.hpp"
 s = p.read_text()
 if "MONO_TAPER_PATCH" in s:

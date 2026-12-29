@@ -122,12 +122,12 @@ struct DevicePresets {
     float slots[kPresetCount][kParamCount], last[kParamCount];
     bool have[kPresetCount] = {}, file[kPresetCount] = {};
     bool hold = false; int wrote = 0, called = 0; double quiet = 0;
-    static constexpr double kPatience = 5.0;    // seconds without a value: the device is gone
+    static constexpr double kPatience = 2.5;    // seconds without a Preset Write: the device is gone (values don't count: knobs send them too)
 
     DevicePresets() { for (int p = 0; p < kParamCount; ++p) last[p] = kParamInfo[p].def; }
     static bool isPath(int p) { return p >= pSfzFirst && p <= pSfzLast; }
-    // true: the value is for a preset, not for the sound
-    bool take(int p, float v) { if (!hold || !isPresetParam(p)) return false; last[p] = v; quiet = 0; return true; }
+    // true: the value is for a preset, not for the sound. The last values are always kept: a host may leave out one it has sent before
+    bool take(int p, float v) { if (!isPresetParam(p)) return false; last[p] = v; return hold; }
     // returns the presets that were written: first and one past the last
     std::pair<int, int> write(int v)
     {

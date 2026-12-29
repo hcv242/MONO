@@ -331,6 +331,7 @@ depois corre `python3 m4l/make_amxd.py m4l/MONO.amxd`. `python3 tools/check_vers
 * `plugins/MONO/MonoPresets.hpp`: os 32 slots de preset (guardar, chamar, gravar no estado do plugin).
 * `tools/patch_dpf.py`: pequeno patch ao DPF que dá curva logarítmica/exponencial aos knobs (o DPF não o faz em VST3) e liga o Program Change MIDI aos programas no VST3.
 * `tools/render_test.cpp`: renderização offline para testes (inclui verificação de aliasing e da fase de arranque).
+* `tools/host_test.py`: toca o plugin compilado num host VST3 a sério: escrever e chamar presets não pode deixar os knobs sem efeito.
 * `tools/sfz_test.cpp`: testes da onda SFZ (afinação, camadas, loops, key switches, a cópia própria, ficheiros estragados).
 * `THIRD_PARTY_NOTICES.md`: licenças do código de terceiros.
 
