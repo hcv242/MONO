@@ -31,7 +31,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 
 * **Plaits** (as ondas `P …`): os 24 modelos de síntese do módulo Plaits de Emilie Gillet, sem alterações, no osc 1 (`Wave`) e no osc 2 (`Osc 2 Wave`).
   Com uma destas ondas no osc 1, os knobs TUNE, VEL, PHASE e SUB do módulo OSC passam a HARM, TIMBRE, MORPH e AUX (da saída principal do modelo
-  para a segunda). Os quatro valores escondidos mantêm-se e continuam a actuar. No OSC 2, com uma onda Plaits própria, TUNE e BEAT passam a HARM e TIMBRE e aparece MORPH ao lado do DETUNE (sem AUX); as origens da mod matrix
+  para a segunda). Os quatro valores escondidos mantêm-se e continuam a actuar. No OSC 2, com uma onda Plaits própria, TUNE e BEAT passam a HARM e TIMBRE e aparecem AUX e MORPH ao lado do DETUNE; as origens da mod matrix
   chegam aos três primeiros. Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
   As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). RESET, Osc Phase e o PHASE SEQ funcionam nos modelos contínuos.
   O Unison e o SYNC não actuam nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.

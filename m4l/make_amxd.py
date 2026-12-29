@@ -663,8 +663,8 @@ toggle("Ignore Note Off", "1-Shot", "1-SHOT", 0, [O2, KEY_Y, 39, 12], size=8.0, 
 # two beat once per note division at the host tempo; BEAT sets where in that division the beating is loudest
 # (0 % = on the grid line); SEMI and CENTS set osc 2's pitch against osc 1 and +1 OCT adds an octave to it (it then
 # beats against osc 1's 2nd harmonic).
-# With a Plaits wave of its own, HARM takes the place of TUNE, TIMBRE that of BEAT (which does nothing for those waves), and MORPH
-# comes beside DETUNE; osc 2 has no AUX knob. As Osc 1 follows osc 1's knobs.
+# With a Plaits wave of its own, HARM takes the place of TUNE, TIMBRE that of BEAT (which does nothing for those waves), and AUX
+# and MORPH come beside DETUNE, as in OSC. As Osc 1 follows osc 1's knobs.
 x = 140; w = 132
 section("OSC 2", x, w)
 wm2 = menu("Osc 2 Wave", "Osc2 Wave", ["As Osc 1"] + WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
@@ -678,12 +678,13 @@ knob_at(x + 6 + 2 * STEP, ROW1_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
 _pl2 = len(boxes)
 knob_at(x + 6 + STEP, ROW1_Y, "O2 Harmonics", "O2 Harmo", 0, 100, 50, 0, "HARM", 5)
 knob_at(x + 6 + 2 * STEP, ROW1_Y, "O2 Timbre", "O2 Timbr", 0, 100, 50, 0, "TIMBRE", 5)
-knob_at(x + 6, ROW2_Y, "O2 Morph", "O2 Morph", 0, 100, 50, 0, "MORPH", 5)
+knob_at(x + 6, ROW2_Y, "O2 Aux", "O2 Aux", 0, 100, 0, 0, "AUX", 5)
+knob_at(x + 6 + STEP, ROW2_Y, "O2 Morph", "O2 Morph", 0, 100, 50, 0, "MORPH", 5)
 _det = len(boxes)
 label("DETUNE", [x + 6, 110, 120, 13], size=8.5)
 menu("Osc 2 Detune", "Osc2 Det", DETUNES, 0, [x + 6, 123, 120, 17], fontsize=9.0)
 swap_knobs(wm2, 1 + len(WAVES) - 24, _shown(_own2, _pl2), _shown(_pl2, _det),
-           [(b, [x + 53, b["presentation_rect"][1], 73, b["presentation_rect"][3]]) for b in _shown(_det, len(boxes))])
+           [(b, [x + 47 + STEP, b["presentation_rect"][1], 38, b["presentation_rect"][3]]) for b in _shown(_det, len(boxes))])
 toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + 6, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)
 toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 68, KEY_Y, 58, 12], size=8.0, offcolor=SLATE)   # hard sync to osc 1
 
@@ -812,8 +813,8 @@ for _n, _none in OLD_TUNE.items():
     connect(O2TUNE, 0, _now, 1)
     connect(_go, 2, _cv, 1); connect(_go, 1, _now, 0); connect(_now, 0, _cv, 0); connect(_cv, 0, O2TUNE, 0)
     connect(_go, 0, _no, 0); connect(_no, 0, _old, 0)
-# the plugin's own two are always 0 with this device, and so is the AUX of osc 2
-_oz = message('"Osc 2 Semi" 0.5, "Osc 2 Cents" 0.5, "O2 Aux" 0.', 3000, 500, 200)
+# the plugin's own two are always 0 with this device
+_oz = message('"Osc 2 Semi" 0.5, "Osc 2 Cents" 0.5', 3000, 500, 200)
 connect(TRIG, 1, _oz, 0); connect(_oz, 0, VST, 0)
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
@@ -1149,7 +1150,6 @@ connect(SQLT, 1, SQLON, 0); connect(SQLON, 0, SQEG, 0); connect(SQLT, 0, SQE, 0)
 VIRTUAL = {}
 for _k in range(SEQ_STEPS + 1, 33):            # steps 17..32, up to 1.0.9: only their places in the presets are left
     VIRTUAL["Seq %02d" % _k] = (sq("i 0", 2200 + (_k % 8) * 50, (_k // 8) * 30, 40, ins=2, outtype=["int"]), 0, True)
-VIRTUAL["O2 Aux"] = (sq("f 0.", 2700, 0, 40, ins=2, outtype=["float"]), 0, False)      # had a knob in 1.0.9 .. 1.2.1
 PRESET_IN = []                                 # (source, outlet, control): sets a control, but only if the value is new
 
 def action_menu(title, items, rect):

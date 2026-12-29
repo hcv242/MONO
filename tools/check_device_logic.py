@@ -288,8 +288,9 @@ for menu_name, first, pairs in (("Wave", 12, (("Tune", "O1 Harmonics"), ("Veloci
             seen, gone = (plaits, own) if w >= first else (own, plaits)
             if at[seen] != h or at[gone][0] < 5000: bad.append("%s %d: %s is at %s, %s at %s" % (menu_name, w, seen, at[seen], gone, at[gone]))
         if menu_name != "Wave":
-            m, d = at["O2 Morph"], at["Osc 2 Detune"]
-            if (m[0] < 5000) != (w >= first) or (m[0] < d[0] + d[2] and d[0] < m[0] + m[2]): bad.append("wave %d: MORPH at %s, DETUNE at %s" % (w, m, d))
+            for n in ("O2 Morph", "O2 Aux"):
+                m, d = at[n], at["Osc 2 Detune"]
+                if (m[0] < 5000) != (w >= first) or (m[0] < d[0] + d[2] and d[0] < m[0] + m[2]): bad.append("wave %d: %s at %s, DETUNE at %s" % (w, n, m, d))
 print("osc 1 and osc 2 knobs swap with the Plaits waves")
 
 for b in sorted(set(bad)): print("FAIL:", b)
