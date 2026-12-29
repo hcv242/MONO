@@ -259,8 +259,8 @@ for h in ({n: n % 13 for n in range(len(MK))}, {n: (n * 5 + 3) % 13 for n in ran
     some = {n: 20 + n for n in range(0, len(MK), 3)}; meters(d, some); hues(d, h)
     for at in (some, {n: 50 for n in range(len(MK))}):
         meters(d, at)
-        wrong = [MK[n] for n in at if d.S[d.name["Pie " + MK[n]]]["v"] != at[n] or any(abs(a - b) > 1e-3 for a, b in zip(pie(n)["needlecolor"], PAL[h.get(n, 0)][:3] + [.7])) or any(abs(a - b) > 1e-3 for c in ("activeneedlecolor", "needlecolor") for a, b in zip(needle(n)[c], PAL[h.get(n, 0)]))]
-        if wrong or [n for n in range(len(MK)) if lit(n) != (n in at) or (pie(n)["needlecolor"][3] > 0) != (n in at)] or sum(b["maxclass"] == "panel" and list(b.get("bgfillcolor", env["KNOB"])) != env["KNOB"] for b in d.box.values()) != len(at): bad.append("needles in a wrong colour: %s" % wrong[:4])
+        wrong = [MK[n] for n in at if d.S[d.name["Pie " + MK[n]]]["v"] != at[n] or any(abs(a - b) > 1e-3 for a, b in zip(pie(n)["needlecolor"], PAL[h.get(n, 0)][:3] + [.9])) or any(abs(a - b) > 1e-3 for c in ("activeneedlecolor", "needlecolor") for a, b in zip(needle(n)[c], PAL[h.get(n, 0)]))]
+        if wrong or [n for n in range(len(MK)) if lit(n) != (n in at) or (pie(n)["needlecolor"][3] > 0) != (n in at)]: bad.append("needles in a wrong colour: %s" % wrong[:4])
     meters(d, {})
 for tab, name in (("LFO Tab", "LFO_HUES"), ("Envelope Tab", "ENV_HUES")):
     for k, c in enumerate(env[name]):
