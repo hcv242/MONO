@@ -27,6 +27,8 @@ INK      = hexc("1C1C1C")
 SLATE    = hexc("8FA3B6")
 SLATE_HI = hexc("A9BACA")
 ORANGE   = hexc("F4A24C")
+YELLOW   = hexc("FFE135")
+MUSTARD  = hexc("C2A83E")   # the same yellow, dimmed: a closed panel's button
 DARKBTN  = hexc("454545")
 KNOB     = hexc("151515")
 KNOBRING = hexc("5C5C58")   # grey outline of the knob disc
@@ -555,11 +557,10 @@ def env_page(x, prefix, a_def, d_def, r_def, ac_def, dc_def, d_max, d_inf=False)
             label(t, [x + 6 + 2 * STEP, 114 + 10 * k, 82, 12], size=7.5, color=hexc("5A5A56"))
 
 # background
-PW = 100          # PRESET module width (between FILTER and DRIVE)
-PRESET_X = 328 + DX
+PW = 100          # PRESET module width (the last one, after OUT)
 DRIVE_W = 98         # wide enough for the longest name in its menu
-OX = PW + 4       # DRIVE, OUT and the panels move right by the PRESET module
-OUT_X = 332 + DX + OX + DRIVE_W
+OUT_X = 332 + DX + DRIVE_W
+PRESET_X = OUT_X + 72
 ROW1_Y, ROW2_Y = 50, 105
 CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
 NOT_IN_PRESETS = ["Note Delay", "Preset Slot"]   # device controls, not part of the sound (fold_module adds its buttons)
@@ -765,7 +766,7 @@ cycle_box("Filter Route", "Flt Route", ["Serial", "Parallel"], ["SERIAL: 1 INTO 
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
 section("PRESET", PRESET_X, PW)                 # what is in it comes further down, with the preset code
-x = 328 + DX + OX; w = DRIVE_W
+x = 328 + DX; w = DRIVE_W
 section("DRIVE", x, w)
 dt = menu("Drive Type", "DrvType", ["Tanh", "Diode", "Tube", "Tape", "Fuzz", "Scream", "Trafo", "Hard", "Fold", "Rect", "Decapitator"], 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(dt, 11, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
@@ -815,7 +816,7 @@ knob_at(OK_, ROW2_Y, "Bell Gain", "Mud", -24, 0, 0, 0, "MUD", 4)
 #   ... section(), knob_at(), add() ...
 #   end_module()
 # Everything with a presentation_rect that is created in between belongs to the panel.
-COLLAPSED_W = OUT_X + 72
+COLLAPSED_W = PRESET_X + PW + 4
 FOLD_GAP = 4                    # beige gap to the right of each panel
 FOLD_PARK = 6000                # how far right a closed panel is parked
 folds = []                      # dicts: button id, x (as drawn), w (with the gap), first / last index in boxes
@@ -827,7 +828,7 @@ def fold_module(text, longname, shortname, width):
              "patching_rect": [20 + k * 160, 700, 30, 40], "presentation": 1, "presentation_rect": [bx, by, bw, bh],
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
              "fontname": FONT, "fontsize": 9.5,
-             "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,   # orange = open
+             "bgcolor": MUSTARD, "activebgcolor": MUSTARD, "bgoncolor": YELLOW, "activebgoncolor": YELLOW,   # yellow; bright = open
              "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
              "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
              "saved_attribute_attributes": {"valueof": {"parameter_longname": longname, "parameter_shortname": shortname,

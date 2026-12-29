@@ -269,7 +269,7 @@ O MONO tem **32 slots de preset guardados dentro dele** (no device e no plugin).
 guarda o som actual em qualquer slot. Um **Program Change MIDI 0–31 chama o slot 1–32**, por isso um sequenciador
 (ou o Pgm de um clip) pode mudar de som. Program Changes acima de 31 são ignorados.
 
-* **Device Max for Live**: módulo **PRESET**, entre o FILTER e o DRIVE. Em baixo tem os botões **ENV**, **MOD** e **LFO**, que abrem e fecham esses painéis.
+* **Device Max for Live**: módulo **PRESET**, o último, depois do OUT. Em baixo tem os botões amarelos **ENV**, **MOD** e **LFO** (mais vivos com o painel aberto), que abrem e fecham esses painéis à direita.
   * o menu de cima lista os 32 presets (`01 Init` … `32 Init`); escolher um carrega-o; as setas **◀ ▶** por baixo carregam o anterior e o seguinte;
   * **NAME**: o nome com que o próximo SAVE grava (mostra o nome do preset carregado);
   * **SAVE TO**: escolher um preset nesse menu guarda lá o som actual, com o nome do campo NAME. Se não escreveste um nome novo, guardar no mesmo preset mantém o nome, e guardar noutro (ou num que ainda se chame Init) dá-lhe um feito da onda e do filtro (`TB-303 Saw - TB-303 LP`; na onda SFZ, o nome do ficheiro);
