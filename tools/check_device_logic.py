@@ -256,7 +256,7 @@ for at in ({}, {5: 30}):                                                 # knobs
     if wrong: bad.append("automation moves %d needles: %s" % (len(wrong), wrong[:4]))
 for n in ("Resonance", "Drive", "Cutoff Hz"): d.set(n, before[n])
 exec(src[src.index("def hexc("):src.index("FONT = ")], env); PAL = [env["ORANGE"]] + env["LFO_HUES"] + env["ENV_HUES"]
-if len(PAL) != 13 or len(set(map(tuple, PAL))) != 13: bad.append("thirteen colours are needed")
+if len(PAL) != 13 or PAL[6] == PAL[10] or any(a == b for a, b in zip(PAL[1:9], PAL[2:9])): bad.append("LFO colours: neighbours, or the two that move the cutoff, are the same")
 for h in ({n: n % 13 for n in range(len(MK))}, {n: (n * 5 + 3) % 13 for n in range(len(MK))}, {}):             # colours: of needles in view, and of ones that come later
     some = {n: 20 + n for n in range(0, len(MK), 3)}; meters(d, some); hues(d, h)
     for at in (some, {n: 50 for n in range(len(MK))}):

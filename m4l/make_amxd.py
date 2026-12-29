@@ -32,9 +32,9 @@ KNOB     = hexc("151515")
 KNOBRING = hexc("5C5C58")   # grey outline of the knob disc
 NEEDLE   = hexc("F2F2F2")
 LOGO     = hexc("A6372F")
-# a muted colour for each LFO and envelope: its tab, its editor or curves, and the needle of the knob it moves
-LFO_HUES = [hexc(_h) for _h in ("C98F8C", "CFA07C", "E7D08E", "A3B28A", "88B5A6", "9CC9DA", "A6A1C4", "BC90AE")]
+# four muted colours for the envelopes, shared by the LFOs: tabs, editor or curves, and the band and needle of the knob that is moved
 ENV_HUES = [hexc(_h) for _h in ("C4705F", "B0A95C", "6796A8", "B3A08C")]             # amp, filter, pitch, mod
+LFO_HUES = [ENV_HUES[_k] for _k in (0, 1, 2, 3, 1, 2, 0, 3)]        # neighbours differ, and LFO 6 from the filter envelope: both move the cutoff
 NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 
 FONT = "Ableton Sans Bold"
