@@ -38,6 +38,25 @@ int main()
         std::snprintf(t, sizeof t, "%.2f .. %.2f", lo, hi); report("the_lfo_moves_its_knob", lo < 0.1 && hi > 0.9, t);
         l.e->noteOff(kRootNote); l.more(48000); report("gone_after_the_note", l.seen() == 0);
     }
+    {   // whose colour: every LFO and envelope its own, the deepest one if there are more, and orange for the rest
+        const auto hue = [](int dst, const std::function<void(Engine&)>& set, bool note = true) { return Run(set, 2400, note).e->hue(dst); };
+        const auto route = [](Engine& e, int slot, int src, int dst, float amt) { e.params[pMod1Src + 3 * slot] = float(src); e.params[pMod1Dst + 3 * slot] = float(dst); e.params[pMod1Amt + 3 * slot] = amt; };
+        bool ok = true;
+        for (int l = 0; l < kLfos; ++l) for (bool note : { true, false }) { const int dst = l == kLfoMorph ? int(kDstOsc1Phase) : kLfoWires[l].dst; ok = ok && hue(dst, [&](Engine& e) { e.params[lfoAmount(l, 0)] = -30; }, note) == kHueLfo1 + l; }
+        report("lfo_colours", ok); ok = true;
+        const int env[4][2] = { { kSrcAmpEnv, kHueAmpEnv }, { kSrcFilterEnv, kHueFilterEnv }, { kSrcPitchEnv, kHuePitchEnv }, { kSrcModEnv, kHueModEnv } };
+        for (const auto& s : env) ok = ok && hue(kDstDrive, [&](Engine& e) { route(e, 2, s[0], kDstDrive, 40); }) == s[1];
+        ok = ok && hue(kDstDrive, [&](Engine& e) { route(e, 2, kSrcVelocity, kDstDrive, 40); }) == kHueOther && hue(kDstDrive, [&](Engine& e) { e.params[pMDst] = kDstDrive; e.params[pMAmt] = 20; }) == kHueModEnv;
+        ok = ok && hue(kDstCutoff, [](Engine& e) { e.params[pFilterEnvAmt] = 48; }) == kHueFilterEnv && hue(kDstPitch, [](Engine& e) { e.params[pPitchDepth] = -12; }) == kHuePitchEnv;
+        ok = ok && hue(kDstO2Level, [](Engine& e) { e.params[lfoAmount(kLfoLevel, 0)] = 50; }) == kHueLfo1 + kLfoLevel;
+        report("envelope_colours", ok);
+        const auto both = [&](float env_, float lfo, float vel) { return hue(kDstCutoff, [&](Engine& e) { e.params[pFilterEnvAmt] = env_; e.params[lfoAmount(kLfoCutoff, 0)] = lfo; e.params[pFilterVel] = vel; }); };
+        report("the_deepest_has_the_colour", both(48, 24, 0) == kHueFilterEnv && both(12, 24, 0) == kHueLfo1 + kLfoCutoff && both(6, 0, 100) == kHueOther);
+        Engine e; Meters m; float p[kParamCount]; Run r([&](Engine& q) { q.params[lfoAmount(kLfoRes, 0)] = 40; route(q, 0, kSrcAmpEnv, kDstO2Am, 50); }); m.now(*r.e, p); ok = true;
+        for (int i = 0; i < 3 * kMeterHues; ++i) { const int v = int(p[pMeterFirst + kMeterPairs + kMeterMasks + i / 3]), n = v % kMeterRoom, h = i % 3 == 0 ? n / 169 : i % 3 == 1 ? n / 13 % 13 : n % 13;
+            ok = ok && v / kMeterRoom == kMeterPairs + kMeterMasks + i / 3 && h == (i == of(kDstResonance) ? kHueLfo1 + kLfoRes : i == of(kDstO2Am) ? int(kHueAmpEnv) : i == of(kDstCutoff) && r.e->params[pFilterEnvAmt] != 0 ? int(kHueFilterEnv) : 0); }
+        report("colours_to_the_device", ok);
+    }
     {   // on the way to the device: a pair and its number in one value, exact in the 0..1 of the host
         Engine e; Meters m; float p[kParamCount]; bool ok = true; for (int i = 0; i < kParamCount; ++i) p[i] = kParamInfo[i].def;
         for (int g = 0; g < kMeterPairs; ++g) ok = ok && p[pMeterFirst + g] == float(g * kMeterRoom + kMeterRoom - 1);

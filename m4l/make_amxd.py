@@ -32,6 +32,9 @@ KNOB     = hexc("151515")
 KNOBRING = hexc("5C5C58")   # grey outline of the knob disc
 NEEDLE   = hexc("F2F2F2")
 LOGO     = hexc("A6372F")
+# a pastel for each LFO and envelope: its tab, its editor or curves, and the needle of the knob it moves
+LFO_HUES = [hexc(_h) for _h in ("F7A6B8", "F8C39B", "F3E58C", "A6E6AC", "8FE0DA", "99C9F8", "BBAEF6", "EBA8EE")]
+ENV_HUES = [hexc(_h) for _h in ("FF9482", "CBEA7E", "7F9DF2", "D8BC98")]             # amp, filter, pitch, mod
 NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 
 FONT = "Ableton Sans Bold"
@@ -438,7 +441,8 @@ def numbox(vst_name, short, mn, mx, init, rect, units, taper=0):
     wire_param(n, vst_name, mn, mx, taper, x, y)
     return n, x, y
 
-def curve_box(vst_name, short, init, rect, is_decay):
+def HUE_BOX(c): return {"bgcolor": c, "activebgcolor": c, "textcolor": INK, "activetextcolor": INK, "tricolor": INK}
+def curve_box(vst_name, short, init, rect, is_decay, hue=SLATE):
     """Box with the drawn curve: click/drag pulls the curve towards the mouse.
     The value (-100..100 %) lives in a live.numbox below the box (automatable)."""
     bx, by, W, Hh = rect
@@ -452,7 +456,7 @@ def curve_box(vst_name, short, init, rect, is_decay):
     lcd = add({"maxclass": "lcd", "patching_rect": [lx, ly + 110, W, Hh], "presentation": 1,
                "presentation_rect": [bx, by, W, Hh], "numinlets": 1, "numoutlets": 4,
                "outlettype": ["list", "list", "int", ""], "local": 0, "idle": 0, "border": 0,
-               "bgcolor": SLATE})
+               "bgcolor": hue})
     # mouse -> value
     unp = newobj("unpack 0 0", lx, ly + 140, 70, ins=1, outs=2, outtype=["int", "int"])
     sign = -1.0 if is_decay else 1.0
@@ -471,7 +475,7 @@ def curve_box(vst_name, short, init, rect, is_decay):
     tbb = newobj("t b b", x, y + 145, 40, ins=1, outs=2, outtype=["bang", "bang"])
     start_y = P if is_decay else Hh - P
     setup = message("brgb %d %d %d, clear, frgb 22 22 22, pensize 2 2, moveto %d %d"
-                    % (int(SLATE[0] * 255), int(SLATE[1] * 255), int(SLATE[2] * 255), P, start_y),
+                    % (int(hue[0] * 255), int(hue[1] * 255), int(hue[2] * 255), P, start_y),
                     x + 60, y + 145, 300)
     uzi = newobj("uzi %d" % N, x, y + 172, 50, ins=2, outs=3, outtype=["bang", "bang", "int"])
     ti = newobj("t i i", x, y + 230, 40, ins=1, outs=2, outtype=["int", "int"])
@@ -562,8 +566,8 @@ def env_page(x, prefix, a_def, d_def, r_def, ac_def, dc_def, d_max, d_inf=False)
             inf_at=d_max if d_inf else None)
     knob_at(x + 6 + 2 * STEP, 52, prefix + " Sustain", "Sustain", 0, 100, 0, 0, "SUSTAIN", 5)
     knob_at(x + 6 + 3 * STEP, 52, prefix + " Release", "Release", 0, 5000 if prefix == "Pitch" else 10000, r_def, 3, "RELEASE", 9, MS, 3.0)
-    curve_box(prefix + " Attack Curve", "A Crv", ac_def, [x + 10, 114, 30, 22], False)
-    curve_box(prefix + " Decay Curve",  "D Crv", dc_def, [x + 10 + STEP, 114, 30, 22], True)
+    curve_box(prefix + " Attack Curve", "A Crv", ac_def, [x + 10, 114, 30, 22], False, ENV_HUES[["Amp", "Filter", "Pitch", "Mod"].index(prefix)])
+    curve_box(prefix + " Decay Curve",  "D Crv", dc_def, [x + 10 + STEP, 114, 30, 22], True, ENV_HUES[["Amp", "Filter", "Pitch", "Mod"].index(prefix)])
     if prefix not in ("Pitch", "Mod"):         # DEPTH is there in PITCH, the destination in MOD
         for k, t in enumerate(("THE DECAY CURVE", "ALSO BENDS", "THE RELEASE")):
             label(t, [x + 6 + 2 * STEP, 114 + 10 * k, 82, 12], size=7.5, color=hexc("5A5A56"))
@@ -652,6 +656,18 @@ def page_tab(longname, short, items, rect, size=9.5):
     boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
     connect(TRIG, 0, t, 0)
     return t
+def hue_tabs(t, hues, rect):
+    """every tab has a strip of its colour, and the chosen one is all in it. Gives back what sends the messages for a tab: outlet = tab"""
+    n = len(hues); X, Y = 2600, 2700 + 60 * len(hues)
+    for k, c in enumerate(hues):
+        panel([round(rect[0] + rect[2] * k / n + 2, 1), rect[1] + rect[3] - 4, round(rect[2] / n - 5, 1), 2.5], c)
+        boxes[-1]["box"].update(background=0, ignoreclick=1)
+    box_of(t).update(bgoncolor=hues[0], activebgoncolor=hues[0])
+    s = newobj("sel " + " ".join(map(str, range(n))), X, Y, 120, outs=n + 1, outtype=["bang"] * n + [""]); connect(t, 0, s, 0)
+    for k, c in enumerate(hues):
+        m = message("activebgoncolor %g %g %g 1., bgoncolor %g %g %g 1." % (tuple(c[:3]) * 2), X + 150 * k, Y + 30, 140); connect(s, k, m, 0); connect(m, 0, t, 0)
+    return s
+def box_of(i): return next(q["box"] for q in reversed(boxes) if q["box"]["id"] == i)
 def at_home(bs): return [(b, list(b["presentation_rect"])) for b in bs]
 
 # 1 ── OSC1 and OSC2, one tab each; the tabs are the title. OSC2 plays what OSC1 plays (shape, knobs, unison) and has only a level, a
@@ -935,6 +951,7 @@ ETAB = add({"maxclass": "live.tab", "varname": "Envelope Tab", "num_lines_patchi
             "saved_attribute_attributes": saved("Envelope Tab", "Env Tab", 2, 0, 3, 0, 0, enum=["AMP", "FILTER", "PITCH", "MOD"])})
 boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
 connect(TRIG, 0, ETAB, 0)
+hue_tabs(ETAB, ENV_HUES, [x + 6, 29, w - 12, 17])
 _first, _redraw = [len(boxes)], [0]
 env_page(x, "Amp", 0.5, 2000, 0, 0, -50, 10000, d_inf=True)   # decay 10 s = inf (holds)
 _first.append(len(boxes)); _redraw.append(len(curve_redraws))
@@ -949,7 +966,7 @@ env_page(x, "Mod", 0.5, 500, 200, 0, 50, 10000)
 label("DESTINATION", [x + 6 + 2 * STEP, 100, 82, 13], size=8.5)
 menu("Mod Env To", "MEnv Dst", MOD_DESTS, 0, [x + 6 + 2 * STEP, 114, 82, 16], fontsize=9.0)
 label("AMOUNT", [x + 6 + 2 * STEP, 137, 40, 13], size=8.0, just=0)
-numbox("Mod Env Amount", "MEnv Amt", -100, 100, 50, [x + 6 + 3 * STEP, 135, 41, 16], None)
+box_of(numbox("Mod Env Amount", "MEnv Amt", -100, 100, 50, [x + 6 + 3 * STEP, 135, 41, 16], None)[0]).update(HUE_BOX(ENV_HUES[3]))
 _first.append(len(boxes)); _redraw.append(len(curve_redraws))
 # The tab in view is where it is drawn while the module is open (the first one, so always in the same place); the other tabs,
 # and all of them while it is closed, are parked far to the right.
@@ -1096,13 +1113,16 @@ x = fold_module("LFO", "LFOs Open", "LFO Open", w)
 section("LFO", x, w)
 EW = 288                                       # the editor, and the settings below it
 LTAB = page_tab("LFO Tab", "LFO Tab", [str(_k + 1) for _k in range(LFOS)], [x + 44, 7, EW - 38, 16])
+LHUE = hue_tabs(LTAB, LFO_HUES, [x + 44, 7, EW - 38, 16])
 label("CLICK: ADD   SHIFT: DELETE   ALT: CURVE", [x + 126, 153, 170, 12], size=7.5, just=2, color=hexc("5E5E5A"))
 panel([x + 5, 27, EW + 2, 74], BORDER)
 LFN = add({"maxclass": "function", "varname": "LFO Editor", "patching_rect": [12000, 1300, 250, 60], "presentation": 1,
            "presentation_rect": [x + 6, 28, EW, 72], "numinlets": 1, "numoutlets": 4, "outlettype": ["float", "", "", "bang"],
            "parameter_enable": 0, "domain": 16.0, "range": [0.0, 1.0], "mode": 1, "classic_curve": 1, "clicksustain": 0, "autosustain": 0,
            "legend": 1, "grid": 3, "gridstep_x": 1.0, "gridstep_y": 0.25, "snap2grid": 0, "pointsize": 4.0, "linethickness": 1.5,
-           "fontname": FONT, "fontsize": 8.0, "bgcolor": DARKBTN, "gridcolor": hexc("5A5A58"), "linecolor": ORANGE, "textcolor": TITLE})
+           "fontname": FONT, "fontsize": 8.0, "bgcolor": DARKBTN, "gridcolor": hexc("5A5A58"), "linecolor": LFO_HUES[0], "textcolor": TITLE})
+for _k, _c in enumerate(LFO_HUES):
+    _m = message("linecolor %g %g %g 1." % tuple(_c[:3]), 12300 + _k * 130, 1300, 120); connect(LHUE, _k, _m, 0); connect(_m, 0, LFN, 0)
 LSEL, LSX = action_menu("SHAPES", [q for q, _ in LFO_PRESETS], [x + 6, 104, 70, 16])
 # GRID: the lines in the editor, and what SNAP pulls the points to
 NOT_IN_PRESETS += ["LFO Grid", "LFO Snap"]
@@ -1225,10 +1245,10 @@ for l in range(LFOS):
     _ri = numbox(_n + "Rise", _n + "Rise", 0, 5000, 0, _r(4), "%.0f ms", 3)[0]
     ids += [_ri, numbox(_n + "Delay", _n + "Delay", 0, 5000, 0, _r(3), "%.0f ms", 3)[0], numbox(_n + "Smooth", _n + "Smooth", 0, 500, 0, _r(5), "%.0f ms", 3)[0]]
     # off: the shape goes from 0 up to the amount; on: half of it below, half above
-    ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + 240, 104, 54, 16], size=8.0, offcolor=SLATE))
+    ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + 240, 104, 54, 16], size=8.0, offcolor=SLATE, oncolor=LFO_HUES[l]))
     _t, _m, _u, _cap, _p0 = LFO_KNOBS[l]
     label("LFO %d MOVES %s" % (l + 1, _cap), [x + 6, 153, 140, 12], size=7.5, just=0)
-    ids.append(numbox(_n + _t, _n + _t, -_m, _m, 0, _r(2), _u)[0])
+    ids.append(numbox(_n + _t, _n + _t, -_m, _m, 0, _r(2), _u)[0]); box_of(ids[-1]).update(HUE_BOX(LFO_HUES[l]))
     _at = [0, 1, 3, 4, 5, 6, 7 + _p0]          # the place of each control in the LFO's list
     NOT_IN_PRESETS += [q["box"]["varname"] for q in boxes[_a:] if q["box"].get("parameter_enable")]
     lfo_ctrls.append(ids)
@@ -1911,12 +1931,13 @@ for k in range(SFZ_BYTES // 2):
     connect(SFU, k, _p, 0); connect(_p, 0, VST, 0)
 # ---- METERS: the orange needles. 25 times a second the device asks the plugin which knobs are being moved ("Meters 1..3", bits), and then only for
 # those ("Meter 01..24": two needles each, 0..99 for the knob's travel, 100 = not to be seen). Every answer has its own number in its higher
-# digits. vst~ reports every value that is set (automation, knobs) from the same outlet and in the same form, "number value", so only the numbers
+# digits. "Meter Hue 01..16" have the needles' colours, three in each (MeterHue: 0 = orange, the LFOs, the envelopes); two of them are asked for
+# each time, so all of them three times a second. vst~ reports every value that is set (automation, knobs) from the same outlet and in the same form, "number value", so only the numbers
 # of the meters may pass: METER_AT is the first one's place in the plugin's list, from 1 (tools/check_device_logic.py compares it with the plugin).
 # Only what is drawn changes: no control gets a value, so nothing reaches Live's parameters, automation or undo history.
-MROOM, MPAIRS, MMASKS = 101 * 101, 24, 3
+MROOM, MPAIRS, MMASKS, MHUES = 101 * 101, 24, 3, 16
 METER_AT = 540
-MN = MPAIRS + MMASKS
+MN = MPAIRS + MMASKS + MHUES
 if set(METERS) != set(METER_KNOBS): sys.exit("a meter has no knob: %s" % sorted(set(METER_KNOBS) ^ set(METERS)))
 MX, MY = 30000, 700
 def mobj(text, dx, dy, w=110, ins=1, outs=1, outtype=None): return newobj(text, MX + dx, MY + dy, w, ins=ins, outs=outs, outtype=outtype)
@@ -1934,8 +1955,22 @@ connect(VST, 3, MGATE, 1); connect(MGATE, 0, MSPL, 0); connect(MSPL, 1, MNUM, 0)
 connect(MTT, 1, MWHO, 0); connect(MWHO, 0, MOUT, 0); connect(MTT, 0, MVAL, 0); connect(MVAL, 0, MOUT, 1)
 for k in range(MMASKS):
     _m = mmsg('get "Meters %d"' % (k + 1), k * 100, 80, 95); connect(MMET, 0, _m, 0); connect(_m, 0, VST, 0)
+MHT = mobj("t b", 0, 75, 30, outtype=["bang"]); MHI = mobj("i 0", 0, 100, 40, ins=2, outtype=["int"]); MHN = mobj("expr ($i1 + 1) % 8", 0, 125, 100, outtype=["int"])
+MHS = mobj("sel 0 1 2 3 4 5 6 7", 0, 150, 120, outs=9, outtype=["bang"] * 8 + [""])
+connect(MMET, 0, MHT, 0); connect(MHT, 0, MHI, 0); connect(MHI, 0, MHN, 0); connect(MHN, 0, MHI, 1); connect(MHI, 0, MHS, 0)
+for k in range(MHUES):
+    _m = mmsg('get "Meter Hue %02d"' % (k + 1), (k % 8) * 120 - 600, 180 + k // 8 * 25, 115); connect(MHS, k % 8, _m, 0); connect(_m, 0, VST, 0)
+# a colour's number -> red, green and blue, for the needle that MHG is open for
+MHC = mobj("sel " + " ".join(map(str, range(13))), 1100, 0, 200, outs=14, outtype=["bang"] * 13 + [""]); MHG = mobj("gate %d 0" % len(METER_KNOBS), 1100, 60, 600, ins=2, outs=len(METER_KNOBS))
+for k, _c in enumerate([ORANGE] + LFO_HUES + ENV_HUES):
+    _m = mmsg("%g %g %g" % tuple(_c[:3]), 1100 + k * 110, 30, 100); connect(MHC, k, _m, 0); connect(_m, 0, MHG, 1)
+MHD = []                                       # per id: its three colours
+for k in range(MHUES):
+    _c = mobj("change 0", -2500 + (k % 4) * 420, 260 + (k // 4) * 80, 60, outs=3, outtype=["", "int", "int"]); connect(MOUT, MPAIRS + MMASKS + k, _c, 0)
+    for h, _t in enumerate(("expr $i1 / 169", "expr ($i1 / 13) % 13", "expr $i1 % 13")):
+        _e = mobj(_t, -2500 + (k % 4) * 420 + h * 130, 290 + (k // 4) * 80, 120, outtype=["int"]); connect(_c, 0, _e, 0); MHD.append(_e)
 for g in range(MPAIRS):
-    _x, _y = (g % 12) * 420, 260 + (g // 12) * 420
+    _x, _y = (g % 12) * 420, 260 + (g // 12) * 450
     _e = mobj("expr ($i1 >> %d) & 1" % (g % 8), _x, _y, 100, outtype=["int"]); _s = mobj("sel 1", _x, _y + 25, 40, outs=2, outtype=["bang", ""]); _m = mmsg('get "Meter %02d"' % (g + 1), _x, _y + 50, 95)
     connect(MOUT, MPAIRS + g // 8, _e, 0); connect(_e, 0, _s, 0); connect(_s, 0, _m, 0); connect(_m, 0, VST, 0)
     _c = mobj("change %d" % (MROOM - 1), _x, _y + 80, 90, outs=3, outtype=["", "int", "int"]); connect(MOUT, g, _c, 0)
@@ -1945,10 +1980,15 @@ for g in range(MPAIRS):
         _a = mobj("expr $i1 % 101" if h else "expr $i1 / 101", _px, _y + 110, 90, outtype=["int"]); _d = mobj("change 100", _px, _y + 135, 80, outs=3, outtype=["", "int", "int"]); _q = mobj("sel 100", _px, _y + 160, 50, outs=2, outtype=["bang", ""])
         _off = mmsg("0", _px, _y + 190, 30); _t = mobj("t i b", _px + 60, _y + 190, 50, outs=2, outtype=["int", "bang"]); _on = mmsg("1", _px + 120, _y + 215, 30)
         _f = mobj("change 0", _px, _y + 240, 60, outs=3, outtype=["", "int", "int"]); _w = mobj("sel 0 1", _px, _y + 265, 60, outs=3, outtype=["bang", "bang", ""])
-        _hide = mmsg("activeneedlecolor 0. 0. 0. 0., needlecolor 0. 0. 0. 0.", _px, _y + 290, 95); _show = mmsg("activeneedlecolor %g %g %g 1., needlecolor %g %g %g 1." % (tuple(ORANGE[:3]) * 2), _px + 100, _y + 290, 95)
+        _hide = mmsg("activeneedlecolor 0. 0. 0. 0., needlecolor 0. 0. 0. 0.", _px, _y + 290, 95); _show = mmsg("activeneedlecolor $1 $2 $3 1., needlecolor $1 $2 $3 1.", _px + 100, _y + 290, 95)
+        # its colour: kept in _hi, and shown when it changes if the needle can be seen
+        _hc = mobj("change 0", _px, _y + 370, 60, outs=3, outtype=["", "int", "int"]); _ht = mobj("t b i", _px + 65, _y + 370, 40, outs=2, outtype=["bang", "int"]); _hv = mobj("gate 1 0", _px + 110, _y + 370, 50, ins=2)
+        _hi = mobj("i 0", _px, _y + 395, 40, ins=2, outtype=["int"]); _ho = mobj("t i b", _px + 45, _y + 395, 40, outs=2, outtype=["int", "bang"]); _hn = mmsg(str(2 * g + h + 1), _px + 95, _y + 395, 30)
+        connect(MHD[2 * g + h], 0, _hc, 0); connect(_hc, 0, _ht, 0); connect(_ht, 1, _hi, 1); connect(_ht, 0, _hv, 1); connect(_hv, 0, _hi, 0)
+        connect(_hi, 0, _ho, 0); connect(_ho, 1, _hn, 0); connect(_hn, 0, MHG, 0); connect(_ho, 0, MHC, 0); connect(MHG, 2 * g + h, _show, 0)
         _p = mobj("expr $i1 / 99.", _px + 60, _y + 320, 90); _r = mobj("prepend rawfloat", _px + 60, _y + 345, 100)
         connect(_c, 0, _a, 0); connect(_a, 0, _d, 0); connect(_d, 0, _q, 0); connect(_q, 0, _off, 0); connect(_q, 1, _t, 0); connect(_off, 0, _f, 0)
-        connect(_t, 1, _on, 0); connect(_on, 0, _f, 0); connect(_f, 0, _w, 0); connect(_w, 0, _hide, 0); connect(_w, 1, _show, 0); connect(_hide, 0, _n, 0); connect(_show, 0, _n, 0)
+        connect(_t, 1, _on, 0); connect(_on, 0, _f, 0); connect(_f, 0, _w, 0); connect(_w, 0, _hide, 0); connect(_w, 1, _hi, 0); connect(_f, 0, _hv, 0); connect(_hide, 0, _n, 0); connect(_show, 0, _n, 0)
         connect(_t, 0, _p, 0); connect(_p, 0, _r, 0); connect(_r, 0, _n, 0)
 
 # how the loading went: the plugin says it in its parameter "SFZ State" (SfzState), which is asked for while the wave is SFZ, first half a

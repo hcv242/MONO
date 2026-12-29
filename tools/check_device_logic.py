@@ -221,8 +221,8 @@ for n, (p, x, at) in zip(MK, rows):
 own = [n for n, _ in plugin_params()]; own = own[-2:] + own[:-2]          # as the plugin lists them (MONO_LISTED_FIRST)
 d.index = {n: k + 1 for k, n in enumerate(own)}
 at0 = int(re.search(r"^METER_AT = (\d+)", src, re.M).group(1))
-if d.index["Meter 01"] != at0 or d.index["Meters 3"] != at0 + 26: bad.append("METER_AT is %d, the plugin's first meter %d" % (at0, d.index["Meter 01"]))
-METRO = d.find("qmetro 40")[0]; R = 101 * 101; TOP = 27 * R - 1
+if d.index["Meter 01"] != at0 or d.index["Meter Hue 16"] != at0 + 42: bad.append("METER_AT is %d, the plugin's first meter %d" % (at0, d.index["Meter 01"]))
+METRO = d.find("qmetro 40")[0]; R = 101 * 101; TOP = 43 * R - 1
 def meters(d, at):
     """at: needle -> 0..99. What the plugin would answer, then one round of asking"""
     bits = [0] * 3
@@ -231,7 +231,11 @@ def meters(d, at):
         if a < 100 or b < 100 or g in lately: bits[g // 8] |= 1 << g % 8
     for k in range(3): d.reply["Meters %d" % (k + 1)] = ((24 + k) * R + bits[k]) / TOP
     lately.clear(); lately.update(k // 2 for k in at); d.asked = 0; d.out(METRO, 0, "bang")
-lately = set(); d.take(); before = {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}
+def hues(d, h):
+    """h: needle -> its colour's number, the rest are orange. Eight rounds: that is all of them"""
+    for k in range(16): d.reply["Meter Hue %02d" % (k + 1)] = ((27 + k) * R + sum(h.get(3 * k + q, 0) * 13 ** (2 - q) for q in range(3))) / TOP
+    for k in range(8): d.out(METRO, 0, "bang")
+hues(d, {}); lately = set(); d.take(); before = {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}
 needle = lambda n: d.S.get(d.name["Meter " + MK[n]], {})
 def lit(n): return needle(n).get("activeneedlecolor", [0] * 4)[3] == 1
 meters(d, {}); asks = [d.asked]
@@ -239,7 +243,7 @@ for at in ({k: (k * 13) % 100 for k in range(len(MK))}, {0: 0, 15: 99}, {15: 50,
     meters(d, at); asks.append(d.asked)
     for n in range(len(MK)):
         if lit(n) != (n in at) or (n in at and abs(needle(n)["rawfloat"][0] - at[n] / 99) > 1e-6): bad.append("needles %s: %s reads %s" % (at, MK[n], needle(n)))
-if asks[0] != 3 or asks[2] > 27 or asks[3] > 8: bad.append("asks the plugin %s times" % asks)
+if asks[0] != 5 or asks[2] > 29 or asks[3] > 10: bad.append("asks the plugin %s times" % asks)
 n0 = needle(43).get("n"); meters(d, {43: 1})
 if needle(43).get("n") != n0: bad.append("a needle that stands still is drawn again")
 for at in ({}, {5: 30}):                                                 # knobs that are automated, with a needle on none of them and on another one
@@ -248,6 +252,21 @@ for at in ({}, {5: 30}):                                                 # knobs
     wrong = [MK[n] for n in range(len(MK)) if lit(n) != (n in at) or (n in at and abs(needle(n)["rawfloat"][0] - at[n] / 99) > 1e-6)]
     if wrong: bad.append("automation moves %d needles: %s" % (len(wrong), wrong[:4]))
 for n in ("Resonance", "Drive", "Cutoff Hz"): d.set(n, before[n])
+exec(src[src.index("def hexc("):src.index("FONT = ")], env); PAL = [env["ORANGE"]] + env["LFO_HUES"] + env["ENV_HUES"]
+if len(PAL) != 13 or len(set(map(tuple, PAL))) != 13: bad.append("thirteen colours are needed")
+for h in ({n: n % 13 for n in range(len(MK))}, {n: (n * 5 + 3) % 13 for n in range(len(MK))}, {}):             # colours: of needles in view, and of ones that come later
+    some = {n: 20 + n for n in range(0, len(MK), 3)}; meters(d, some); hues(d, h)
+    for at in (some, {n: 50 for n in range(len(MK))}):
+        meters(d, at)
+        wrong = [MK[n] for n in at if any(abs(a - b) > 1e-3 for c in ("activeneedlecolor", "needlecolor") for a, b in zip(needle(n)[c], PAL[h.get(n, 0)]))]
+        if wrong or [n for n in range(len(MK)) if lit(n) != (n in at)]: bad.append("needles in a wrong colour: %s" % wrong[:4])
+    meters(d, {})
+for tab, name in (("LFO Tab", "LFO_HUES"), ("Envelope Tab", "ENV_HUES")):
+    for k, c in enumerate(env[name]):
+        d.set(tab, k); d.flush()
+        if any(abs(a - b) > 1e-3 for a, b in zip(d.box[d.name[tab]]["activebgoncolor"], c)): bad.append("%s %d has a wrong colour" % (tab, k + 1))
+        if tab == "LFO Tab" and any(abs(a - b) > 1e-3 for a, b in zip(d.box[d.name["LFO Editor"]]["linecolor"], c)): bad.append("the editor of LFO %d has a wrong colour" % (k + 1))
+    d.set(tab, 0)
 d.flush(); d.take()
 if d.take() or before != {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}: bad.append("the needles change a control or send something")
 print("orange needles: %d, %s questions a round" % (len(MK), asks))

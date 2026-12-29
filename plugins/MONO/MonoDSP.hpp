@@ -21,7 +21,7 @@ static constexpr double kPi = 3.14159265358979323846;
 static constexpr int kRootNote = 31;   // G1 (49 Hz) with C4 = 60: the note the oscillator plays with key track off
 static constexpr int kMaxVoices = 16;      // room for the notes that sound (up to kMaxPoly) and those fading out
 static constexpr int kMaxPoly = 8;
-static constexpr int kMeterPairs = 24, kMeterMasks = 3, kMeterParams = kMeterPairs + kMeterMasks;     // see Meters
+static constexpr int kMeterPairs = 24, kMeterMasks = 3, kMeterHues = 16, kMeterParams = kMeterPairs + kMeterMasks + kMeterHues;     // see Meters
 static constexpr int kMeterRoom = 101 * 101, kMeterMax = kMeterParams * kMeterRoom - 1;
 
 // ---------------------------------------------------------------- parameters
@@ -282,6 +282,7 @@ struct ParamInfo {
 };
 
 // the rows of one LFO, in the order of LfoField, its amounts, then its points (the default shape is a triangle)
+#define MONO_HUE(N, k) { "meter_hue_" N, "Meter Hue " N, "", 0, kMeterMax, (27 + (k)) * kMeterRoom, 0, true }
 #define MONO_METER(N, k) { "meter_" N, "Meter " N, "", 0, kMeterMax, (k) * kMeterRoom + kMeterRoom - 1, 0, true }
 #define MONO_LFO_A(N, sym, name, unit, most) { "lfo" N "_" sym, "L" N " " name, unit, -most, most, 0, 0, false }
 #define MONO_LFO_P(N, K, def) { "lfo" N "_p" K, "L" N " P" K, "", 0, kLfoPointMax, def, 0, true }
@@ -416,6 +417,8 @@ static const ParamInfo kParamInfo[kParamCount] = {
     MONO_METER("09", 8), MONO_METER("10", 9), MONO_METER("11", 10), MONO_METER("12", 11), MONO_METER("13", 12), MONO_METER("14", 13), MONO_METER("15", 14), MONO_METER("16", 15),
     MONO_METER("17", 16), MONO_METER("18", 17), MONO_METER("19", 18), MONO_METER("20", 19), MONO_METER("21", 20), MONO_METER("22", 21), MONO_METER("23", 22), MONO_METER("24", 23),
     { "meters_1", "Meters 1", "", 0, kMeterMax, 24 * kMeterRoom, 0, true }, { "meters_2", "Meters 2", "", 0, kMeterMax, 25 * kMeterRoom, 0, true }, { "meters_3", "Meters 3", "", 0, kMeterMax, 26 * kMeterRoom, 0, true },
+    MONO_HUE("01", 0), MONO_HUE("02", 1), MONO_HUE("03", 2), MONO_HUE("04", 3), MONO_HUE("05", 4), MONO_HUE("06", 5), MONO_HUE("07", 6), MONO_HUE("08", 7),
+    MONO_HUE("09", 8), MONO_HUE("10", 9), MONO_HUE("11", 10), MONO_HUE("12", 11), MONO_HUE("13", 12), MONO_HUE("14", 13), MONO_HUE("15", 14), MONO_HUE("16", 15),
     { "preset_write", "Preset Write", "", 0, 66, 0, 0, true },
     { "preset_load", "Preset Load", "", 0, 64, 0, 0, true }
 };
@@ -1699,7 +1702,14 @@ static inline float meterPlace(int i, float x)
 }
 class Engine;
 // How they get to the device: it asks for parameters. Each has two needles in it, 0..99 for the knob's travel and 100 for "not to be seen", and
-// its own number in the higher digits, so an answer says which one it is. The last ones are bits: which of the others are worth asking for.
+// its own number in the higher digits, so an answer says which one it is. The next ones are bits: which of the others are worth asking for. The
+// last ones have the colours, three needles in each: what moves the knob the most, going by the amounts that are set, so that a colour stays.
+enum MeterHue { kHueOther = 0, kHueLfo1, kHueAmpEnv = kHueLfo1 + kLfos, kHueFilterEnv, kHuePitchEnv, kHueModEnv, kHueCount };
+static_assert(kHueCount == 13 && 3 * kMeterHues >= 2 * kMeterPairs, "the colours don't fit");
+static inline int hueOf(int src)
+{
+    return src == kSrcAmpEnv ? kHueAmpEnv : src == kSrcFilterEnv ? kHueFilterEnv : src == kSrcPitchEnv ? kHuePitchEnv : src == kSrcModEnv ? kHueModEnv : kHueOther;
+}
 struct Meters {
     float since = 0; int stays[kMeterPairs] = {};
     void now(const Engine& e, float* params);
@@ -2472,6 +2482,8 @@ public:
         struct { int src, dst, lfo, level; float target; float* amt; } slots[kModRoutes];
         int slotCount = 0;
         for (bool& r : fRouted) r = false;
+        for (float& r : fDeepest) r = 0.0f;
+        for (int& r : fHue) r = kHueOther;
         bool lfoUsed[kLfos] = {}, lfoBi[kLfos];
         for (int l = 0; l < kLfos; ++l) lfoBi[l] = params[lfoParam(l, kLfoBipolar)] > 0.5f;
         for (int i = 0; i < kModRoutes; ++i)
@@ -2497,6 +2509,7 @@ public:
             if (src != fModSrc[i] || dst != fModDst[i]) { fModSrc[i] = src; fModDst[i] = dst; fModAmt[i] = target; }
             if (target == 0.0f && std::fabs(fModAmt[i]) < 1e-4f) { fModAmt[i] = 0.0f; continue; }
             fRouted[dst] = true;
+            if (std::fabs(target) >= fDeepest[dst]) { fDeepest[dst] = std::fabs(target); fHue[dst] = lfo >= 0 ? kHueLfo1 + lfo : hueOf(src); }
             slots[slotCount++] = { src, dst, lfo, level, target, &fModAmt[i] };
             if (lfo >= 0) lfoUsed[lfo] = true;
         }
@@ -2888,6 +2901,29 @@ public:
         fSampInBlock += frames;
     }
 
+    // Whose colour a knob's needle has (MeterHue): the matrix, the LFOs and what is always connected, in the destination's unit
+    int hue(int dst) const
+    {
+        float most = fDeepest[dst]; int is = fHue[dst];
+        const auto also = [&](float amount, int whose) { if (std::fabs(amount) > most) { most = std::fabs(amount); is = whose; } };
+        const auto set = [&](int param, int d) { return std::max(std::fabs(params[param]), fDeepest[d]); };
+        switch (dst)
+        {
+        case kDstPitch: also(set(pPitchDepth, kDstPitchDepth), kHuePitchEnv); break;
+        case kDstO2Level: also(params[lfoAmount(kLfoLevel, 0)] * 0.01f, kHueLfo1 + kLfoLevel); break;
+        case kDstCutoff: case kDstCutoff2:
+        {
+            const bool two = dst == kDstCutoff2;
+            also(set(two ? pF2Env : pFilterEnvAmt, two ? kDstFilter2Env : kDstFilterEnv) / 12.0f, kHueFilterEnv);
+            also(set(two ? pF2Key : pFilterKeyTrack, two ? kDstFilter2Key : kDstFilterKey) * 0.02f, kHueOther);       // over two octaves
+            also(set(two ? pF2Vel : pFilterVel, two ? kDstFilter2Vel : kDstFilterVel) * 0.04f, kHueOther);
+            break;
+        }
+        default: break;
+        }
+        return is;
+    }
+
     // Where the modulation has the device's knobs now: for the newest note, 0..1 of each knob's travel as it is drawn there, and -1 for the
     // ones that nothing moves. The envelopes, the key and the velocity count for the cutoffs, the pitch envelope for TUNE.
     void meters(float* to) const
@@ -2957,6 +2993,7 @@ public:
 private:
     double fSr = 48000.0;
     bool fRouted[kModDstCount] = {};    // something is connected to it
+    float fDeepest[kModDstCount] = {}; int fHue[kModDstCount] = {};     // the largest amount of all that is, and whose it is
     Voice fVoices[kMaxVoices];
     Oscillator fOsc;
     OscState fFree[kOscs];          // free-running oscillator phases (used while Osc Phase is 0)
@@ -3037,6 +3074,9 @@ inline void Meters::now(const Engine& e, float* params)
         if (stays[g] > 0) bits[g / 8] |= 1 << (g % 8);
     }
     for (int k = 0; k < kMeterMasks; ++k) params[pMeterFirst + kMeterPairs + k] = float((kMeterPairs + k) * kMeterRoom + bits[k]);
+    const auto hue = [&e](int i) { return i < kMeterCount ? e.hue(kMeters[i].dst) : 0; };
+    for (int k = 0; k < kMeterHues; ++k)
+        params[pMeterFirst + kMeterPairs + kMeterMasks + k] = float((kMeterPairs + kMeterMasks + k) * kMeterRoom + (hue(3 * k) * 13 + hue(3 * k + 1)) * 13 + hue(3 * k + 2));
 }
 
 } // namespace mono

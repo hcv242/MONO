@@ -104,6 +104,7 @@ class Device:
             if "valueof" not in b.get("saved_attribute_attributes", {}):
                 if m != "bang": s[m[0]] = m[1:]; s["n"] = s.get("n", 0) + 1            # an orange needle
                 return
+            if m != "bang" and str(m[0]).endswith("color"): assert len(m) == 5, m; b[m[0]] = m[1:]; return
             v = b["saved_attribute_attributes"]["valueof"]; quiet = m != "bang" and m[0] == "set"
             x = (1 - s["v"] if mc == "live.text" and b.get("mode") == 1 else s["v"]) if m == "bang" else m[1] if quiet else m[0]
             if "parameter_enum" in v: lo, hi = 0, len(v["parameter_enum"]) - 1
@@ -123,7 +124,9 @@ class Device:
                 assert 0 <= m[1] <= 16 + 1e-6 and 0 <= m[2] <= 1 + 1e-9 and abs(m[3]) <= 1 + 1e-9, m; assert all(m[1] != q[0] for q in p), "two points at %g" % m[1]; p.append([float(q) for q in m[1:]]); p.sort()
             elif c == "dump":
                 for q in list(p): out(2, list(q))
-            else: s[c] = m[1:]
+            else:
+                s[c] = m[1:]
+                if str(c).endswith("color"): b[c] = m[1:]
             return
         if mc == "textedit": s["v"] = m[1:] if m != "bang" and m[0] == "set" else s.get("v", ["Init"]); m == "bang" and out(0, ["text"] + s["v"]); return
         if mc == "umenu":
