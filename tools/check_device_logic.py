@@ -235,9 +235,10 @@ def hues(d, h):
     """h: needle -> its colour's number, the rest are orange. Eight rounds: that is all of them"""
     for k in range(16): d.reply["Meter Hue %02d" % (k + 1)] = ((27 + k) * R + sum(h.get(3 * k + q, 0) * 13 ** (2 - q) for q in range(3))) / TOP
     for k in range(8): d.out(METRO, 0, "bang")
-hues(d, {}); lately = set(); d.take(); before = {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}
+hues(d, {}); lately = set(); d.take(); before = {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {}) and not n.startswith("Pie ")}
 needle = lambda n: d.S.get(d.name["Meter " + MK[n]], {})
 def lit(n): return needle(n).get("activeneedlecolor", [0] * 4)[3] == 1
+def pie(n): return d.box[d.name["Pie " + MK[n]]]
 meters(d, {}); asks = [d.asked]
 for at in ({k: (k * 13) % 100 for k in range(len(MK))}, {0: 0, 15: 99}, {15: 50, 16: 7}, {}, {43: 1}):
     meters(d, at); asks.append(d.asked)
@@ -258,8 +259,8 @@ for h in ({n: n % 13 for n in range(len(MK))}, {n: (n * 5 + 3) % 13 for n in ran
     some = {n: 20 + n for n in range(0, len(MK), 3)}; meters(d, some); hues(d, h)
     for at in (some, {n: 50 for n in range(len(MK))}):
         meters(d, at)
-        wrong = [MK[n] for n in at if any(abs(a - b) > 1e-3 for c in ("activeneedlecolor", "needlecolor") for a, b in zip(needle(n)[c], PAL[h.get(n, 0)]))]
-        if wrong or [n for n in range(len(MK)) if lit(n) != (n in at)]: bad.append("needles in a wrong colour: %s" % wrong[:4])
+        wrong = [MK[n] for n in at if d.S[d.name["Pie " + MK[n]]]["v"] != at[n] or any(abs(a - b) > 1e-3 for a, b in zip(pie(n)["needlecolor"], PAL[h.get(n, 0)][:3] + [.7])) or any(abs(a - b) > 1e-3 for c in ("activeneedlecolor", "needlecolor") for a, b in zip(needle(n)[c], PAL[h.get(n, 0)]))]
+        if wrong or [n for n in range(len(MK)) if lit(n) != (n in at) or (pie(n)["needlecolor"][3] > 0) != (n in at)] or sum(b["maxclass"] == "panel" and list(b.get("bgfillcolor", env["KNOB"])) != env["KNOB"] for b in d.box.values()) != len(at): bad.append("needles in a wrong colour: %s" % wrong[:4])
     meters(d, {})
 for tab, name in (("LFO Tab", "LFO_HUES"), ("Envelope Tab", "ENV_HUES")):
     for k, c in enumerate(env[name]):
@@ -268,7 +269,7 @@ for tab, name in (("LFO Tab", "LFO_HUES"), ("Envelope Tab", "ENV_HUES")):
         if tab == "LFO Tab" and any(abs(a - b) > 1e-3 for a, b in zip(d.box[d.name["LFO Editor"]]["linecolor"], c)): bad.append("the editor of LFO %d has a wrong colour" % (k + 1))
     d.set(tab, 0)
 d.flush(); d.take()
-if d.take() or before != {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}: bad.append("the needles change a control or send something")
+if d.take() or before != {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {}) and not n.startswith("Pie ")}: bad.append("the needles change a control or send something")
 print("orange needles: %d, %s questions a round" % (len(MK), asks))
 
 # ---- what is in view, in every combination of open panels and in turn every tab

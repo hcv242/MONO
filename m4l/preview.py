@@ -14,7 +14,7 @@ for a in sys.argv[3:]:
     if a == "all":
         for n in list(D.name):
             if n.endswith(" Open"): D.set(n, 1)
-    elif a.startswith("Meter "): n, v = a.split("="); v, h = (v + ":0").split(":")[:2]; METER_AT[n] = float(v), tuple(int(float(q) * 255) for q in HUES[int(h)].split())
+    elif a.startswith("Meter "): n, v = a.split("="); v, h = (v + ":0").split(":")[:2]; METER_AT[n] = float(v), tuple(int(float(q) * 255) for q in HUES[int(h)].split()[:3])
     elif a.startswith("Shape="): D.out([i for i, b in D.box.items() if (b.get("items") or [""])[0] == "SHAPES"][0], 0, [int(a[6:])])
     else: n, v = a.split("="); D.set(n, float(v) if "." in v else int(v))
     D.flush()
@@ -29,12 +29,20 @@ F = lambda sz: ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-B
 def ptext(t, x, y, w, size, color, just=1):
     f = F(size); tw = dr.textlength(t, font=f)
     dr.text((x + (w - tw) / 2 if just == 1 else x, y), t, fill=color, font=f)
+P0 = [b for b in bx if b.get('presentation')]; KN = next(b['bgcolor'] for b in bx if b.get('shape') == 1)
 nums = {b['varname']: b for b in bx if b.get('maxclass') == 'live.numbox' and b.get('presentation')}
 for b in bx:
     if not b.get('presentation') or b.get('hidden'): continue
     x, y, w, h = [v * S for v in b['presentation_rect']]; mc = b['maxclass']
     v = b.get('saved_attribute_attributes', {}).get('valueof', {})
-    if mc == 'panel':
+    if mc == 'panel' and b.get('shape') == 1:                                   # a knob's disc, in the colour of what moves the knob
+        hue = next((METER_AT["Meter " + n][1] for n in [q["varname"][4:] for q in P0 if q.get("varname", "").startswith("Pie ") and abs(q["presentation_rect"][0] + q["presentation_rect"][2] / 2 - (x + w / 2) / S) < .2 and abs(q["presentation_rect"][1] + q["presentation_rect"][3] / 2 - (y + h / 2) / S) < .2] if "Meter " + n in METER_AT), None)
+        f = col(b['bgcolor']); f = f if hue is None else tuple(int(.3 * p + .7 * q) for p, q in zip(hue, f))
+        dr.ellipse([x, y, x + w, y + h], fill=f, outline=col(b['bordercolor']), width=b.get('border', 0) * S)
+    elif mc == 'dial':
+        if "Meter " + b["varname"][4:] in METER_AT:
+            at, hue = METER_AT["Meter " + b["varname"][4:]]; f = tuple(int(.3 * p + .7 * q) for p, q in zip(hue, col(KN))); dr.pieslice([x, y, x + w, y + h], 135, 135 + 270 * at, fill=tuple(int(.7 * p + .3 * q) for p, q in zip(hue, f)))
+    elif mc == 'panel':
         dr.rounded_rectangle([x, y, x + w, y + h], radius=b.get('rounded', 0) * S, fill=col(b['bgcolor']),
                              outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
     elif mc == 'live.comment':

@@ -117,6 +117,10 @@ class Device:
             for part in b["text"].split(","):
                 p = atoms(part); p = [args[int(q[1:]) - 1] if isinstance(q, str) and re.match(r"\$\d$", q) else q for q in p]; out(0, p)
             return
+        if mc in ("dial", "panel"):
+            if mc == "dial" and m[0] == "set": s["v"] = int(m[1])
+            else: assert mc + m[0] in ("dialneedlecolor", "panelbgfillcolor") and len(m) == 5, m; b[m[0]] = m[1:]
+            return
         if mc == "function":
             p = s.setdefault("p", []); c = m if m == "bang" else m[0]
             if c == "clear": p.clear()
