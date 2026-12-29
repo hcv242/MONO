@@ -132,7 +132,7 @@ int main()
     // every destination changes the sound in both directions, and stays finite and near the level the knobs alone can reach with every filter and type
     for (int dst = 1; dst < kModDstCount; ++dst)
     {
-        if (dst == kDstGlide || (dst >= kDstAmpSustain && dst <= kDstSpread)) continue;    // need more than one held note: lfo_test.cpp, voice_test.cpp (Spread)
+        if (dst == kDstGlide || (dst >= kDstAmpSustain && dst <= kDstSpread) || dst >= kDstAmpRCurve) continue;    // need more than one held note: lfo_test.cpp, voice_test.cpp (Spread)
         const bool plaits = dst >= kDstO1Harm && dst <= kDstO1Aux, late = dst > kDstSpread;
         double least = 1e9, peak = 0, knob = 0; bool finite = true;
         for (float amt : { -100.0f, 100.0f })

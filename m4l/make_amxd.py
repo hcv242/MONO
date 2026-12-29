@@ -163,7 +163,7 @@ for i, t in enumerate(["plug %s" % PLUGIN, "params", "open"]):
 # The plugin's own parameter names (what vst~ is addressed by) are kept to 12 characters or less:
 # vst~ silently ignored "Filter Env Amount" (17), so names longer than 12 are mapped here from the
 # Live dial names. tools/check_param_names.py checks every name sent to vst~ exists in the plugin.
-VST_NAMES = {'Velocity Sens': 'Vel Sens', 'Filter Env Amount': 'Filter Env', 'Filter Velocity': 'Filter Vel', 'Filter Key Track': 'Filter Key', 'Drive Position': 'Drive Pos', 'Amp Attack Curve': 'Amp A Curve', 'Amp Decay Curve': 'Amp D Curve', 'Filter Attack': 'Flt Attack', 'Filter Decay': 'Flt Decay', 'Filter Attack Curve': 'Flt A Curve', 'Filter Decay Curve': 'Flt D Curve', 'Pitch Attack Curve': 'Pit A Curve', 'Pitch Decay Curve': 'Pit D Curve', 'Pitch Env Depth': 'Pitch Depth', 'Pitch Attack': 'Pit Attack', 'Pitch Decay': 'Pit Decay', 'Filter Sustain': 'Flt Sustain', 'Filter Release': 'Flt Release', 'Pitch Sustain': 'Pit Sustain', 'Pitch Release': 'Pit Release', 'Ignore Note Off': 'Ignore Off',
+VST_NAMES = {'Amp Release Curve': 'Amp R Curve', 'Filter Release Curve': 'Flt R Curve', 'Pitch Release Curve': 'Pit R Curve', 'Mod Release Curve': 'Mod R Curve', 'Velocity Sens': 'Vel Sens', 'Filter Env Amount': 'Filter Env', 'Filter Velocity': 'Filter Vel', 'Filter Key Track': 'Filter Key', 'Drive Position': 'Drive Pos', 'Amp Attack Curve': 'Amp A Curve', 'Amp Decay Curve': 'Amp D Curve', 'Filter Attack': 'Flt Attack', 'Filter Decay': 'Flt Decay', 'Filter Attack Curve': 'Flt A Curve', 'Filter Decay Curve': 'Flt D Curve', 'Pitch Attack Curve': 'Pit A Curve', 'Pitch Decay Curve': 'Pit D Curve', 'Pitch Env Depth': 'Pitch Depth', 'Pitch Attack': 'Pit Attack', 'Pitch Decay': 'Pit Decay', 'Filter Sustain': 'Flt Sustain', 'Filter Release': 'Flt Release', 'Pitch Sustain': 'Pit Sustain', 'Pitch Release': 'Pit Release', 'Ignore Note Off': 'Ignore Off',
              'Osc Level dB': 'Osc Level', 'Sub Level dB': 'Sub Level', 'O2 Level dB': 'O2 Level'}
 
 def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
@@ -571,17 +571,14 @@ def level_knob(x, y, name, short, init, caption):
 PCT = None
 
 def env_page(x, prefix, a_def, d_def, r_def, ac_def, dc_def, d_max, d_inf=False):
-    """one tab of ENVELOPES: the four times and levels, the curves of the attack and of the decay (which the release shares)"""
+    """one tab of ENVELOPES: the four times and levels, and under them the curves of the attack, the decay and the release"""
     knob_at(x + 6, 52, prefix + " Attack", "Attack", 0, 2000, a_def, 3, "ATTACK", 9, MS, 3.0)
     knob_at(x + 6 + STEP, 52, prefix + " Decay",  "Decay", 1, d_max, d_def, 3, "DECAY", 9, MS, 3.0,
             inf_at=d_max if d_inf else None)
     knob_at(x + 6 + 2 * STEP, 52, prefix + " Sustain", "Sustain", 0, 100, 0, 0, "SUSTAIN", 5)
     knob_at(x + 6 + 3 * STEP, 52, prefix + " Release", "Release", 0, 5000 if prefix == "Pitch" else 10000, r_def, 3, "RELEASE", 9, MS, 3.0)
-    curve_box(prefix + " Attack Curve", "A Crv", ac_def, [x + 10, 114, 30, 22], False, ENV_HUES[["Amp", "Filter", "Pitch", "Mod"].index(prefix)])
-    curve_box(prefix + " Decay Curve",  "D Crv", dc_def, [x + 10 + STEP, 114, 30, 22], True, ENV_HUES[["Amp", "Filter", "Pitch", "Mod"].index(prefix)])
-    if prefix not in ("Pitch", "Mod"):         # DEPTH is there in PITCH, the destination in MOD
-        for k, t in enumerate(("THE DECAY CURVE", "ALSO BENDS", "THE RELEASE")):
-            label(t, [x + 6 + 2 * STEP, 114 + 10 * k, 82, 12], size=7.5, color=hexc("5A5A56"))
+    for k, n, v in ((0, "Attack", ac_def), (1, "Decay", dc_def), (3, "Release", dc_def)):      # under SUSTAIN: PITCH has its DEPTH there
+        curve_box("%s %s Curve" % (prefix, n), n[0] + " Crv", v, [x + 10 + k * STEP, 103, 30, 22], n != "Attack", ENV_HUES[["Amp", "Filter", "Pitch", "Mod"].index(prefix)])
 
 # background
 PW = 100          # PRESET module width (the last one, after OUT)
@@ -671,7 +668,8 @@ def hue_tabs(t, hues, rect):
     """every tab has a strip of its colour, and the chosen one is all in it. Gives back what sends the messages for a tab: outlet = tab"""
     n = len(hues); X, Y = 2600, 2700 + 60 * len(hues)
     for k, c in enumerate(hues):
-        panel([round(rect[0] + rect[2] * k / n + 2, 1), rect[1] + rect[3] - 4, round(rect[2] / n - 5, 1), 2.5], c)
+        # measured in Live: a tab's inside ends 2.6 above its box and is 3.4 narrower, and a panel this low is drawn almost 4 high
+        panel([round(rect[0] + rect[2] * k / n + 1.6, 1), rect[1] + rect[3] - 6, round(rect[2] / n - 3.4, 1), 2.5], c)
         boxes[-1]["box"].update(background=0, ignoreclick=1)
     box_of(t).update(bgoncolor=hues[0], activebgoncolor=hues[0])
     s = newobj("sel " + " ".join(map(str, range(n))), X, Y, 120, outs=n + 1, outtype=["bang"] * n + [""]); connect(t, 0, s, 0)
@@ -947,7 +945,7 @@ MOD_DESTS = ["Off", "Pitch", "Osc Level", "Sub Level", "Cutoff", "Resonance", "F
              "Filter Key", "Filter Vel", "Mud", "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
              "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve", "Amp Sustain", "Amp Release", "Flt Sustain",
              "Flt Release", "Pit Sustain", "Pit Release", "Spread", "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel", "Wave",
-             "Osc 2 Level", "Osc 2 Tune", "Osc 2 FM", "Osc X-Mod", "Osc 2 AM"]
+             "Osc 2 Level", "Osc 2 Tune", "Osc 2 FM", "Osc X-Mod", "Osc 2 AM", "Amp R Curve", "Flt R Curve", "Pit R Curve"]
 
 # 4 ── ENVELOPES (amp / filter / pitch / mod), one tab each
 w = 176
@@ -955,29 +953,28 @@ x = fold_module("ENV", "Envelopes Open", "Env Open", w)
 section("ENVELOPES", x, w)
 NOT_IN_PRESETS.append("Envelope Tab")
 ETAB = add({"maxclass": "live.tab", "varname": "Envelope Tab", "num_lines_patching": 1, "num_lines_presentation": 1,
-            "patching_rect": [7600, 40, 120, 18], "presentation": 1, "presentation_rect": [x + 6, 29, w - 12, 17],
+            "patching_rect": [7600, 40, 120, 18], "presentation": 1, "presentation_rect": [x + 6, 29, w - 12, 19],
             "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1, "fontname": FONT, "fontsize": 9.5,
             "bgcolor": DARKBTN, "activebgcolor": DARKBTN, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,
             "textcolor": TITLE, "textoncolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0, "spacing_x": 2,
             "saved_attribute_attributes": saved("Envelope Tab", "Env Tab", 2, 0, 3, 0, 0, enum=["AMP", "FILTER", "PITCH", "MOD"])})
 boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
 connect(TRIG, 0, ETAB, 0)
-hue_tabs(ETAB, ENV_HUES, [x + 6, 29, w - 12, 17])
+hue_tabs(ETAB, ENV_HUES, [x + 6, 29, w - 12, 19])
 _first, _redraw = [len(boxes)], [0]
 env_page(x, "Amp", 0.5, 2000, 0, 0, -50, 10000, d_inf=True)   # decay 10 s = inf (holds)
 _first.append(len(boxes)); _redraw.append(len(curve_redraws))
 env_page(x, "Filter", 0.5, 200, 200, 0, 50, 10000)
 _first.append(len(boxes)); _redraw.append(len(curve_redraws))
 env_page(x, "Pitch", 0, 60, 60, 0, 60, 5000)
-knob_at(x + 6 + 3 * STEP, ROW2_Y + 5, "Pitch Env Depth", "Depth", -48, 48, 0, 0, "DEPTH", 7)
+knob_at(x + 6 + 2 * STEP, ROW2_Y, "Pitch Env Depth", "Depth", -48, 48, 0, 0, "DEPTH", 7)
 _first.append(len(boxes)); _redraw.append(len(curve_redraws))
 # MOD: an envelope for any destination, here and (as the source Mod Env) in the rows of the mod matrix
 VST_NAMES.update({"Mod Attack Curve": "Mod A Curve", "Mod Decay Curve": "Mod D Curve", "Mod Env To": "Mod Env Dst", "Mod Env Amount": "Mod Env Amt"})
 env_page(x, "Mod", 0.5, 500, 200, 0, 50, 10000)
-label("DESTINATION", [x + 6 + 2 * STEP, 100, 82, 13], size=8.5)
-menu("Mod Env To", "MEnv Dst", MOD_DESTS, 0, [x + 6 + 2 * STEP, 114, 82, 16], fontsize=9.0)
-label("AMOUNT", [x + 6 + 2 * STEP, 137, 40, 13], size=8.0, just=0)
-box_of(numbox("Mod Env Amount", "MEnv Amt", -100, 100, 50, [x + 6 + 3 * STEP, 135, 41, 16], None)[0]).update(HUE_BOX(ENV_HUES[3]))
+label("TO", [x + 6, 146, 20, 13], size=8.5, just=0)                                           # the row below the curves: where to, and how much
+menu("Mod Env To", "MEnv Dst", MOD_DESTS, 0, [x + 26, 145, 98, 16], fontsize=9.0)
+box_of(numbox("Mod Env Amount", "MEnv Amt", -100, 100, 50, [x + 6 + 3 * STEP, 145, 41, 16], None)[0]).update(HUE_BOX(ENV_HUES[3]))
 _first.append(len(boxes)); _redraw.append(len(curve_redraws))
 # The tab in view is where it is drawn while the module is open (the first one, so always in the same place); the other tabs,
 # and all of them while it is closed, are parked far to the right.
@@ -1103,9 +1100,9 @@ w = 300
 x = fold_module("LFO", "LFOs Open", "LFO Open", w)
 section("LFO", x, w)
 EW = 288                                       # the editor, and the settings below it
-LTAB = page_tab("LFO Tab", "LFO Tab", [str(_k + 1) for _k in range(LFOS)], [x + 44, 7, EW - 38, 16])
-LHUE = hue_tabs(LTAB, LFO_HUES, [x + 44, 7, EW - 38, 16])
-label("CLICK: ADD   SHIFT: DELETE   ALT: CURVE", [x + 126, 153, 170, 12], size=7.5, just=2, color=hexc("5E5E5A"))
+LTAB = page_tab("LFO Tab", "LFO Tab", [str(_k + 1) for _k in range(LFOS)], [x + 44, 7, EW - 38, 18])
+LHUE = hue_tabs(LTAB, LFO_HUES, [x + 44, 7, EW - 38, 18])
+label("CLICK: ADD   SHIFT: DELETE   ALT: CURVE", [x + 126, 151, 170, 12], size=7.5, just=2, color=hexc("5E5E5A"))
 panel([x + 5, 27, EW + 2, 74], BORDER)
 LFN = add({"maxclass": "function", "varname": "LFO Editor", "patching_rect": [12000, 1300, 250, 60], "presentation": 1,
            "presentation_rect": [x + 6, 28, EW, 72], "numinlets": 1, "numoutlets": 4, "outlettype": ["float", "", "", "bang"],
@@ -1238,7 +1235,7 @@ for l in range(LFOS):
     # off: the shape goes from 0 up to the amount; on: half of it below, half above
     ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + 240, 104, 54, 16], size=8.0, offcolor=SLATE, oncolor=LFO_HUES[l]))
     _t, _m, _u, _cap, _p0 = LFO_KNOBS[l]
-    label("LFO %d MOVES %s" % (l + 1, _cap), [x + 6, 153, 140, 12], size=7.5, just=0)
+    label("LFO %d MOVES %s" % (l + 1, _cap), [x + 6, 151, 140, 12], size=7.5, just=0)
     ids.append(numbox(_n + _t, _n + _t, -_m, _m, 0, _r(2), _u)[0]); box_of(ids[-1]).update(HUE_BOX(LFO_HUES[l]))
     _at = [0, 1, 3, 4, 5, 6, 7 + _p0]          # the place of each control in the LFO's list
     NOT_IN_PRESETS += [q["box"]["varname"] for q in boxes[_a:] if q["box"].get("parameter_enable")]
@@ -1467,7 +1464,8 @@ V3_ORDER = [                                   # 1.9.0, kept in the pattr "prese
     "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")]
 PRESET_ORDER = [_n for _n in V3_ORDER if _n != "Phase Reset"] + [     # since 1.10.0 a part of Osc Phase
     "O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync",           # 1.16.0
-    "O2 FM", "O2 X-Mod", "O2 AM"]                              # 1.17.0
+    "O2 FM", "O2 X-Mod", "O2 AM"] + [                          # 1.17.0
+    "%s Release Curve" % _e for _e in ("Amp", "Filter", "Pitch", "Mod")]      # 1.20.0
 PRESET_FIRST = 90                              # number of values in the oldest presets of this kind
 # The list of 1.6.0 to 1.8.0 (kept in the pattr "presetdata2"): it had two more oscillators, which are left out, and other lists of
 # filters and destinations.

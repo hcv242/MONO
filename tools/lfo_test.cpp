@@ -255,7 +255,7 @@ int main()
     // ---- ADSR
     auto level = [&](double from, double to, const Buf& x) { return rms(x, from, to) / full; };
     auto adsr = [&](float sus, float rel, bool oneShot, std::vector<Note> n, float decay = 100) { return play([&](Engine& e) {
-        e.params[pAmpAttack] = 0; e.params[pAmpDecay] = decay; e.params[pAmpDecayCurve] = 0; e.params[pAmpSustain] = sus; e.params[pAmpRelease] = rel; e.params[pIgnoreNoteOff] = oneShot; }, 2, 64, true, n); };
+        e.params[pAmpAttack] = 0; e.params[pAmpDecay] = decay; e.params[pAmpDecayCurve] = e.params[pAmpReleaseCurve] = 0; e.params[pAmpSustain] = sus; e.params[pAmpRelease] = rel; e.params[pIgnoreNoteOff] = oneShot; }, 2, 64, true, n); };
     const std::vector<Note> held = {{0, 43, true}, {1, 43, false}};              // key down for 0.5 s
     Buf x = adsr(50, 400, false, held);
     std::snprintf(t, sizeof t, "sustain %.3f, half way through the release %.3f, after %.4f", level(0.2, 0.48, x), level(0.68, 0.72, x), level(0.95, 1.9, x));
@@ -269,10 +269,31 @@ int main()
     x = adsr(80, 1000, false, {{0, 43, true}, {0.5, 50, true}, {0.8, 50, false}, {2, 43, false}});     // legato: back to the held key, no release yet
     report("adsr_legato_keeps_sustain", std::fabs(level(0.5, 0.98, x) - 0.8) < 0.01);
 
+    // the release's own curve: half way down it is where the formula says, whatever the decay's is, and the matrix moves it
+    {
+        bool ok = true, moved = true;
+        for (float c : { -100.0f, -50.0f, 0.0f, 50.0f, 100.0f }) for (float d : { -80.0f, 80.0f })
+        {
+            Envelope e; e.trigger(); for (int i = 0; i < 4800; ++i) e.process(48000, 0, 10, 0.8f, 100, 0, d * 0.01f, c * 0.01f, false);
+            e.release(); for (int i = 0; i < 2400; ++i) e.process(48000, 0, 10, 0.8f, 100, 0, d * 0.01f, c * 0.01f, false);
+            ok = ok && std::fabs(e.value - 0.8f * (1 - curveShape(0.5f, c * 0.01f))) < 2e-3;
+        }
+        const int dst[] = { kDstAmpRCurve, kDstFilterRCurve, kDstPitchRCurve }, par[] = { pAmpReleaseCurve, pFReleaseCurve, pPReleaseCurve };
+        const std::vector<Note> two = {{0, 43, true}, {0.3, 43, false}};
+        for (int k = 0; k < 3; ++k)
+        {
+            const auto run = [&](float knob, float amt) { return play([&](Engine& e) { for (int p : { pAmpSustain, pFSustain, pPSustain }) e.params[p] = 100; for (int p : { pAmpRelease, pFRelease, pPRelease }) e.params[p] = 400;
+                e.params[pPitchDepth] = 12; e.params[pFilterEnvAmt] = 48; e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltFat24; e.params[pCutoffHz] = 200; e.params[par[k]] = knob; e.params[pMod1Src] = kSrcVelocity; e.params[pMod1Dst] = float(dst[k]); e.params[pMod1Amt] = amt; }, 0.8, 64, false, two); };
+            const Buf low = run(-60, 0), high = run(60, 0), up = run(-60, 100);     // the velocity of play() is below 1: somewhere in between
+            moved = moved && diff(low, high) > 0.01 && diff(low, up) > 0.01;
+        }
+        report("release_curve", ok); report("release_curve_heard_and_moved", moved);
+    }
+
     // the mod envelope: the same as the filter envelope with the same settings, on its own destination and in the matrix
     const std::vector<Note> key1s = {{0, 43, true}, {1, 43, false}};
-    const auto envs = [&](Engine& e, int from) { const int f[] = { pFAttack, pFDecay, pFSustain, pFRelease, pFAttackCurve, pFDecayCurve }, m[] = { pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve };
-        const float v[] = { 30, 200, 40, 300, 20, 60 }; for (int i = 0; i < 6; ++i) e.params[(from ? m : f)[i]] = v[i];
+    const auto envs = [&](Engine& e, int from) { const int f[] = { pFAttack, pFDecay, pFSustain, pFRelease, pFAttackCurve, pFDecayCurve, pFReleaseCurve }, m[] = { pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve, pMReleaseCurve };
+        const float v[] = { 30, 200, 40, 300, 20, 60, -40 }; for (int i = 0; i < 7; ++i) e.params[(from ? m : f)[i]] = v[i];
         e.params[pAmpSustain] = 100; e.params[pAmpRelease] = 400; e.params[pMod1Dst] = kDstVolume; e.params[pMod1Amt] = -80; };
     const Buf viaF = play([&](Engine& e) { envs(e, 0); e.params[pMod1Src] = kSrcFilterEnv; }, 1.2, 64, false, key1s);
     const Buf viaM = play([&](Engine& e) { envs(e, 1); e.params[pMod1Src] = kSrcModEnv; }, 1.2, 64, false, key1s);

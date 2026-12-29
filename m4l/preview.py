@@ -111,7 +111,7 @@ for b in lcds:
     if not nb: continue
     nb = nb[0]
     c = nb['saved_attribute_attributes']['valueof']['parameter_initial'][0]
-    decay = 'Decay' in nb['varname']
+    decay = 'Attack' not in nb['varname']
     k = c * 0.09 + 0.002 * ((c >= 0) * 2 - 1)
     pts = []
     for i in range(0, 25):

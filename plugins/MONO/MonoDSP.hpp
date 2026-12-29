@@ -78,6 +78,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pO2Fm, pO2Xmod, pO2Am,      // osc 1 moves osc 2's frequency; osc 2 moves osc 1's; osc 1 moves osc 2's level
     // where the modulated knobs are now, for the device's orange needles (Meters); only the plugin sets them
     pMeterFirst, pMeterLast = pMeterFirst + kMeterParams - 1,
+    pAmpReleaseCurve, pFReleaseCurve, pPReleaseCurve, pMReleaseCurve,
     // the device's presets are kept here too, so that a program change is one value (DevicePresets). Not part of a preset
     pPresetWrite, pPresetLoad,
     kParamCount
@@ -159,6 +160,7 @@ enum ModDest {
     kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Key, kDstFilter2Vel,
     kDstWave,
     kDstO2Level, kDstO2Tune, kDstO2Fm, kDstO2Xmod, kDstO2Am,
+    kDstAmpRCurve, kDstFilterRCurve, kDstPitchRCurve,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
@@ -170,7 +172,8 @@ static const char* const kModDstNames[kModDstCount] = {
     "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
     "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
     "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel",
-    "Wave", "Osc 2 Level", "Osc 2 Tune", "Osc 2 FM", "Osc X-Mod", "Osc 2 AM"
+    "Wave", "Osc 2 Level", "Osc 2 Tune", "Osc 2 FM", "Osc X-Mod", "Osc 2 AM",
+    "Amp R Curve", "Flt R Curve", "Pit R Curve"
 };
 // the lists of 1.6.0 to 1.8.0, for the presets of that time: what an entry is now
 static inline int newDest(int d)
@@ -201,7 +204,8 @@ static const float kModScale[kModDstCount] = {
     1,                 // 0..1
     5, 1, 24, 96, 100, 100,                      // filter 2, as filter 1
     36,                                          // the whole list of waves
-    1, 24, 1, 1, 1                               // linear gain, semitones, the knobs' travel
+    1, 24, 1, 1, 1,                              // linear gain, semitones, the knobs' travel
+    1, 1, 1                                      // curves, as above
 };
 // the same knob of each oscillator and filter
 static const int kDstLevelOf[kOscs] = { kDstOscLevel, kDstO2Level };
@@ -419,6 +423,11 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "meters_1", "Meters 1", "", 0, kMeterMax, 24 * kMeterRoom, 0, true }, { "meters_2", "Meters 2", "", 0, kMeterMax, 25 * kMeterRoom, 0, true }, { "meters_3", "Meters 3", "", 0, kMeterMax, 26 * kMeterRoom, 0, true },
     MONO_HUE("01", 0), MONO_HUE("02", 1), MONO_HUE("03", 2), MONO_HUE("04", 3), MONO_HUE("05", 4), MONO_HUE("06", 5), MONO_HUE("07", 6), MONO_HUE("08", 7),
     MONO_HUE("09", 8), MONO_HUE("10", 9), MONO_HUE("11", 10), MONO_HUE("12", 11), MONO_HUE("13", 12), MONO_HUE("14", 13), MONO_HUE("15", 14), MONO_HUE("16", 15),
+    // as the decays' curves, which the releases had up to 1.19
+    { "amp_r_curve",  "Amp R Curve", "%",  -100, 100, -50, 0, false },
+    { "fenv_r_curve", "Flt R Curve", "%",  -100, 100, 50,  0, false },
+    { "penv_r_curve", "Pit R Curve", "%",  -100, 100, 60,  0, false },
+    { "menv_r_curve", "Mod R Curve", "%",  -100, 100, 50,  0, false },
     { "preset_write", "Preset Write", "", 0, 66, 0, 0, true },
     { "preset_load", "Preset Load", "", 0, 64, 0, 0, true }
 };
@@ -543,9 +552,9 @@ struct Envelope {
     void release() { if (stage != kIdle && stage != kRelease) { stage = kRelease; x = 0.0f; from = value; } }
     bool done() const { return stage == kIdle; }
 
-    // times in ms, curves in -1..1 (the release has the decay's), sustain 0..1; oneShot: the release follows the decay
+    // times in ms, curves in -1..1, sustain 0..1; oneShot: the release follows the decay
     // by itself; holdAtInf: a decay of kAmpDecayInf never ends (amp envelope only)
-    float process(double sr, float attackMs, float decayMs, float sustain, float releaseMs, float aCurve, float dCurve,
+    float process(double sr, float attackMs, float decayMs, float sustain, float releaseMs, float aCurve, float dCurve, float rCurve,
                   bool oneShot, bool holdAtInf = false)
     {
         switch (stage)
@@ -572,7 +581,7 @@ struct Envelope {
         case kRelease:
             x += float(1000.0 / (std::max(releaseMs, kMinRelease) * sr));
             if (x >= 1.0f) { stage = kIdle; value = 0.0f; break; }
-            value = from * (1.0f - curveShape(x, dCurve));
+            value = from * (1.0f - curveShape(x, rCurve));
             break;
         }
         return value;
@@ -2330,7 +2339,7 @@ public:
     }
 
     struct ModKnobs { float osc[kOscs], sub[kOscs], res[kFilters], filterDrive[kFilters], filterEnv[kFilters], key[kFilters], vel[kFilters], filterDecay, drive, ampDecay, volume;
-                      float cross[3], ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, glide, curve[6], sustain[3], release[3]; };
+                      float cross[3], ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, glide, curve[9], sustain[3], release[3]; };
     ModKnobs modulated(const float* m) const
     {
         ModKnobs k = { { sOsc[0], sOsc[1] }, { sSub[0], 0.0f }, { sRes[0], sRes[1] }, { sFDrive[0], sFDrive[1] },
@@ -2338,7 +2347,8 @@ public:
                        params[pAmpAttack], params[pFAttack], params[pPAttack], params[pPDecay], params[pPitchDepth],
                        params[pGlide],
                        { params[pAmpAttackCurve] * 0.01f, params[pAmpDecayCurve] * 0.01f, params[pFAttackCurve] * 0.01f,
-                         params[pFDecayCurve] * 0.01f, params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f },
+                         params[pFDecayCurve] * 0.01f, params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f,
+                         params[pAmpReleaseCurve] * 0.01f, params[pFReleaseCurve] * 0.01f, params[pPReleaseCurve] * 0.01f },
                        { sSustain[0], sSustain[1], sSustain[2] }, { params[pAmpRelease], params[pFRelease], params[pPRelease] } };
         if (!fModActive) return k;
         for (int o = 0; o < kOscs; ++o)
@@ -2366,7 +2376,7 @@ public:
         k.pitchDecay = turned(pPDecay, m[kDstPitchDecay]);
         k.glide = turned(pGlide, m[kDstGlide]);
         k.pitchDepth = std::clamp(k.pitchDepth + m[kDstPitchDepth], -48.0f, 48.0f);
-        for (int i = 0; i < 6; ++i) k.curve[i] = std::clamp(k.curve[i] + m[kDstAmpACurve + i], -1.0f, 1.0f);
+        for (int i = 0; i < 9; ++i) k.curve[i] = std::clamp(k.curve[i] + m[i < 6 ? kDstAmpACurve + i : kDstAmpRCurve + i - 6], -1.0f, 1.0f);
         for (int i = 0; i < 3; ++i)
         {
             k.sustain[i] = std::clamp(k.sustain[i] + m[kDstAmpSustain + 2 * i], 0.0f, 1.0f);
@@ -2543,7 +2553,7 @@ public:
                 fLfoPos[l] += lfoInc[l];
             }
             for (auto& v : fVoices)
-                if (v.active) v.menv.process(fSr, params[pMAttack], params[pMDecay], sModSustain, params[pMRelease], params[pMAttackCurve] * 0.01f, params[pMDecayCurve] * 0.01f, oneShot);
+                if (v.active) v.menv.process(fSr, params[pMAttack], params[pMDecay], sModSustain, params[pMRelease], params[pMAttackCurve] * 0.01f, params[pMDecayCurve] * 0.01f, params[pMReleaseCurve] * 0.01f, oneShot);
             if (fModActive)
             {
                 sWheel += (tWheel - sWheel) * a; sPressure += (tPressure - sPressure) * a; sSlide += (tSlide - sSlide) * a;
@@ -2728,9 +2738,9 @@ public:
                 const ModKnobs& k = knobs[vi];
                 const ToneNow& tn = tones[vi];
 
-                const float ampE = v.amp.process(osSr, k.ampAttack, k.ampDecay, k.sustain[0], k.release[0], k.curve[0], k.curve[1], oneShot, true);
-                const float filE = v.fenv.process(osSr, k.filterAttack, k.filterDecay, k.sustain[1], k.release[1], k.curve[2], k.curve[3], oneShot);
-                const float pitE = v.penv.process(osSr, k.pitchAttack, k.pitchDecay, k.sustain[2], k.release[2], k.curve[4], k.curve[5], oneShot);
+                const float ampE = v.amp.process(osSr, k.ampAttack, k.ampDecay, k.sustain[0], k.release[0], k.curve[0], k.curve[1], k.curve[6], oneShot, true);
+                const float filE = v.fenv.process(osSr, k.filterAttack, k.filterDecay, k.sustain[1], k.release[1], k.curve[2], k.curve[3], k.curve[7], oneShot);
+                const float pitE = v.penv.process(osSr, k.pitchAttack, k.pitchDecay, k.sustain[2], k.release[2], k.curve[4], k.curve[5], k.curve[8], oneShot);
 
                 float osc = 0.0f;
                 {

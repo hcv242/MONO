@@ -131,7 +131,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Mud | +24 dB (negativo: mais corte) |
 | Pitch Depth | +48 meios-tons |
 | Spread | +100 % |
-| Amp / Flt / Pit A Curve e D Curve | do meio ao fim do knob |
+| Amp / Flt / Pit A Curve, D Curve e R Curve | do meio ao fim do knob |
 
 Os LFOs não são origens da matriz: têm um painel e destinos próprios (ver LFOs).
 
@@ -191,7 +191,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
 | | Amp Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 0 |
-| | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
+| | Amp Attack / Decay / Release Curve | −100 … +100 % | ver "Curvas" |
 | Filtro | Filter Mode | Off (o primeiro desde a 1.9.0), Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP), e mais 13 desde a 1.8.0: Flanger + e -, Phaser 4 e 8, Comb + e -, Vowel Low e High, Notch, Peak, Ring Mod, Bitcrush e Disperser (40 no total) | ver "Filtros"; por defeito Moog 12 LP |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12). Só conta com `Cutoff Hz` em Off |
 | | Cutoff Hz | Off, 5 Hz … 20 kHz | o cutoff em Hz, igual em todos os filtros. É o que o knob CUTOFF do device usa desde a 1.0.8, para a automação do Live mostrar Hz |
@@ -204,13 +204,13 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Filt Route | Serial / Parallel | em série o filtro 1 entra no 2; em paralelo somam-se. Um filtro em Off não muda nada |
 | Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |
 | | Filter Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 200 ms; o release só se ouve com Amp Release acima de 3 ms |
-| | Filter Attack Curve / Decay Curve | ±100 % | |
+| | Filter Attack / Decay / Release Curve | ±100 % | |
 | Pitch Env | Pitch Attack / Decay | 0 … 2000 / 1 … 5000 **ms** | |
 | | Pitch Sustain, Release | 0 … 100 %, 0 … 5000 **ms** | por defeito 0 e 60 ms |
-| | Pitch Attack Curve / Decay Curve | ±100 % | |
+| | Pitch Attack / Decay / Release Curve | ±100 % | |
 | | Pitch Env Depth | ±48 **semitons** | por defeito 0 (desligado) |
 | Mod Env | Mod Attack / Decay / Sustain / Release | 0 … 2000 / 1 … 10000 **ms** / 0 … 100 % / 0 … 10000 **ms** | |
-| | Mod A Curve / D Curve | ±100 % | |
+| | Mod A / D / R Curve | ±100 % | |
 | | Mod Env Dst, Mod Env Amt | destino, ±100 % | por defeito Off e 50 % |
 | Saída | Output | −24 … +12 dB | |
 | Unison | Unison | Off, Phase Lock, Detune, Drift, Beat Sync, Octaves, Fifths, Harmonics | por defeito Off |
@@ -235,10 +235,10 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Save Preset | botão | guarda o som actual no Save Slot |
 
 ### Curvas
-Os envelopes sobem de 0 a 1 no attack, descem até ao sustain no decay e daí a 0 no release, ao largar a tecla.
+Os envelopes sobem de 0 a 1 no attack, descem até ao sustain no decay e daí a 0 no release, ao largar a tecla. Cada uma das três partes tem a sua curva; até à 1.19 o release usava a do decay.
 * **0 %**: linear.
-* **positivo**: arranque rápido e fim lento (exponencial). No decay, cai depressa e deixa uma cauda.
-* **negativo**: arranque lento e fim rápido. No decay, "segura" o corpo e corta no fim (punch).
+* **positivo**: arranque rápido e fim lento (exponencial). No decay e no release, cai depressa e deixa uma cauda.
+* **negativo**: arranque lento e fim rápido. No decay e no release, "segura" o corpo e corta no fim (punch).
 
 ### Filtros
 Todos são modelados de circuitos analógicos e correm a 4x. O circuito original é passa-baixo (LP); cada um tem também versões passa-banda (BP) e passa-alto (HP), ver abaixo:
