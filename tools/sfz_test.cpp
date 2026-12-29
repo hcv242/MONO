@@ -147,8 +147,13 @@ int main(int argc, char** argv)
         snprintf(t, sizeof t, "%d copies, %d unfinished", n, parts); report("own_copy_broken", !load("tune.sfz")->opened && parts == 0, t); (void)!system(("rm -rf '" + moved + "'").c_str());
     }
     {   // another instrument while a note plays: taken over at once, the old one is free afterwards, and nothing breaks
-        auto a = load("rr.sfz"), b = load("two.wav"); Engine e; setup(e, a.get()); Buf x(4800); e.noteOn(69, 100); e.render(x.data(), 4800); e.setSfz(b.get()); e.render(x.data(), 4800); const bool in = e.sfzInUse() == b.get(); a.reset();
-        e.noteOff(69); e.render(x.data(), 4800); e.noteOn(60, 100); e.render(x.data(), 4800); const double r = rms(x, 0.02, 0.1); e.setSfz(nullptr); e.render(x.data(), 4800); b.reset(); e.noteOn(62, 100); e.render(x.data(), 4800); report("swap", in && r > 0.02 && e.sfzInUse() == nullptr);
+        auto a = load("rr.sfz"), b = load("two.wav"); Engine e; setup(e, a.get()); Buf x(4800); e.noteOn(69, 100); e.render(x.data(), 4800); e.setSfz(b.get()); e.render(x.data(), 4800); const bool in = e.sfzInUse(b.get()) && !e.sfzInUse(a.get()); a.reset();
+        e.noteOff(69); e.render(x.data(), 4800); e.noteOn(60, 100); e.render(x.data(), 4800); const double r = rms(x, 0.02, 0.1); e.setSfz(nullptr); e.render(x.data(), 4800); b.reset(); e.noteOn(62, 100); e.render(x.data(), 4800); report("swap", in && r > 0.02 && !e.sfzInUse(nullptr));
+    }
+    {   // another shape and back, between notes and during one that began with another shape: it plays again
+        auto a = load("two.wav"); Engine e; setup(e, a.get()); Buf x(4800); const auto next = [&] { e.render(x.data(), 4800); return rms(x, 0.02, 0.1); };
+        e.noteOn(60, 100); const double r = next(); e.noteOff(60); e.params[pWave] = 0; next(); e.noteOn(60, 100); next(); e.params[pWave] = kWaveSfz; next(); const double q = next();
+        snprintf(t, sizeof t, "%.3f, after another shape %.3f", r, q); report("shape_and_back", r > 0.02 && q > 0.5 * r, t);
     }
     {   // the path as parameters
         float p[kSfzPathParams]; bool ok = true; for (const std::string& s : { std::string(""), std::string("a"), std::string("/Users/x/Música/Baixo é.sfz"), std::string(240, 'q'), std::string("ab") }) { sfzPack(s, p); for (float& v : p) v = float(std::lround(double(float(v / 65535.0f)) * 65535.0)); ok = ok && sfzPath(p) == s; } report("path_parameters", ok);

@@ -3,15 +3,12 @@
 the LFOs with the presets, recall by menu and by program change. The plugin must get the right values, and nothing else.
 Usage: python3 tools/check_lfo_panel.py   (from the repository root)"""
 import math, re
-from maxsim import Device, load, plugin_params
+from maxsim import Device, Plugin, load, plugin_params
 P = load(); info = dict(plugin_params()); MAX = info["L1 P01"][1]
 SHAPE = [1 + x * 2121 + y * 21 + c + 10 for x, y, c in ((0, 0, 0), (384, 100, 0), (768, 0, 0))] + [0] * 29      # a triangle
 assert [info["L1 P%02d" % (k + 1)][2] for k in range(32)] == SHAPE
-have = {}                                          # what the plugin has
-def take(d):
-    d.flush(); n = 0
-    for k, v in d.take(): have[k] = v; n += 1
-    return n
+plugin = Plugin(); have = plugin.now               # what the plugin has
+def take(d): d.flush(); return plugin.take(d)
 def pts(l):
     out = []
     for k in range(32):
@@ -94,13 +91,13 @@ top = [i for i, b in d.box.items() if b["maxclass"] == "umenu" and "SAVE" not in
 assert len(top) == 1; loadp = lambda d, n: d.out(top[0], 0, [n - 1])
 def prog(d, n): m = d.find("midiin")[0]; d.out(m, 0, [192]); d.out(m, 0, [n - 1])
 snd = lambda: {k: v for k, v in have.items()}
-save(d, 5); assert take(d) == 0; five = snd()
+five = snd(); save(d, 5); take(d); assert snd() == five
 loadp(d, 1); take(d); init = snd(); assert all(close(pts(l), TRI) for l in want) and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)
 loadp(d, 5); n5 = take(d); assert snd() == five and d.value("L3 Rate") == 8 and d.value("L8 F1 Env") == 40 and d.value("L2 O1 Harm") == -40 and d.value("L1 O1 Level") == 70 and close(fn(d)["p"], pts(8))
 loadp(d, 5); assert take(d) == 0, "loading the same preset again sends something"
-prog(d, 1); now = {k: v for k, v in d.vst if isinstance(k, str)}; assert {**five, **now} == init, "not all there before the note"
-assert take(d) == len(now) and snd() == init and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)
-prog(d, 5); take(d); assert snd() == five and close(fn(d)["p"], pts(8)); prog(d, 5); assert take(d) == 0
+prog(d, 1); assert plugin.take(d) == 1 and snd() == init, "not all there before the note"
+take(d); assert snd() == init and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)
+prog(d, 5); take(d); assert snd() == five and close(fn(d)["p"], pts(8)); prog(d, 5); assert plugin.take(d) == 1 and snd() == five; take(d); assert snd() == five
 # an edit in between must not hide from the comparison
 d.set("L3 Rate", 2); d.out(menu, 0, [4]); take(d); assert snd() != five; prog(d, 5); take(d); assert snd() == five and d.value("L3 Rate") == 8
 d.set("L3 Rate", 2); take(d); loadp(d, 5); take(d); assert snd() == five

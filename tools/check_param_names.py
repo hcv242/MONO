@@ -21,7 +21,7 @@ print("%d plugin parameters, %d sent by the device" % (len(params), len(sent)))
 d.start(); start = {}
 for n, v in d.take(): start[n] = v
 for n in sent & set(info):
-    if n == "Song Delay": continue             # as long as the device holds the notes back
+    if n in ("Song Delay", "Preset Load"): continue             # as long as the device holds the notes back; a program change
     if n not in start: n.startswith("SFZ ") or bad.append("%s isn't sent on load" % n)
     elif n.startswith("SFZ "): bad.append("a path is sent, but no file was chosen")
     elif n == "Cutoff Hz": pass                # the lowest value in the plugin means "use Cutoff" (sets from before 1.0.8)
@@ -43,7 +43,7 @@ for i, b in d.box.items():
         want = x + (info[n][0] if "parameter_enum" in v else 0)
         # a menu may leave out the plugin's first entries
         if abs(p - want) > 2e-3 * max(1, abs(want)) and not (n in ("Uni Rate",) and p == want + 1): bad.append("%s = %g arrives as %g" % (ln, x, p)); break
-missing = [n for n in sent & set(info) - seen if not re.match(r"L\d P\d\d$|SFZ \d+$", n)]
+missing = [n for n in sent & set(info) - seen if not re.match(r"L\d P\d\d$|SFZ \d+$|Preset (Write|Load)$", n)]
 if missing: bad.append("sent, but not by a control: %s" % missing[:5])
 print("%d controls: ranges and defaults compared" % len(seen))
 for b in bad[:40]: print("FAIL:", b)

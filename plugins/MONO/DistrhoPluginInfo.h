@@ -22,6 +22,9 @@
 #define DISTRHO_PLUGIN_WANT_FULL_STATE 1
 #define DISTRHO_PLUGIN_WANT_TIMEPOS    1   // host tempo + song position for the Osc 2 Detune beat sync
 
+// VST3: how many of the last parameters come first in the list the host sees (Preset Write, Preset Load), see tools/patch_dpf.py
+#define MONO_LISTED_FIRST              2
+
 #define DISTRHO_PLUGIN_VST3_CATEGORIES "Instrument|Drum"
 #define DISTRHO_PLUGIN_CLAP_FEATURES   "instrument", "drum-machine", "synthesizer", "mono"
 #define DISTRHO_PLUGIN_LV2_CATEGORY    "lv2:InstrumentPlugin"

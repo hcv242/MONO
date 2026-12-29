@@ -252,3 +252,26 @@ class Device:
             else: raise SystemExit("not simulated: " + b["text"])
         elif op in ("append", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
         else: raise SystemExit("not simulated: " + b["text"])
+
+class Plugin:
+    """what the device's values do in the plugin (DevicePresets in MonoPresets.hpp), all of them 0..1"""
+    def __init__(self): self.now = {}; self.last = {}; self.slot = {}; self.file = {}; self.hold = False; self.called = 0; self.n = 0; self.writes = 0
+    def take(self, d):
+        """what was sent since the last call; returns how many values"""
+        n = 0
+        for k, x in d.take():
+            n += 1
+            if k == "Preset Write":
+                v = round(x * 66); self.hold = v > 0
+                if v > 1:
+                    self.writes += 1
+                    for s in range(1, 33) if v == 66 else [(v - 2) % 32 + 1]: 
+                        if v < 66 or s not in self.slot: self.slot[s] = dict(self.last); self.file[s] = 34 <= v < 66
+            elif k == "Preset Load":
+                v = round(x * 64)
+                if v and v != self.called:
+                    self.called = v; s = (v - 1) % 32 + 1
+                    if s in self.slot: self.now.update({a: b for a, b in self.slot[s].items() if self.file[s] or not a.startswith("SFZ ")})
+            elif self.hold and k != "Song Delay": self.last[k] = x
+            else: self.now[k] = x
+        return n

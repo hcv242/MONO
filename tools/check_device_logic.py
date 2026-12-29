@@ -131,6 +131,55 @@ have.clear(); d = Device(P, kept_).start(); check(sent(d) >= 120 and path() == B
 check(pick(d, "/" + "x" * 300) == 0 and path() == A, "a path that is too long is sent"); check(pick(d, "/" + "é" * 119 + "x") == 120 and len(path()) == 121, "240 bytes don't fit")
 print("SFZ file: checked"); Device._send = keep
 
+# ---- the presets inside the plugin: written when the set has loaded and after a save, called by a program change with a single value
+import random; random.seed(5)
+from maxsim import Plugin
+def panel(d):
+    """what the panel stands for: every control, sent by a push to another plugin"""
+    d.take(); d.out(push, 1, "bang"); q = Plugin(); q.take(d); return q.now
+def far(a, b, path=True): return [k for k in b if (path or not k.startswith("SFZ ")) and k != "Song Delay" and abs(a.get(k, -9) - b[k]) > 1e-6]
+d = Device(P).start(); push = [i for i, t in d.T.items() if t == ["t", "b", "b"] and len(d.W.get((i, 1), ())) > 50 and any(d.box[k].get("text", "").startswith("pattr sfzfile") for k, _ in d.W.get((i, 1), ()))]
+assert len(push) == 1; push = push[0]; pl = Plugin(); pl.take(d); midi = d.find("midiin")[0]
+if sorted(pl.slot) != list(range(1, 33)) or pl.writes != 1: bad.append("a new device writes %d presets" % pl.writes)
+saved_ = {}
+for s in (1, 2, 3, 5, 8, 13, 21, 32):
+    for n in random.sample(NEW, 40): lo, hi = lim[n]; x = random.uniform(lo, hi); d.set(n, round(x) if isinstance(start[n], int) else x)
+    for l in range(1, 9): d.set("L%d Rate" % l, random.randrange(8)); d.set("L%d Bipolar" % l, random.randrange(2)); d.out(d.name["LFO Turn Left"], 0, "bang"); d.set("LFO Tab", l - 1)
+    if s in (5, 21): d.dialog = "/x/File %d.sfz" % s; d.out(d.name["SFZ Load"], 0, "bang")
+    d.flush(); pl.take(d); w = pl.writes; d.out(save, 0, [s]); d.flush(); pl.take(d); saved_[s] = panel(d); pl.take(d)
+    if pl.writes != w + 1 or pl.hold: bad.append("saving preset %d writes %d" % (s, pl.writes - w))
+    if far(pl.slot[s], saved_[s]) or far(pl.now, saved_[s]): bad.append("preset %d in the plugin differs: %s" % (s, (far(pl.slot[s], saved_[s]) + far(pl.now, saved_[s]))[:4]))
+def change(d, n): d.out(midi, 0, [192]); d.out(midi, 0, [n - 1])
+def play(d, pl, what):
+    d.flush(); pl.take(d); most = 0
+    for k in range(200):                                                # one for every note: the plugin has the preset at once, for one value
+        s = random.choice(list(saved_)); change(d, s); most = max(most, pl.take(d))
+        if far(pl.now, saved_[s], pl.file[s]): bad.append("%s: preset %d isn't there: %s" % (what, s, far(pl.now, saved_[s], pl.file[s])[:4])); break
+    if most != 1: bad.append("%s: a program change sends %d values" % (what, most))
+    d.flush(); pl.take(d); now = panel(d); pl.take(d)
+    if far(now, saved_[s], pl.file[s]) or d.S[d.name["Preset Slot"]]["v"] != s: bad.append("%s: the panel doesn't show preset %d: %s" % (what, s, far(now, saved_[s], pl.file[s])[:4]))
+    if far(pl.now, now): bad.append("%s: the plugin differs from the panel" % what)
+play(d, pl, "after saving")
+k_ = keep_(d); d = Device(P, k_).start(); pl = Plugin(); pl.take(d)
+if pl.writes != 1 + len(saved_): bad.append("opening the set writes %d presets, not %d" % (pl.writes, 1 + len(saved_)))
+for s in saved_:
+    if far(pl.slot[s], saved_[s], pl.file[s]) or (s in (5, 21)) > pl.file[s]: bad.append("after opening the set preset %d in the plugin differs: %s" % (s, far(pl.slot[s], saved_[s])[:4]))
+play(d, pl, "after opening the set")
+def steps(d, until):                                                    # like flush(), but stops there
+    while d.Q and min(q[2] for q in d.Q) <= until:
+        q = min(d.Q, key=lambda q: q[2]); d.Q.remove(q); d.now = max(d.now, q[2]); d.out(q[0], 0, q[1])
+    d.now = until
+all_ = [i for i in d.find("0") if any(d.T.get(k, [""])[:3] == ["gate", "2", "1"] for k, _ in d.W.get((i, 0), ()))][0]
+for at in list(range(0, 3000, 97)):                                      # a program change, and a knob, while the presets are being written
+    d.flush(); pl.take(d); t0 = d.now; d.out(all_, 0, [0]); steps(d, t0 + at); pl.take(d); s = random.choice(list(saved_)); change(d, s); pl.take(d)
+    if far(pl.now, saved_[s], pl.file[s]): bad.append("a program change %d ms after the writing began has no effect" % at)
+    d.set("Cutoff Hz", 200 + at); steps(d, d.now + 30); d.flush(); pl.take(d); now = panel(d); pl.take(d)
+    if far(pl.now, now) or far(now, saved_[s], pl.file[s]) or pl.hold: bad.append("%d ms after the writing began: %s, panel %s" % (at, far(pl.now, now)[:3], far(now, saved_[s], pl.file[s])[:3]))
+for l in range(1, 9):                                                   # what the pattr gives back late isn't sent again
+    i = d.find("pattr lfo%ddata" % l)[0]; d.flush(); d.take(); d.out(i, 0, d.S[i]["v"]); d.flush()
+    if d.take(): bad.append("LFO %d is sent again when its pattr answers" % l)
+print("presets inside the plugin: checked")
+
 # ---- PHASE: 0 reads FREE, from there on degrees + 1
 d = Device(P).start(); d.flush(); r = box[d.name["Osc Phase"]]["presentation_rect"]; texts = []
 lab = [i for i, b in box.items() if b["maxclass"] == "live.comment" and b.get("presentation") and abs(b["presentation_rect"][0] - (r[0] - 10)) < .1 and abs(b["presentation_rect"][1] - (r[1] + 25.2)) < .1]
@@ -153,10 +202,16 @@ if len(new.name) != sum("varname" in b for b in box.values()): bad.append("a scr
 
 # ---- what is in view, in every combination of open panels and in turn every tab
 width0 = P["devicewidth"]; d = Device(P).start()
-btn = sorted((n for n in d.name if n.endswith(" Open")), key=lambda n: box[d.name[n]]["presentation_rect"][1])
+btn = sorted((n for n in d.name if n.endswith(" Open")), key=lambda n: box[d.name[n]]["presentation_rect"][0])
 frames = sorted((n for n, i in d.name.items() if box[i]["maxclass"] == "panel" and box[i].get("rounded") == 4 and box[i]["presentation_rect"][0] >= width0
                  and box[i].get("presentation")), key=lambda n: box[d.name[n]]["presentation_rect"][0])
 if len(frames) != len(btn): bad.append("%d buttons but %d panels" % (len(btn), len(frames)))
+order = [b["box"]["id"] for b in P["boxes"]]                              # the first is in front
+for n in btn:
+    r = box[new.name[n]]["presentation_rect"]
+    for i in order[:order.index(new.name[n])]:
+        q = box[i].get("presentation") and box[i]["maxclass"] == "panel" and box[i]["presentation_rect"]
+        if q and q[0] < r[0] + r[2] and r[0] < q[0] + q[2] and q[1] < r[1] + r[3] and r[1] < q[1] + q[3]: bad.append("%s is behind a panel" % n)
 fixed = {i: list(b["presentation_rect"]) for i, b in box.items() if b.get("presentation") and not b.get("varname")}
 KINDS = LIVE + ("umenu", "function", "textedit", "lcd")
 def view():

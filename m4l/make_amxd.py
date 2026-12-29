@@ -555,8 +555,9 @@ def env_page(x, prefix, a_def, d_def, r_def, ac_def, dc_def, d_max, d_inf=False)
             label(t, [x + 6 + 2 * STEP, 114 + 10 * k, 82, 12], size=7.5, color=hexc("5A5A56"))
 
 # background
-PW = 100          # PRESET module width (between DRIVE and OUT)
-OX = PW + 4       # OUT, the ENV fold and ENVELOPES move right by the PRESET module
+PW = 100          # PRESET module width (between FILTER and DRIVE)
+PRESET_X = 328 + DX
+OX = PW + 4       # DRIVE, OUT and the panels move right by the PRESET module
 ROW1_Y, ROW2_Y = 50, 105
 CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
 NOT_IN_PRESETS = ["Note Delay", "Preset Slot"]   # device controls, not part of the sound (fold_module adds its buttons)
@@ -761,7 +762,8 @@ VST_NAMES["Filter Route"] = "Filt Route"
 cycle_box("Filter Route", "Flt Route", ["Serial", "Parallel"], ["SERIAL: 1 INTO 2", "PARALLEL: 1 + 2"], 0, [x + 6, KEY_Y, w - 12, 12], 4200, 700)
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
-x = 328 + DX; w = 86
+section("PRESET", PRESET_X, PW)                 # what is in it comes further down, with the preset code
+x = 328 + DX + OX; w = 86
 section("DRIVE", x, w)
 dt = menu("Drive Type", "DrvType", ["Tanh", "Diode", "Tube", "Tape", "Fuzz", "Scream", "Trafo", "Hard", "Fold", "Rect"], 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(dt, 10, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
@@ -794,16 +796,16 @@ for opt in range(2):
     mm = message("set %s" % DPOS[opt], 3050, 800 + opt * 25, 80)
     connect(dsl, opt, mm, 0); connect(mm, 0, dlab, 0)
 
-# 5 ── OUT module: VOL over REMOVE MUD, phase next to VOL, ENV fold in the header
+# 5 ── OUT module: VOL over REMOVE MUD, phase in the header
 x = 418 + DX + OX; w = 68
-OK_ = x + 8                                   # knob column
+OK_ = x + (w - K) / 2.0
 section("OUT", x, w)
 knob_at(OK_, ROW1_Y, "Output", "Vol", -24, 12, 0, 0, "VOL", 4)
 phase_button("Output Phase", "OPhase", x + 45, 9.5)
 # bell fixed at the plugin defaults (300 Hz, Q 1); only the cut depth is exposed
 knob_at(OK_, ROW2_Y, "Bell Gain", "Mud", -24, 0, 0, 0, "MUD", 4)
 
-# ── fold modules: panels to the right of OUT that a button in OUT's right column opens and closes (ENV, MOD, ...).
+# ── fold modules: panels to the right of OUT that a button at the bottom of PRESET opens and closes (ENV, MOD, ...).
 # Any combination can be open; the open ones sit side by side in the order they are created here. The device gets
 # wider by live.thisdevice's setwidth, and each panel's boxes are moved by thispatcher ("script sendbox NAME
 # presentation_rect x y w h"). A closed panel is parked far to the right, so it can't be seen or clicked.
@@ -817,19 +819,18 @@ FOLD_PARK = 6000                # how far right a closed panel is parked
 folds = []                      # dicts: button id, x (as drawn), w (with the gap), first / last index in boxes
 def fold_module(text, longname, shortname, width):
     k = len(folds)
-    bw, bh = 12, 40                     # room for three buttons (four: 29, every 32)
-    bx, by = 418 + DX + OX + 51, 30 + k * 43
-    b = add({"maxclass": "live.text", "varname": longname, "mode": 1, "text": "", "texton": "",
+    bw, bh = 28, 16                     # room for three buttons
+    bx, by = PRESET_X + 6 + k * 30, 147
+    b = add({"maxclass": "live.text", "varname": longname, "mode": 1, "text": text, "texton": text,
              "patching_rect": [20 + k * 160, 700, 30, 40], "presentation": 1, "presentation_rect": [bx, by, bw, bh],
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
-             "fontname": FONT, "fontsize": 13.0,
+             "fontname": FONT, "fontsize": 9.5,
              "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,   # orange = open
              "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
              "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
              "saved_attribute_attributes": {"valueof": {"parameter_longname": longname, "parameter_shortname": shortname,
                  "parameter_type": 2, "parameter_mmin": 0, "parameter_mmax": 1, "parameter_enum": ["closed", "open"],
                  "parameter_initial": [0], "parameter_initial_enable": 1, "parameter_invisible": 1}}})   # closed by default
-    vletters(text, bx, by, bh)
     # no bang into the button on load: a bang flips a live.text toggle (that caused an open-then-close flash).
     # Live outputs the stored value itself when the device loads, which lays the panels out.
     x = COLLAPSED_W + sum(f["w"] for f in folds)
@@ -1177,6 +1178,8 @@ lfo_ctrls = []                                 # their ids, for the preset code
 LFO_RECALL, LFO_FAST, LFO_SAVE, LFO_LIST = [], [], [], []       # per LFO: takes a stored list (main thread; MIDI thread), takes a number and gives it back
                                                # with the 69 values behind it (from LFO_LIST)
 LFO_PAT = []
+LFO_KEEP = {}                                  # an LFO's points -> a bang into this gives them once more, to the plugin only
+LFO_NEW = []                                   # per LFO: a bang, and its next list is sent even if it was the last one
 LFO_OPEN = []                                  # per LFO: gives its points while its tab is chosen
 LFO_DEFAULTS = []
 for l in range(LFOS):
@@ -1225,9 +1228,12 @@ for l in range(LFOS):
     ST = newobj("t b l b", X + 900, Y + 235, 60, outs=3, outtype=["bang", "", "bang"])
     SOFF = message("0", X + 1050, Y + 235, 30); SON = message("1", X + 1090, Y + 235, 30)
     SO = newobj("gate 1 1", X + 900, Y + 290, 60, ins=2)          # closed while the pattr is written from here
-    SL = newobj("t l l", X + 900, Y + 315, 50, outs=2)
+    SL = newobj("t l l l l", X + 900, Y + 315, 60, outs=4)
     SN = newobj("zl len", X + 960, Y + 340, 60, ins=2, outs=2)
-    SE = newobj("== %d" % LFO_POINTS, X + 960, Y + 365, 60, ins=2, outtype=["int"])
+    # what it gives back late, after it was written from here, is not news: neither the points it was given nor those there are now
+    SE = newobj("expr ($i1 == %d) && ($i2 == 0) && ($i3 == 0)" % LFO_POINTS, X + 960, Y + 365, 180, ins=3, outtype=["int"])
+    SW1 = newobj("zl compare", X + 1040, Y + 340, 70, ins=2, outs=2, outtype=["int", ""]); SW2 = newobj("zl compare", X + 1130, Y + 340, 70, ins=2, outs=2, outtype=["int", ""])
+    connect(ST, 1, SW1, 1); connect(PT, 3, SW2, 1); connect(SL, 3, SW1, 0); connect(SW1, 0, SE, 1); connect(SL, 2, SW2, 0); connect(SW2, 0, SE, 2)
     SR = newobj("gate 1 0", X + 900, Y + 390, 60, ins=2)
     connect(PT, 2, SQ, 0); connect(SQ, 0, SG, 1); connect(SG, 0, SC, 0); connect(SC, 0, ST, 0)
     connect(ST, 2, SOFF, 0); connect(SOFF, 0, SO, 0); connect(ST, 1, LP, 0); connect(ST, 0, SON, 0); connect(SON, 0, SO, 0)
@@ -1271,7 +1277,8 @@ for l in range(LFOS):
     connect(FL, 1, FC, 1); connect(FL, 0, FS, 0); connect(FS, 1, PV, 0); connect(FS, 0, FU, 0)
     for k, i in zip(_at, ids):
         connect(FU, k, CTRL_PATH[i][1], 0); connect(CTRL_PATH[i][0], 0, FX, 0)
-    connect(PG, 0, FX, 0); connect(FX, 0, FC, 1)
+    LFO_KEEP[PK] = newobj("zl reg", X + 300, Y + 130, 50, ins=2, outs=2); connect(PT, 3, LFO_KEEP[PK], 1); connect(LFO_KEEP[PK], 0, PG, 1)
+    connect(PG, 0, FX, 0); connect(FX, 0, FC, 1); LFO_NEW.append(FX)
     CTRL_PATH[PK] = (PG, PV)
     LFO_FAST.append(FT)
 # ---- the two arrows turn the shape, one line of the grid at a time. Each turn starts from the shape as it was drawn (RBASE; a drawn,
@@ -1459,8 +1466,7 @@ CURI = pobj("i 1", 700, 30, 40, ins=2, outs=1, outtype=["int"])
 connect(CUR, 0, CURI, 1)
 
 # -- UI
-x = 418 + DX; w = PW
-section("PRESET", x, w)
+x = PRESET_X; w = PW                           # (its background was drawn with DRIVE, under the panels' buttons)
 MENU_STYLE = {"fontname": FONT, "fontsize": 9.0, "bgcolor": SLATE, "bgfillcolor_type": "color",
               "bgfillcolor_color": SLATE, "textcolor": INK, "color": INK, "elementcolor": SLATE_HI,
               "arrow": 1, "rounded": 0, "pattrmode": 0}
@@ -1478,11 +1484,11 @@ SAVEM = add(dict({"maxclass": "umenu", "patching_rect": [PX0 + 500, PY0 + 500, 1
                   "presentation_rect": [x + 6, 88, w - 12, 17], "numinlets": 1, "numoutlets": 3,
                   "outlettype": ["int", "", ""], "parameter_enable": 0, "items": []}, **MENU_STYLE))
 _restyle(SAVEM, bgcolor=ORANGE, bgfillcolor_color=ORANGE, elementcolor=ORANGE, items=["SAVE", "TO", "…"])
-STATUS = label("", [x + 4, 110, w - 8, 13], size=8.5)
+STATUS = label("", [x + 4, 106, w - 8, 13], size=8.5)
 # version numbers: this device's own, and that of the plugin it has loaded (the two should be the same)
-label("DEVICE " + VERSION, [x + 4, 122, w - 8, 13], size=8.0)
-PLUGV = label("PLUGIN ?", [x + 4, 133, w - 8, 13], size=8.0)     # stays "?" with a plugin older than 1.0.1, or none
-label("PRG CHG 0–31", [x + 4, 147, w - 8, 13], size=7.5, color=hexc("5A5A56"))
+label("DEVICE " + VERSION, [x + 4, 116, w - 8, 13], size=8.0)
+PLUGV = label("PLUGIN ?", [x + 4, 125, w - 8, 13], size=8.0)     # stays "?" with a plugin older than 1.0.1, or none
+label("PRG CHG 0–31", [x + 4, 134, w - 8, 13], size=7.5, color=hexc("5A5A56"))
 
 # The plugin's version is in the name of its last parameter ("MONO 1.0.1"). Once the plugin has loaded, "params"
 # makes vst~ send every parameter name out its sixth-from-right outlet (2 here); the one that matches sets the label.
@@ -1857,7 +1863,7 @@ SFONE = smsg("1", 300, 360, 30); SFSVG = sobj("gate 1 0", 300, 385, 60, ins=2); 
 connect(SFGT, 3, SFONE, 0); connect(SFONE, 0, SFSVG, 0); connect(SFGT, 2, SFPK, 1); connect(SFSVG, 0, SFPK, 0)
 SFSP = sobj("strippath", 60, 360, 70); SFFS = sobj("fromsymbol", 60, 385, 80); SFSET = sobj("prepend set", 60, 410, 80)                 # its name in the title bar
 connect(SFGT, 1, SFSP, 0); connect(SFSP, 0, SVFILE, 1); connect(SFSP, 0, SFFS, 0); connect(SFFS, 0, SFSET, 0); connect(SFSET, 0, SFNAME, 0)
-SFTT = sobj("t b b", 0, 410, 40, outs=2, outtype=["bang", "bang"]); connect(SFGT, 0, SFTT, 0); connect(SFTT, 1, SFBYTES, 0)
+SFTT = sobj("t b b", 0, 410, 40, outs=2, outtype=["bang", "bang"]); connect(SFGT, 0, SFTT, 0); 
 SFZ_BYTES = 240
 SFPAD = sobj("zl join @zlmaxsize 512", 160, 435, 140, ins=2, outs=2); SFCUT = sobj("zl slice %d @zlmaxsize 512" % SFZ_BYTES, 160, 460, 170, ins=2, outs=2)
 SFNUL = smsg(" ".join(["0"] * SFZ_BYTES), 340, 435, 200); SFLB = sobj("loadbang", 340, 410, 60, outtype=["bang"])
@@ -1934,37 +1940,111 @@ connect(PCDAT, 1, PCOFF, 0); connect(PCOFF, 0, PCGATE, 0)            # any other
 connect(PCDAT, 0, PCGATE, 1)                                         # data bytes pass only after 0xCn
 connect(PCGATE, 0, PCTB, 0)
 connect(PCTB, 1, PCOFF2, 0); connect(PCOFF2, 0, PCGATE, 0)
-# Sound first, on the MIDI thread, so it is in place before the note (notes wait 3 ms): the preset's values go
-# from a second view of the same coll straight into each control's converter -> plugin. The knobs, menus, NAME
-# and menu follow on the main thread (deferlow), with the control -> plugin gates closed, so that update never
-# resends anything to the plugin (a newer program change may already have played).
-PCT = pobj("t i i", 1600, 590, 50, ins=1, outs=2, outtype=["int", "int"])
-HPCOLL = pobj("coll ---monopresets", 1700, 615, 130, ins=1, outs=4, outtype=["", "", "", "bang"])
-HPSL = pobj("zl slice 1", 1700, 640, 70, ins=2, outs=2)
-HPUNP = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 1700, 665, 600, ins=1, outs=NV)
+# The plugin holds the presets too (DevicePresets in MonoPresets.hpp), so here, on the MIDI thread, a program change is one value: Preset Load,
+# 1..32 or 33..64 in turn, so that the same preset twice in a row are two different values. It is there before the note, which waits 3 ms.
+# The controls follow on the main thread once no program change has come for 300 ms, with the control -> plugin gates closed. When it has
+# been quiet for longer, every control is sent once (PUSH), so that the plugin and the panel agree whatever happened.
+UX, UY = 14000, 300                            # patcher-side area
+def uobj(text, dx, dy, w=110, ins=1, outs=1, outtype=None): return newobj(text, UX + dx, UY + dy, w, ins=ins, outs=outs, outtype=outtype)
+def umsg(text, dx, dy, w=30): return message(text, UX + dx, UY + dy, w)
+PCT = pobj("t b i i i i", 1600, 590, 80, ins=1, outs=5, outtype=["bang", "int", "int", "int", "int"])
+PCNOW = pobj("i 1", 1750, 615, 40, ins=2, outtype=["int"])           # the last preset that was called
+PCNEW = pobj("i 0", 1850, 660, 40, ins=2, outtype=["int"])           # 1: the panel doesn't show it yet
+PCONE = pmsg("1", 1850, 615, 30); PCZERO = pmsg("0", 1890, 615, 30)
+PCSET = pobj("t i b", 1600, 640, 40, outs=2, outtype=["int", "bang"]); PCFLIP = pobj("i 0", 1680, 665, 40, ins=2, outtype=["int"]); PCNOT = pobj("expr 1 - $i1", 1680, 690, 80, outtype=["int"])
+PCVAL = pobj("expr ($i1 + 32 * $i2) / 64.", 1600, 715, 170, ins=2, outtype=["float"]); PCSEND = pobj('prepend "Preset Load"', 1600, 740, 130)
 connect(PCTB, 0, PCRNG, 0); connect(PCRNG, 0, PCADD, 0); connect(PCADD, 0, PCT, 0)
-for _q in lfo_query(1100, LFO_FAST): connect(PCT, 1, _q, 0)
-connect(PCT, 1, HPCOLL, 0); connect(HPCOLL, 0, HPSL, 0); connect(HPSL, 1, HPUNP, 0)
-# only values that differ from what the plugin has now are sent ([change] per control, kept in step with
-# everything that reaches the plugin through the control's gate)
-for k, (bid, _, isint) in enumerate(_ctrls):
-    if bid not in CTRL_PATH: continue          # Filter Type: not a plugin parameter
-    g, e = CTRL_PATH[bid]
-    ch = pobj("change -99999" + ("" if isint else "."), 2000 + (k % 8) * 140, 1500 + (k // 8) * 60, 100, ins=1, outs=3)
-    st = pobj("prepend set", 2000 + (k % 8) * 140, 1525 + (k // 8) * 60, 80)
-    connect(HPUNP, k, ch, 0); connect(ch, 0, e, 0)
-    connect(g, 0, st, 0); connect(st, 0, ch, 0)
-PCDEF = pobj("qlim 40", 1600, 615, 60, ins=2, outs=1)   # main thread, at most every 40 ms, latest preset only
-UIT = pobj("t b i b", 1600, 700, 60, ins=1, outs=3, outtype=["bang", "int", "bang"])
-UICLOSE = pmsg("0", 1660, 725, 30); UIOPEN = pmsg("1", 1600, 725, 30)
-connect(PCT, 0, PCDEF, 0); connect(PCDEF, 0, UIT, 0)
-connect(UIT, 2, UICLOSE, 0)
-connect(UIT, 1, RC, 0)
-connect(UIT, 0, UIOPEN, 0)
-_all = {c[0] for c in _ctrls} | {i for ids in lfo_ctrls for i in ids} | {b for b in CTRL_PATH if b not in {q["box"]["id"] for q in boxes if q["box"].get("parameter_enable")}}   # and the LFOs' points
+connect(PCT, 4, PCNOW, 1); connect(PCT, 3, PCONE, 0); connect(PCONE, 0, PCNEW, 1); connect(PCT, 2, PCSET, 0)
+connect(PCSET, 1, PCFLIP, 0); connect(PCFLIP, 0, PCNOT, 0); connect(PCNOT, 0, PCFLIP, 1); connect(PCNOT, 0, PCVAL, 1); connect(PCSET, 0, PCVAL, 0)
+connect(PCVAL, 0, PCSEND, 0); connect(PCSEND, 0, VST, 0)
+PCMENU = pobj("qlim 100 @defer 1", 1950, 615, 110, ins=2); connect(PCT, 1, PCMENU, 0); connect(PCMENU, 0, RCSHOW, 0)     # the menu shows the number meanwhile
+# the panel. While presets are being written to the plugin it waits
+PCWAIT = pobj("delay 300", 1600, 790, 70, ins=2, outtype=["bang"]); PCDL = pobj("deferlow", 1600, 815, 60); PCFREE = pobj("gate 2 1", 1600, 840, 60, ins=2, outs=2)
+UIT = pobj("t b b b b", 1600, 870, 70, outs=4, outtype=["bang"] * 4)
+UICLOSE = pmsg("0", 1680, 895, 30); UIOPEN = pmsg("1", 1600, 895, 30)
+PUWAIT = pobj("delay 1200", 1750, 895, 70, ins=2, outtype=["bang"]); PUDL = pobj("deferlow", 1750, 920, 60); PUFREE = pobj("gate 2 1", 1750, 945, 60, ins=2, outs=2)
+PUNEW = pobj("sel 0", 1850, 945, 50, ins=2, outs=2, outtype=["bang", ""])
+connect(PCT, 0, PCWAIT, 0); connect(PCWAIT, 0, PCDL, 0); connect(PCDL, 0, PCFREE, 1); connect(PCFREE, 1, PCWAIT, 0); connect(PCFREE, 0, UIT, 0)
+connect(UIT, 3, PCZERO, 0); connect(PCZERO, 0, PCNEW, 1); connect(UIT, 3, UICLOSE, 0); connect(UIT, 2, PCNOW, 0); connect(PCNOW, 0, RC, 0); connect(UIT, 1, UIOPEN, 0); connect(UIT, 0, PUWAIT, 0)
+# PUSH: every control once more. A toggle flips with a bang, so a copy of its value is sent. If a program change came in the meantime,
+# what was sent is the preset before: call the new one again
+PUSH = pobj("t b b", 1950, 970, 40, outs=2, outtype=["bang", "bang"]); PUASK = pobj("sel 1", 1950, 1020, 50, ins=2, outs=2, outtype=["bang", ""]); PUNOW = pobj("i 1", 1950, 1045, 40, ins=2, outtype=["int"])
+PUNEWG = pobj("gate 2 1", 1850, 1000, 60, ins=2, outs=2)             # what the answer of PCNEW is for: 1 = quiet for long, 2 = after a push
+PUG1 = pmsg("1", 1780, 975, 30); PUG2 = pmsg("2", 2010, 995, 30); PUGT = pobj("t b b", 1750, 970, 40, outs=2, outtype=["bang", "bang"]); PUGU = pobj("t b b", 1950, 995, 40, outs=2, outtype=["bang", "bang"])
+connect(PUWAIT, 0, PUDL, 0); connect(PUDL, 0, PUFREE, 1); connect(PUFREE, 0, PUGT, 0); connect(PUGT, 1, PUG1, 0); connect(PUG1, 0, PUNEWG, 0); connect(PUGT, 0, PCNEW, 0)
+connect(PCNEW, 0, PUNEWG, 1); connect(PUNEWG, 0, PUNEW, 0); connect(PUNEW, 0, PUSH, 0)
+connect(PUSH, 0, PUGU, 0); connect(PUGU, 1, PUG2, 0); connect(PUG2, 0, PUNEWG, 0); connect(PUGU, 0, PCNEW, 0); connect(PUNEWG, 1, PUASK, 0); connect(PUASK, 0, PUNOW, 0); connect(PCADD, 0, PUNOW, 1); connect(PUNOW, 0, PCSET, 0)
+_kind = {q["box"]["id"]: q["box"]["maxclass"] for q in boxes}
 for bid, (g, _) in CTRL_PATH.items():
-    if bid in _all:
-        connect(UICLOSE, 0, g, 0); connect(UIOPEN, 0, g, 0)
+    connect(UICLOSE, 0, g, 0); connect(UIOPEN, 0, g, 0)
+    if _kind[bid] == "live.text":
+        _i = uobj("i 0", 1500 + len(boxes) % 40 * 45, 0, 40, ins=2, outtype=["int"]); connect(bid, 0, _i, 1); connect(PUSH, 1, _i, 0); connect(_i, 0, g, 1)
+    else: connect(PUSH, 1, LFO_KEEP.get(bid, bid), 0)
+SFGATE = sobj("gate 1 1", 60, 435, 60, ins=2); connect(SFTT, 1, SFGATE, 1); connect(SFGATE, 0, SFBYTES, 0)            # the path of the SFZ file as well
+connect(UICLOSE, 0, SFGATE, 0); connect(UIOPEN, 0, SFGATE, 0); connect(PUSH, 1, SFP, 0)
+
+# -- writing the presets to the plugin, on the main thread: all of them once the set has loaded or the sound engine started, one after it was
+# saved. "Preset Write" 1 tells the plugin that what follows is not for the sound; then come a preset's values, its LFOs and its file, and
+# "Preset Write" n + 1 (n + 33 with a file) stores them. Only presets that are something else than the default sound are
+# written; it comes last, for all the others (66). In between it waits longer than an audio buffer lasts. At the end 0, and the controls are sent again.
+UGAP = 80
+UREQ = uobj("gate 2 1", 0, 0, 60, ins=2, outs=2)                      # a number: 0 = all, 1..32. While it is writing: all of them once more, afterwards
+UAGAIN = uobj("i 0", 200, 60, 40, ins=2, outtype=["int"]); UATB = uobj("t b", 200, 25, 30, outtype=["bang"]); UA1 = umsg("1", 240, 40); UA0 = umsg("0", 280, 40)
+UST = uobj("t b i i b", 0, 30, 70, outs=4, outtype=["bang", "int", "int", "bang"])
+UBUSY = umsg("2", 400, 40); UIDLE = umsg("1", 440, 40)
+UEND = uobj("expr $i1 + ($i1 == 0) * %d" % (PRESET_SLOTS + 1), 100, 60, 90, outtype=["int"]); UBEG = uobj("expr max($i1\\, 1)", 40, 75, 90, outtype=["int"]); UN = uobj("i 0", 0, 100, 40, ins=2, outtype=["int"])
+UWR = uobj("expr $i1 / 66.", 500, 60, 80, outtype=["float"]); UWP = uobj('prepend "Preset Write"', 500, 90, 130); UHOLD = umsg("1", 500, 30); UDONE = umsg("0", 540, 30)
+UD1 = uobj("delay %d" % UGAP, 0, 65, 60, ins=2, outtype=["bang"]); UL1 = uobj("deferlow", 0, 82, 60)
+connect(UREQ, 1, UATB, 0); connect(UATB, 0, UA1, 0); connect(UA1, 0, UAGAIN, 1); connect(UREQ, 0, UST, 0)
+connect(UST, 3, UBUSY, 0); connect(UST, 3, UICLOSE, 0); connect(UST, 3, UA0, 0); connect(UA0, 0, UAGAIN, 1); connect(UST, 3, UHOLD, 0); connect(UHOLD, 0, UWR, 0); connect(UWR, 0, UWP, 0); connect(UWP, 0, VST, 0)
+for _m in (UBUSY, UIDLE): connect(_m, 0, UREQ, 0); connect(_m, 0, PCFREE, 0); connect(_m, 0, PUFREE, 0)
+connect(UST, 2, UEND, 0); connect(UST, 1, UBEG, 0); connect(UBEG, 0, UN, 1); connect(UST, 0, UD1, 0); connect(UD1, 0, UL1, 0); connect(UL1, 0, UN, 0)
+# number UN: past the end, the defaults (33), or a preset
+UT = uobj("t i i", 0, 125, 40, outs=2, outtype=["int", "int"]); UGO = uobj("expr ($i1 <= $i2) + 1", 100, 145, 130, ins=2, outtype=["int"]); UG = uobj("gate 2 1", 0, 170, 60, ins=2, outs=2)
+connect(UEND, 0, UGO, 1); connect(UN, 0, UT, 0); connect(UT, 1, UGO, 0); connect(UGO, 0, UG, 0); connect(UT, 0, UG, 1)
+US0 = uobj("sel %d" % (PRESET_SLOTS + 1), 60, 200, 40, ins=2, outs=2, outtype=["bang", ""])
+connect(UG, 1, US0, 0)
+HPUNP = uobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 0, 420, 600, ins=1, outs=NV)
+for k, (bid, _, _) in enumerate(_ctrls): connect(HPUNP, k, CTRL_PATH[bid][1], 0)
+UQ = uobj("i", 700, 400, 40, ins=2, outtype=["int"])                   # a preset's LFOs (100: there is none, so the default ones)
+for _q in lfo_query(1100, LFO_FAST): connect(UQ, 0, _q, 0)
+UCOM = uobj("i 0", 300, 450, 40, ins=2, outtype=["int"])               # what Preset Write will be
+UD2 = uobj("delay %d" % UGAP, 200, 450, 60, ins=2, outtype=["bang"]); UL2 = uobj("deferlow", 200, 475, 60); UT2 = uobj("t b b", 200, 500, 40, outs=2, outtype=["bang", "bang"])
+UD3 = uobj("delay %d" % UGAP, 200, 525, 60, ins=2, outtype=["bang"]); UL3 = uobj("deferlow", 200, 550, 60)
+connect(UD2, 0, UL2, 0); connect(UL2, 0, UT2, 0); connect(UT2, 1, UCOM, 0); connect(UCOM, 0, UWR, 0); connect(UT2, 0, UD3, 0); connect(UD3, 0, UL3, 0)
+UINC = uobj("i 0", 60, 575, 40, ins=2, outtype=["int"]); UPL = uobj("+ 1", 60, 600, 40, ins=2, outtype=["int"]); UNX = uobj("t b i", 60, 625, 40, outs=2, outtype=["bang", "int"]); UL4 = uobj("deferlow", 60, 650, 60)
+connect(UN, 0, UINC, 1); connect(UL3, 0, UINC, 0); connect(UINC, 0, UPL, 0); connect(UPL, 0, UNX, 0); connect(UNX, 1, UN, 1); connect(UNX, 0, UL4, 0); connect(UL4, 0, UN, 0)
+# the defaults. The LFOs compare with what was sent last (FC): from here on with nothing, the plugin may be a new one
+UZ = uobj("t b b b b b", 60, 230, 80, outs=5, outtype=["bang"] * 5); UZV = umsg(DEFAULT_VALUES, 0, 390, 300); UZQ = umsg("100", 740, 370); UZC = umsg("66", 340, 420)
+connect(US0, 0, UZ, 0); connect(UZ, 3, UZC, 0); connect(UZC, 0, UCOM, 1); connect(UZ, 2, UZV, 0); connect(UZV, 0, HPUNP, 0); connect(UZ, 1, UZQ, 0); connect(UZQ, 0, UQ, 0); connect(UZ, 0, UD2, 0)
+for _f in LFO_NEW: connect(UST, 3, _f, 0)
+# a preset: is it something else than the defaults (its values, or LFOs that were saved)?
+UP = uobj("t b i i i b", 160, 230, 80, outs=5, outtype=["bang", "int", "int", "int", "bang"])
+UF0 = umsg("0", 420, 255); UF1 = umsg("1", 460, 330); UF = uobj("i 0", 420, 355, 40, ins=2, outtype=["int"])
+ULQ = uobj("expr ($i1 - 1) * %d + 1" % LFOS, 420, 280, 130, outtype=["int"]); ULC = uobj("coll ---monolfos", 420, 305, 100, outs=4, outtype=["", "", "", "bang"]); ULB = uobj("t b", 540, 305, 30, outtype=["bang"])
+HPCOLL = uobj("coll ---monopresets", 160, 260, 130, ins=1, outs=4, outtype=["", "", "", "bang"]); HPSL = uobj("zl slice 1", 160, 285, 70, ins=2, outs=2)
+UV = uobj("t l l b", 160, 310, 50, outs=3, outtype=["", "", "bang"]); UREG = uobj("zl reg", 160, 390, 50, ins=2, outs=2); UCMP = uobj("zl compare", 240, 335, 70, ins=2, outs=2, outtype=["int", ""]); UC0 = uobj("sel 0", 240, 360, 40, ins=2, outs=2, outtype=["bang", ""])
+UDEF = umsg(DEFAULT_VALUES, 320, 335, 90)
+connect(US0, 1, UP, 0); connect(UP, 4, UF0, 0); connect(UF0, 0, UF, 1); connect(UP, 3, ULQ, 0); connect(ULQ, 0, ULC, 0); connect(ULC, 0, ULB, 0); connect(ULB, 0, UF1, 0); connect(UF1, 0, UF, 1)
+connect(UP, 2, HPCOLL, 0); connect(HPCOLL, 0, HPSL, 0); connect(HPSL, 1, UV, 0); connect(UV, 2, UDEF, 0); connect(UDEF, 0, UCMP, 1); connect(UV, 1, UREG, 1); connect(UV, 0, UCMP, 0); connect(UCMP, 0, UC0, 0); connect(UC0, 0, UF1, 0)
+UWHO = uobj("i 0", 620, 330, 40, ins=2, outtype=["int"]); UYES = uobj("sel 1 0", 420, 380, 50, ins=3, outs=3, outtype=["bang", "bang", ""])
+connect(UP, 1, UWHO, 1); connect(UP, 0, UF, 0); connect(UF, 0, UYES, 0); connect(UYES, 1, UINC, 0)       # nothing in it: the next
+UY1 = uobj("t b b b", 420, 400, 50, outs=3, outtype=["bang"] * 3); UWT = uobj("t i i i", 620, 355, 50, outs=3, outtype=["int"] * 3)
+UPC = uobj("+ 1", 640, 380, 40, ins=2, outtype=["int"]); USQ = uobj("coll ---monosfz", 800, 380, 110, outs=4, outtype=["", "", "", "bang"]); USN = uobj("zl nth 2", 800, 405, 60, ins=2, outs=2); USS = uobj("tosymbol", 800, 430, 60)
+UST2 = uobj("t s b", 800, 455, 40, outs=2, outtype=["", "bang"]); USA = uobj("atoi @utf8 1", 800, 510, 90, ins=2); USR = uobj("route symbol", 800, 480, 80, ins=2, outs=2); USF = uobj("i 0", 900, 455, 40, ins=2, outtype=["int"]); USP = uobj("+ %d" % (PRESET_SLOTS + 1), 900, 480, 60, ins=2, outtype=["int"])
+connect(UYES, 0, UY1, 0); connect(UY1, 2, UREG, 0); connect(UREG, 0, HPUNP, 0); connect(UY1, 1, UWHO, 0); connect(UWHO, 0, UWT, 0); connect(UWT, 2, UPC, 0); connect(UPC, 0, UCOM, 1); connect(UWT, 1, USF, 1); connect(UWT, 1, UQ, 0)
+connect(UWT, 0, USQ, 0); connect(USQ, 0, USN, 0); connect(USN, 0, USS, 0); connect(USS, 0, UST2, 0); connect(UST2, 1, USF, 0); connect(USF, 0, USP, 0); connect(USP, 0, UCOM, 1); connect(UST2, 0, USR, 0)
+connect(USR, 0, USA, 0); connect(USR, 1, USA, 0); connect(USA, 0, SFPAD, 0); connect(UY1, 0, UD2, 0)
+# done: back to the sound
+UFT = uobj("t b", 0, 200, 30, outtype=["bang"]); UD5 = uobj("delay %d" % UGAP, 0, 250, 60, ins=2, outtype=["bang"]); UL5 = uobj("deferlow", 0, 275, 60); UFIN = uobj("t b b b", 0, 300, 50, outs=3, outtype=["bang"] * 3); UAS = uobj("sel 1", 0, 350, 40, ins=2, outs=2, outtype=["bang", ""])
+connect(UG, 0, UFT, 0); connect(UFT, 0, UDONE, 0); connect(UDONE, 0, UWR, 0); connect(UFT, 0, UD5, 0); connect(UD5, 0, UL5, 0); connect(UL5, 0, UFIN, 0)
+connect(UFIN, 2, UIDLE, 0); connect(UFIN, 2, UIOPEN, 0); connect(UFIN, 1, PUSH, 0); connect(UFIN, 0, UAGAIN, 0); connect(UAGAIN, 0, UAS, 0)
+UALL = umsg("0", 0, -30); connect(UAS, 0, UALL, 0); connect(UALL, 0, UREQ, 1)
+# when: the set has loaded; from then on also when the sound engine starts or the device is turned on (values may not arrive while it is off)
+connect(SVDONE, 0, UREQ, 1)
+USD = uobj("delay 1500", 100, -60, 70, ins=2, outtype=["bang"]); USDL = uobj("deferlow", 100, -35, 60); USG = uobj("gate 1 0", 0, -60, 60, ins=2); USON = uobj("sel 1", 100, -90, 40, ins=2, outs=2, outtype=["bang", ""])
+connect(_dsp, 0, USON, 0); connect(THIS, 1, USON, 0); connect(USON, 0, USD, 0); connect(USD, 0, USDL, 0); connect(USDL, 0, USG, 1); connect(USG, 0, UALL, 0)
+connect(LDG, 0, USG, 0); connect(LDG, 0, UALL, 0)
 
 patcher = {
     "patcher": {

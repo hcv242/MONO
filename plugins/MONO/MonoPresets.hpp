@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include "MonoDSP.hpp"
 
 namespace mono {
@@ -112,6 +113,43 @@ struct PresetBank {
             saved[s] = true;
         }
     }
+};
+
+// The Max for Live device's presets. The device writes them here one by one while the sound goes on (Preset Write: 1 = what comes now is
+// for a preset, 2..33 = it was preset 1..32, 34..65 = the same with an SFZ file, 66 = those that were never written, 0 = back to the sound), and calls one
+// with a single value (Preset Load: 1..32, or 33..64, which mean the same: a value that comes twice in a row is an echo of the host).
+struct DevicePresets {
+    float slots[kPresetCount][kParamCount], last[kParamCount];
+    bool have[kPresetCount] = {}, file[kPresetCount] = {};
+    bool hold = false; int wrote = 0, called = 0; double quiet = 0;
+    static constexpr double kPatience = 5.0;    // seconds without a value: the device is gone
+
+    DevicePresets() { for (int p = 0; p < kParamCount; ++p) last[p] = kParamInfo[p].def; }
+    static bool isPath(int p) { return p >= pSfzFirst && p <= pSfzLast; }
+    // true: the value is for a preset, not for the sound
+    bool take(int p, float v) { if (!hold || !isPresetParam(p)) return false; last[p] = v; quiet = 0; return true; }
+    // returns the presets that were written: first and one past the last
+    std::pair<int, int> write(int v)
+    {
+        quiet = 0;
+        if (v == wrote) return { 0, 0 };
+        wrote = v; hold = v > 0;
+        if (v < 2) return { 0, 0 };
+        const int a = v == 66 ? 0 : (v - 2) % kPresetCount, b = v == 66 ? kPresetCount : a + 1;
+        for (int s = a; s < b; ++s) if (v < 66 || !have[s]) { std::memcpy(slots[s], last, sizeof(last)); have[s] = true; file[s] = v >= 34 && v < 66; }
+        return { a, b };
+    }
+    // the preset that was called and is now in params, or -1. One that has no file leaves the file as it is
+    int load(int v, float* params)
+    {
+        if (v < 1 || v == called) return -1;
+        called = v;
+        const int s = (v - 1) % kPresetCount;
+        if (!have[s]) return -1;
+        for (int p = 0; p < kParamCount; ++p) if (isPresetParam(p) && (file[s] || !isPath(p))) params[p] = slots[s][p];
+        return s;
+    }
+    void passed(double seconds) { if (hold && (quiet += seconds) > kPatience) { hold = false; wrote = 0; } }
 };
 
 } // namespace mono

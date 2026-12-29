@@ -163,6 +163,14 @@ int main()
         const Buf y = play([](Engine& e) { route(e, 0, kSrcVelocity, kDstAmpDecay, -100); }, sr);
         report("short_decay_ends", rms(y, 0.8, 1.0) < 1e-3 && rms(base, 0.3, 0.5) > 0.02);
     }
+    {   // the device's presets: written while the sound goes on, called with one value
+        auto d = std::make_unique<DevicePresets>(); float p[kParamCount]; for (int i = 0; i < kParamCount; ++i) p[i] = 7; p[pSongDelay] = 3; bool ok = d->load(1, p) == -1 && p[pCutoffHz] == 7 && !d->take(pCutoffHz, 500);
+        d->write(1); ok = ok && d->take(pCutoffHz, 500) && d->take(pSfzFirst, 9) && !d->take(pSongDelay, 5); const auto all = d->write(66); d->take(pCutoffHz, 900); const auto one = d->write(2 + 4); d->take(pCutoffHz, 901); d->write(34 + 5); d->write(34 + 5); d->write(0);
+        ok = ok && all.first == 0 && all.second == kPresetCount && one.first == 4 && one.second == 5 && !d->take(pCutoffHz, 1); report("device_presets_written", ok);
+        ok = d->load(1 + 32, p) == 0 && p[pCutoffHz] == 500 && p[pSfzFirst] == 7 && p[pSongDelay] == 3; ok = ok && d->load(5, p) == 4 && p[pCutoffHz] == 900 && p[pSfzFirst] == 7; p[pCutoffHz] = 1;
+        ok = ok && d->load(5, p) == -1 && p[pCutoffHz] == 1 && d->load(5 + 32, p) == 4 && p[pCutoffHz] == 900 && d->load(0, p) == -1 && d->load(6, p) == 5 && p[pCutoffHz] == 901 && p[pSfzFirst] == 9; report("device_presets_called", ok);
+        d->write(1); d->passed(4); ok = d->hold; d->take(pCutoffHz, 2); d->passed(4); ok = ok && d->hold; d->passed(2); d->write(1); d->take(pCutoffHz, 77); d->write(66); ok = ok && d->slots[4][pCutoffHz] == 900; d->write(0); report("device_presets_give_up", ok && !d->hold && !d->take(pCutoffHz, 1));
+    }
     {   // a plugin preset saved before the matrix existed loads with it off, and a saved matrix comes back
         PresetBank bank; float p[kParamCount]; for (int i = 0; i < kParamCount; ++i) p[i] = 77;
         bank.deserialize("3 cutoff=40\n"); bank.recall(2, p);

@@ -71,6 +71,46 @@ else:
     v.write_text(t)
     print("patched", v)
 
+# ---- MONO_ORDER_PATCH (VST3): Max's vst~ looks for a parameter by going through the list from the start, asking for each one's name. DPF
+# lists 2080 hidden MIDI controllers before the plugin's own parameters, so every value cost thousands of names. Here the plugin's own come
+# first, the last MONO_LISTED_FIRST of them before the others. Their ids stay the same.
+# Also: a value is dropped as "no change" when the plugin has it already, not when it was the last one the host sent: a preset
+# called inside the plugin changes the values in between.
+t = v.read_text()
+if "MONO_ORDER_PATCH" in t:
+    print("order: already patched")
+else:
+    def once(old, new, n=1):
+        global t
+        if t.count(old) != n:
+            sys.exit("patch_dpf: DPF changed, can't find: " + old.strip().splitlines()[0])
+        t = t.replace(old, new)
+    once("""    v3_result getParameterInfo(const int32_t rindex, v3_param_info* const info) const noexcept
+    {
+        std::memset(info, 0, sizeof(v3_param_info));
+        DISTRHO_SAFE_ASSERT_RETURN(rindex >= 0, V3_INVALID_ARG);
+""", """    v3_result getParameterInfo(const int32_t listed, v3_param_info* const info) const noexcept
+    {
+        std::memset(info, 0, sizeof(v3_param_info));
+        DISTRHO_SAFE_ASSERT_RETURN(listed >= 0, V3_INVALID_ARG);
+
+        // MONO_ORDER_PATCH: place in the list -> parameter id
+       #ifndef MONO_LISTED_FIRST
+        #define MONO_LISTED_FIRST 0
+       #endif
+        const int32_t own = static_cast<int32_t>(fParameterCount), ahead = MONO_LISTED_FIRST;
+        const int32_t rindex = listed >= own ? listed - own
+                             : static_cast<int32_t>(kVst3InternalParameterCount) + (listed < ahead ? own - ahead + listed : listed - ahead);
+""")
+    once("""            if (isHigh == (fCachedParameterValues[kVst3InternalParameterBaseCount + index] > midRange))""",
+         """            if (isHigh == (fPlugin.getParameterValue(index) > midRange))""")
+    once("""            if (d_roundToInt(fCachedParameterValues[kVst3InternalParameterBaseCount + index]) == ivalue)""",
+         """            if (d_roundToInt(fPlugin.getParameterValue(index)) == ivalue)""")
+    once("""static_cast<double>(fCachedParameterValues[kVst3InternalParameterBaseCount + index])) - normalized) < 0.0000001)""",
+         """static_cast<double>(fPlugin.getParameterValue(index))) - normalized) < 0.0000001)""")
+    v.write_text(t)
+    print("order: patched", v)
+
 p = pathlib.Path(sys.argv[1]) / "distrho" / "DistrhoDetails.hpp"
 s = p.read_text()
 if "MONO_TAPER_PATCH" in s:

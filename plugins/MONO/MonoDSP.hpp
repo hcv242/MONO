@@ -70,6 +70,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSfzFirst, pSfzLast = pSfzFirst + kSfzPathParams - 1, pSfzState,
     // the song position the LFOs and Beat Sync follow is this much later: as long as the device holds the notes back
     pSongDelay,
+    // the device's presets are kept here too, so that a program change is one value (DevicePresets). Not part of a preset
+    pPresetWrite, pPresetLoad,
     kParamCount
 };
 
@@ -393,7 +395,9 @@ static const ParamInfo kParamInfo[kParamCount] = {
     MONO_SFZ_10("00"), MONO_SFZ_10("01"), MONO_SFZ_10("02"), MONO_SFZ_10("03"), MONO_SFZ_10("04"), MONO_SFZ_10("05"),
     MONO_SFZ_10("06"), MONO_SFZ_10("07"), MONO_SFZ_10("08"), MONO_SFZ_10("09"), MONO_SFZ_10("10"), MONO_SFZ_10("11"),
     { "sfz_state", "SFZ State", "", 0, kSfzStateMax, 0, 0, true },
-    { "song_delay", "Song Delay", "ms", 0, 20, 0, 0, false }
+    { "song_delay", "Song Delay", "ms", 0, 20, 0, 0, false },
+    { "preset_write", "Preset Write", "", 0, 66, 0, 0, true },
+    { "preset_load", "Preset Load", "", 0, 64, 0, 0, true }
 };
 #undef MONO_LFO_CUT
 #undef MONO_SFZ_10
@@ -405,7 +409,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
 static_assert(sizeof(kParamInfo) / sizeof(kParamInfo[0]) == kParamCount, "a parameter without its row, or the other way round");
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
-static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset && p != pVersion && p != pSfzState && p != pSongDelay; }
+static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset && p != pVersion && p != pSfzState && p != pSongDelay && p != pPresetWrite && p != pPresetLoad; }
 
 // Beat Sync (unison): how long the beating takes to come round again. While the host plays it is locked to the song position
 static constexpr int kDetuneCount = 17;
@@ -1759,7 +1763,7 @@ public:
             fFreeHz[o] = baseHz(note, o);
         }
         v.sfz.clear();
-        if ((isSfz(0) || waveRouted()) && fSfz)
+        if (fSfz)                                  // whatever the shape: it can become SFZ during the note
             v.sfz.choose(*fSfz, note, std::max(1, velocity), fSfzPlayed[note & 127]++, float(0.5 + 0.5 * randomBipolar(fRandomCount + 0x5f2a11u)), fSfzSwitch);
         v.locked = v.restarted = false; v.turn = 0; v.lastOsc = v.heal = 0; v.alone = alone;
         // unison: with a set start phase every note's copies start together (plus Uni Phase, see turnPhase); running free, Detune and
@@ -1893,9 +1897,9 @@ public:
     bool isSfz(int o) const { return int(params[oscParam(o, kOscWave)] + 0.5f) == kWaveSfz; }
 
     // ---- the SFZ shape's instrument. Handed over by the thread that loads it: the audio thread takes it with the next block, and
-    // from then on sfzInUse() says so, and the one before can be deleted
+    // from then on sfzInUse says so, and the one before can be deleted
     void setSfz(const SfzInstrument* i) { fSfzNext.store(i); }
-    const SfzInstrument* sfzInUse() const { return fSfzSeen.load(); }
+    bool sfzInUse(const SfzInstrument* i) const { return i && (i == fSfzSeen.load() || i == fSfzNext.load()); }
     void takeSfz()
     {
         const SfzInstrument* const next = fSfzNext.load();

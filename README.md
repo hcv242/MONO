@@ -43,6 +43,7 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   * Do formato SFZ: `sample`, `default_path`, `#define`, `#include`, teclas e velocities (`lokey`…`hivel`), crossfades, `pitch_keycenter`, `pitch_keytrack`, `tune`, `transpose`, `volume`, `amplitude`, `offset`, `end`, loops (também os do ficheiro WAV), round robin (`seq_*`), aleatório (`lorand`, `hirand`), key switches (`sw_*`) e regiões por CC na posição inicial. Até 8 camadas por nota.
   * Fica de fora: os envelopes, filtros, LFOs, pan e efeitos do ficheiro (usam-se os do MONO), as amostras de release (`trigger=release`), os `*sine` / `*silence` e o streaming do disco. O Unison não actua.
   * O knob PHASE chama-se START: em que parte do sample a nota começa (1 ou FREE = o início, 360 = o fim). Quando sai de 0 a meio de uma nota, o sample recomeça. O LFO 4, `Osc Phase` na matriz e a automação mexem no mesmo.
+  * Os ficheiros ficam em memória (até 1 GB) quando a onda ou o preset muda, por isso voltar a um não o carrega outra vez; os dos presets são carregados ao abrir o set. O ficheiro escolhido é lido e copiado mesmo com outra onda activa.
   * **Cópia própria**: ao carregar, o MONO guarda uma cópia de todos os ficheiros do instrumento em `~/Library/Application Support/MONO/Samples` (Windows: `%APPDATA%\MONO\Samples`), um `.monosfz` por instrumento. Se os originais mudarem de sítio ou forem apagados, usa a cópia. A cópia fica neste computador, não dentro do set: num outro computador é preciso ter lá os ficheiros. Os `.monosfz` que já não sirvam podem ser apagados à mão.
   * O ficheiro escolhido fica guardado com o set e com cada preset. Um preset gravado antes de escolher um ficheiro não o muda.
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
@@ -211,6 +212,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | L6 F1 Cutoff, L7 F1 Reso, L8 F1 Env | ±96 st, ±100 %, ±96 st | por defeito 0 |
 | | P01 … P32 | número inteiro | os pontos da forma: 0 = sem ponto, senão 1 + x·2121 + y·21 + curva + 10 (x em 1/768 do ciclo, y em %, curva −10 … 10) |
 | SFZ | SFZ 000 … SFZ 119 | número inteiro | o caminho do ficheiro em UTF-8, dois bytes em cada (escondidos) |
+| | Preset Write, Preset Load | 0 … 66, 0 … 64 | os presets do device dentro do plugin (escondidos, sempre 0) |
 | | SFZ State | só de leitura | como correu o carregamento: 0 nada, 1 a carregar, 2 não encontrado, 3 sem samples, senão 10 + samples do ficheiro + 1000 · lidos + 1000000 se há cópia |
 | Presets (plugin) | Save Slot | 1 … 32 | slot onde o Save Preset grava (não faz parte dos presets) |
 | | Save Preset | botão | guarda o som actual no Save Slot |
@@ -266,16 +268,19 @@ O MONO tem **32 slots de preset guardados dentro dele** (no device e no plugin).
 guarda o som actual em qualquer slot. Um **Program Change MIDI 0–31 chama o slot 1–32**, por isso um sequenciador
 (ou o Pgm de um clip) pode mudar de som. Program Changes acima de 31 são ignorados.
 
-* **Device Max for Live**: módulo **PRESET**, entre o DRIVE e o OUT.
+* **Device Max for Live**: módulo **PRESET**, entre o FILTER e o DRIVE. Em baixo tem os botões **ENV**, **MOD** e **LFO**, que abrem e fecham esses painéis.
   * o menu de cima lista os 32 presets (`01 Init` … `32 Init`); escolher um carrega-o; as setas **◀ ▶** por baixo carregam o anterior e o seguinte;
   * **NAME**: o nome com que o próximo SAVE grava (mostra o nome do preset carregado);
   * **SAVE TO**: escolher um preset nesse menu guarda lá o som actual, com o nome do campo NAME. Se não escreveste um nome novo, guardar no mesmo preset mantém o nome, e guardar noutro (ou num que ainda se chame Init) dá-lhe um feito da onda e do filtro (`TB-303 Saw - TB-303 LP`; na onda SFZ, o nome do ficheiro);
   * uma linha de estado confirma cada LOADED / SAVED durante um momento.
 
-  Um Program Change carrega o preset e mostra-o no menu. O som muda logo, no thread de MIDI do Max (os valores vão
-  direitos ao plugin, antes da nota, que espera os 3 ms do Note Delay), por isso dá para usar um Program Change por
-  nota, como parameter locks, sem atrasar as notas. Os knobs, menus e o nome acompanham uns ms depois, no thread
-  principal (essa actualização não volta a enviar nada ao plugin). Os presets ficam guardados com o Live Set (e nos presets
+  Um Program Change carrega o preset e mostra-o no menu. O som muda logo, antes da nota (que espera os 3 ms do Note
+  Delay), por isso dá para usar um Program Change por nota, como parameter locks. Desde a 1.13.0 o plugin guarda uma cópia
+  dos presets do device: um Program Change é um único valor (`Preset Load`) em vez de umas centenas. Os knobs, o nome e as
+  curvas só acompanham quando não chega nenhum Program Change durante 0,3 s; o número no menu acompanha sempre.
+  A cópia é escrita (`Preset Write`) quando o set abre, quando o áudio arranca e depois de cada SAVE; nesses momentos
+  (até uns 5 s com os 32 presets usados, meio segundo depois de um SAVE) mexer num knob só se ouve no fim.
+  O device e o plugin têm de ser os dois da 1.13.0 ou mais recentes. Os presets ficam guardados com o Live Set (e nos presets
   `.adv` do device); o abrir/fechar do ENV e o Note Delay não fazem parte deles.
   Os Program Changes não chegam ao plugin dentro do device (é o device que muda os seus controlos).
 * **Plugin VST3**: os slots são os programas do plugin (`Slot 01` … `Slot 32`, parâmetro `Current Program`).

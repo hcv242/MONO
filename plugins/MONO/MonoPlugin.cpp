@@ -116,7 +116,7 @@ protected:
             else if (field == kLfoBipolar) p.hints |= kParameterIsBoolean;
         }
         if (index >= pSfzFirst && index <= pSfzLast) p.hints |= kParameterIsHidden;      // the device writes them
-        if (index == pSongDelay) p.hints |= kParameterIsHidden;
+        if (index == pSongDelay || index == pPresetWrite || index == pPresetLoad) p.hints |= kParameterIsHidden;
         if (index == pSfzState) p.hints = kParameterIsInteger | kParameterIsOutput;
         if (index >= pMod1Src && index <= pMod6Amt)
         {
@@ -126,10 +126,26 @@ protected:
         }
     }
 
-    float getParameterValue(uint32_t index) const override { return fEngine.params[index]; }
+    // (Preset Write and Preset Load always read 0, so they are never kept with a sound)
+    float getParameterValue(uint32_t index) const override { return fDevice.hold && isPresetParam(int(index)) ? fDevice.last[index] : fEngine.params[index]; }
     void setParameterValue(uint32_t index, float value) override
     {
         if (index == pSfzState) return;
+        if (index == pPresetWrite)
+        {
+            const auto w = fDevice.write(int(value + 0.5f));
+            if (w.second == w.first + 1) { fSlotFile[w.first] = nullptr; ++fSlotsWritten; }
+            return;
+        }
+        if (index == pPresetLoad)
+        {
+            const int s = fDevice.load(int(value + 0.5f), fEngine.params);
+            if (s < 0 || !fDevice.file[s]) return;
+            ++fPathCalled;
+            if (const Loaded* const f = fSlotFile[s]) { fEngine.setSfz(f->play()); fEngine.params[pSfzState] = f->state; }     // no waiting for the thread
+            return;
+        }
+        if (fDevice.take(int(index), value)) return;
         fEngine.params[index] = value;
         if (index == pSfzFirst) ++fPathSent;
         if (index == pSavePreset && value > 0.5f)
@@ -183,6 +199,7 @@ protected:
             ppq = (tp.bbt.barStartTick / tp.bbt.ticksPerBeat + (tp.bbt.beat - 1) + tp.bbt.tick / tp.bbt.ticksPerBeat)
                 * 4.0 / tp.bbt.beatType;
         ppq -= double(fEngine.params[pSongDelay]) * tp.bbt.beatsPerMinute / 60000.0;
+        fDevice.passed(frames / getSampleRate());
         fEngine.setTransport(tp.playing && tp.bbt.valid, ppq, tp.bbt.beatsPerMinute);
 
         for (uint32_t m = 0; m <= midiCount; ++m)
@@ -212,54 +229,105 @@ protected:
     }
 
 private:
-    // The SFZ shape's file: a thread looks at its path ten times a second and loads it once the shape is chosen and the path has been the
-    // same twice (its parameters come one after the other). The one before goes when the audio thread has let go of it.
+    // The SFZ shape's files. A thread looks at the path ten times a second and loads the file once the path has been the same twice (its
+    // parameters come one after the other), whatever the shape is. Files stay in memory, up to 1 GB, so going back to one, with another shape
+    // or preset in between, doesn't load it again; the files of the device's presets are loaded as soon as the presets are written.
+    struct Loaded {
+        std::string path; uint64_t stamp = 0; bool whole = false; float state = kSfzNone; size_t bytes = 0; unsigned used = 0;
+        std::unique_ptr<SfzInstrument> in;
+        std::chrono::steady_clock::time_point gone;
+        const SfzInstrument* play() const { return in && !in->regions.empty() ? in.get() : nullptr; }
+    };
+    std::unique_ptr<Loaded> load(const std::string& path)
+    {
+        auto f = std::make_unique<Loaded>(); f->path = path; f->stamp = sfzStamp(path);
+        try { f->in = loadSfz(path, fStop); } catch (const std::exception&) { f->in.reset(); }       // out of memory
+        const SfzInstrument* const i = f->in.get();
+        if (i) for (const auto& s : i->samples) f->bytes += s->x.size() * sizeof(float);
+        f->whole = i && !i->regions.empty() && int(i->samples.size()) == i->wanted;
+        f->state = !i || !i->opened ? float(kSfzNotFound) : i->regions.empty() ? float(kSfzEmpty)
+                 : float(kSfzLoaded + std::min(989, i->wanted) + 1000 * std::min(989, int(i->samples.size())) + (i->kept ? 1000000 : 0));
+        return f;
+    }
     void loadFiles()
     {
-        std::string last, loaded; int asked = 0; uint64_t stamp = 0; bool whole = false;
-        std::vector<std::unique_ptr<SfzInstrument>> old;
+        static constexpr size_t kMost = size_t(1) << 30;
+        std::vector<std::unique_ptr<Loaded>> files, old;       // old: taken out of the list, deleted when nothing can still be reading them
+        std::string last, loaded; int asked = 0, answered = 0, slotsSeen = 0; unsigned clock = 0;
+        const auto now = [] { return std::chrono::steady_clock::now(); };
+        const auto drop = [&](size_t i) {
+            for (auto& s : fSlotFile) { const Loaded* was = files[i].get(); s.compare_exchange_strong(was, nullptr); }
+            files[i]->gone = now(); old.push_back(std::move(files[i])); files.erase(files.begin() + ptrdiff_t(i));
+        };
+        // the file at this path as it is now, from memory if it can be; nullptr: told to stop. again: look for samples that were missing
+        const auto get = [&](const std::string& path, bool shown, bool again) -> Loaded* {
+            for (size_t i = 0; i < files.size(); ++i)
+                if (files[i]->path == path)
+                {
+                    if ((files[i]->whole || !again) && files[i]->stamp == sfzStamp(path)) { files[i]->used = ++clock; return files[i].get(); }
+                    drop(i); break;
+                }
+            if (shown) fEngine.params[pSfzState] = kSfzLoading;
+            auto f = load(path);
+            if (fStop) return nullptr;
+            f->used = ++clock; files.push_back(std::move(f));
+            Loaded* const mine = files.back().get();
+            for (;;)                                            // the ones that weren't used for the longest time go first
+            {
+                size_t bytes = 0, at = files.size();
+                for (size_t i = 0; i < files.size(); ++i)
+                {
+                    bytes += files[i]->bytes;
+                    if (files[i].get() != mine && files[i]->path != loaded && (at == files.size() || files[i]->used < files[at]->used)) at = i;
+                }
+                if (bytes <= kMost || at == files.size()) break;
+                drop(at);
+            }
+            return mine;
+        };
         for (;;)
         {
             {
                 std::unique_lock<std::mutex> l(fWakeLock);
                 if (fWake.wait_for(l, std::chrono::milliseconds(100), [this] { return bool(fStop); })) return;
             }
-            const SfzInstrument* const used = fEngine.sfzInUse();
-            for (size_t i = 0; i < old.size(); ) if (old[i].get() != used) old.erase(old.begin() + ptrdiff_t(i)); else ++i;
-            if (int(fEngine.params[pWave] + 0.5f) != kWaveSfz) continue;
+            for (size_t i = 0; i < old.size(); )
+                if (!fEngine.sfzInUse(old[i]->in.get()) && now() - old[i]->gone > std::chrono::seconds(3)) old.erase(old.begin() + ptrdiff_t(i)); else ++i;
+            const int sent = fPathSent, called = fPathCalled;
             const std::string path = sfzPath(fEngine.params + pSfzFirst);
-            if (path != last) { last = path; continue; }
-            if (path == loaded)                 // the same file once more: only if there is something new to find
+            if (path != last) last = path;
+            else if (path != loaded || sent != asked || called != answered)
             {
-                const int now = fPathSent;
-                if (now == asked) continue;
-                asked = now;
-                if (path.empty() || (whole && sfzStamp(path) == stamp)) continue;
-            }
-            asked = fPathSent; stamp = 0; whole = false;
-            std::unique_ptr<SfzInstrument> next;
-            float state = kSfzNone;
-            if (!path.empty())
-            {
-                fEngine.params[pSfzState] = kSfzLoading; stamp = sfzStamp(path);
-                try { next = loadSfz(path, fStop); } catch (const std::exception&) { next.reset(); }       // out of memory
+                Loaded* const f = path.empty() ? nullptr : get(path, true, sent != asked);
                 if (fStop) return;
-                whole = next && !next->regions.empty() && int(next->samples.size()) == next->wanted;
-                state = !next || !next->opened ? float(kSfzNotFound) : next->regions.empty() ? float(kSfzEmpty)
-                      : float(kSfzLoaded + std::min(989, next->wanted) + 1000 * std::min(989, int(next->samples.size())) + (next->kept ? 1000000 : 0));
+                if (fPathSent == sent && fPathCalled == called)  // else a preset was called meanwhile: look again
+                {
+                    fEngine.setSfz(f ? f->play() : nullptr); fEngine.params[pSfzState] = f ? f->state : float(kSfzNone);
+                    loaded = path; asked = sent; answered = called;
+                }
             }
-            loaded = path;
-            if (next && next->regions.empty()) next.reset();
-            fEngine.setSfz(next.get());
-            if (fInstrument) old.push_back(std::move(fInstrument));
-            fInstrument = std::move(next);
-            fEngine.params[pSfzState] = state;
+            if (fSlotsWritten != slotsSeen)
+            {
+                const int seen = fSlotsWritten; bool all = true;
+                for (int s = 0; s < kPresetCount && all; ++s)
+                {
+                    if (!fDevice.file[s] || fSlotFile[s]) continue;
+                    const std::string p = sfzPath(fDevice.slots[s] + pSfzFirst);
+                    if (p.empty()) continue;
+                    const Loaded* const f = get(p, false, false);
+                    if (fStop) return;
+                    if (fSlotsWritten != seen) all = false; else fSlotFile[s] = f;
+                }
+                if (all) slotsSeen = seen;
+            }
         }
     }
 
+    DevicePresets fDevice;
+    std::atomic<const Loaded*> fSlotFile[kPresetCount] = {};    // the presets' files, once they are loaded
+    std::atomic<int> fSlotsWritten{0};
     Engine fEngine;
-    std::unique_ptr<SfzInstrument> fInstrument;
-    std::atomic<int> fPathSent{0};
+    std::atomic<int> fPathSent{0}, fPathCalled{0};       // by the host; by a preset
     std::thread fLoader; std::mutex fWakeLock; std::condition_variable fWake; std::atomic<bool> fStop{false};
     PresetBank fPresets;
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MonoPlugin)
