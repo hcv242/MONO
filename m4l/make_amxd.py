@@ -723,13 +723,15 @@ x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w)
 FMODELS = ["Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101", "MS-20"]   # grouped by machine
-FTYPES = [m + " " + t for t in ("LP", "BP", "HP") for m in FMODELS] + ["Off"]     # same order as kFilterModeNames in the plugin
+FTYPES = [m + " " + t for t in ("LP", "BP", "HP") for m in FMODELS] + ["Off",
+         "Flanger +", "Flanger -", "Phaser 4", "Phaser 8", "Comb +", "Comb -", "Vowel Low", "Vowel High", "Notch", "Peak", "Ring Mod", "Bitcrush", "Disperser"]
+# same order as kFilterModeNames and kFxNames in the plugin
 FTAB = page_tab("Filter Tab", "Flt Tab", ["1", "2"], [x + 74, 7, w - 79, 16])
 CUTOFF_DEF = 112.468                          # 25 % on the Moog's knob
 for _f in range(2):
     _fn = (lambda a, b: b) if _f else (lambda a, b: a)
     _a = len(boxes)
-    _fm = menu(_fn("Filter Mode", "F2 Mode"), _fn("Filter", "Filter 2"), FTYPES, len(FTYPES) - 1 if _f else 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+    _fm = menu(_fn("Filter Mode", "F2 Mode"), _fn("Filter", "Filter 2"), FTYPES, FTYPES.index("Off") if _f else 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
     stepper(_fm, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
     if _f: knob_at(C0, ROW1_Y, "F2 Cutoff", "F2 Cutoff", 20, 20000, 1000, 1, "CUTOFF", 3, exponent=4.0)
     else:  knob_at(C0, ROW1_Y, "Cutoff Hz", "Cutoff", 5, 20000, CUTOFF_DEF, 1, "CUTOFF", 3, exponent=4.0, vrange=(4, 20000))

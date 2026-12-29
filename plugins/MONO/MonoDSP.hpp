@@ -4,6 +4,7 @@
 
 #include "MonoVersion.hpp"
 #include "MonoMath.hpp"
+#include "MonoFx.hpp"
 #include "MonoPlaits.hpp"
 #include <cmath>
 #include <cstdint>
@@ -245,7 +246,9 @@ enum FilterMode {
     kFiltFat12 = 0, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101, kFiltMS20,
     kFiltModeCount,
     kFilterCount = 3 * kFiltModeCount,    // the filters in the Filter Mode parameter: model + kFiltModeCount * FilterType
-    kFiltBypass = kFilterCount            // and its last entry: Off
+    kFiltBypass = kFilterCount,           // Off
+    kFiltFx = kFiltBypass + 1,            // then the ones that aren't models of a synthesizer's (MonoFx.hpp)
+    kFilterTotal = kFiltFx + kFxCount     // append-only: sets and presets store the index
 };
 
 // every filter model comes as low pass (the original circuit), band pass and high pass
@@ -291,7 +294,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
-    { "filter_mode",  "Filter Mode",       "",   0, kFiltBypass, kFiltFat12, 0, true },
+    { "filter_mode",  "Filter Mode",       "",   0, kFilterTotal - 1, kFiltFat12, 0, true },
     { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
     { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
@@ -398,7 +401,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "o3_morph",     "O3 Morph",     "%",   0, 100, 50,         0, false },
     { "o3_aux",       "O3 Aux",       "%",   0, 100, 0,          0, false },
     // FILTER 2
-    { "f2_mode",      "F2 Mode",      "",   0, kFiltBypass, kFiltBypass, 0, true },
+    { "f2_mode",      "F2 Mode",      "",   0, kFilterTotal - 1, kFiltBypass, 0, true },
     { "f2_cutoff",    "F2 Cutoff",    "Hz", 20, 20000, 1000,    1, false },
     { "f2_resonance", "F2 Resonance", "%",  0, 100, 0,          0, false },
     { "f2_drive",     "F2 Drive",     "dB", 0, 24, 0,           0, false },
@@ -467,6 +470,7 @@ static const char* const kFilterModeNames[kFilterCount + 1] = {
     "Moog 12 HP", "Moog 24 HP", "TB-303 HP", "TB-303 JC HP", "Juno-60 12 HP", "Juno-60 24 HP", "Juno-106 HP", "SH-101 HP", "MS-20 HP",
     "Off"
 };
+static inline const char* filterName(int m) { return m >= kFiltFx ? kFxNames[m - kFiltFx] : kFilterModeNames[m]; }
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
@@ -1097,11 +1101,12 @@ struct MultiFilter {
     MS20Filter ms20;
     Juno106Filter j106;
     SpicyFilter spicy;
+    FxFilters fx;
     int lastMode = -1, lastType = kFiltLP;
     double trimRes = -1.0, trimGain = 1.0;                // BP / HP level, recomputed only when the resonance moves
     double lastDriveDb = 0.0, driveGain = 1.0;            // the drive's gain, recomputed only when the drive moves
 
-    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); spicy.reset(); ms20.reset(); }
+    void reset() { juno.reset(); fat.reset(); acid.reset(); sh101.reset(); j106.reset(); spicy.reset(); ms20.reset(); fx.reset(); }
 
     static double driveComp(double dg, double e) { return dg == 1.0 ? 1.0 : mm::pow(dg, e); }   // no drive: nothing to take back
 
@@ -1113,6 +1118,7 @@ struct MultiFilter {
         if (driveDb != lastDriveDb) { lastDriveDb = driveDb; driveGain = mm::pow(10.0, driveDb / 20.0); }
         const double dg = driveGain;
         const double fc = std::max(cutoffHz, 10.0);
+        if (mode >= kFiltFx) return fx.process(x * dg, mode - kFiltFx, cutoffHz, res, sr) * driveComp(dg, -0.6) * 0.65;     // as loud as the others
         // level: each model saturates differently, so each takes back a different share of the drive
         // (measured so the knob keeps about the same loudness; self-oscillation is not squashed)
         double y = x, comp = 1.0, keep = 0.0;
@@ -1566,7 +1572,7 @@ public:
         for (int i = 0; i < kParamCount; ++i) params[i] = kParamInfo[i].def;
     }
 
-    void setSampleRate(double sr) { fSr = sr; fOsc.setSampleRate(sr * kOversample); reset(); }
+    void setSampleRate(double sr) { fSr = sr; fOsc.setSampleRate(sr * kOversample); for (auto& v : fVoices) for (MultiFilter& f : v.filter) f.fx.setSampleRate(sr * kOversample); reset(); }
 
     void reset()
     {
@@ -2051,9 +2057,9 @@ public:
         int mode[kFilters], filterType[kFilters];
         for (int f = 0; f < kFilters; ++f)
         {
-            const int m = std::clamp(int(params[f ? pF2Mode : pFilterMode] + 0.5f), 0, int(kFiltBypass));
-            mode[f] = m == kFiltBypass ? int(kFiltBypass) : m % kFiltModeCount;
-            filterType[f] = m == kFiltBypass ? int(kFiltLP) : m / kFiltModeCount;
+            const int m = std::clamp(int(params[f ? pF2Mode : pFilterMode] + 0.5f), 0, int(kFilterTotal) - 1);
+            mode[f] = m >= kFiltBypass ? m : m % kFiltModeCount;
+            filterType[f] = m >= kFiltBypass ? int(kFiltLP) : m / kFiltModeCount;
         }
         // parallel: each filter at -3 dB. One that is Off is left out, and the other keeps its level
         const float parGain[kFilters] = { mode[1] == kFiltBypass ? 1.0f : mode[0] == kFiltBypass ? 0.0f : 0.70710678f, mode[1] == kFiltBypass ? 0.0f : mode[0] == kFiltBypass ? 1.0f : 0.70710678f };

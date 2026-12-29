@@ -166,7 +166,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
 | | Amp Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 0 |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP), e Off | ver "Filtros"; por defeito Moog 12 LP |
+| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP), Off, e mais 13 desde a 1.8.0: Flanger + e -, Phaser 4 e 8, Comb + e -, Vowel Low e High, Notch, Peak, Ring Mod, Bitcrush e Disperser (40 no total) | ver "Filtros"; por defeito Moog 12 LP |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12). Só conta com `Cutoff Hz` em Off |
 | | Cutoff Hz | Off, 5 Hz … 20 kHz | o cutoff em Hz, igual em todos os filtros. É o que o knob CUTOFF do device usa desde a 1.0.8, para a automação do Live mostrar Hz |
 | | Resonance | 0 … 100 % | por defeito 50 % |
@@ -223,6 +223,20 @@ Todos são modelados de circuitos analógicos e correm a 4x. O circuito original
 | **MS-20** | Korg MS-20 (Korg 35, o low pass do MS-10 e dos primeiros MS-20): Sallen-Key com a ressonância a voltar por um high pass, e os díodos no laço da ressonância (limitam o pico, não o sinal, por isso com DRIVE continua a ressoar) e um andar de entrada que satura. Resolvido sem atraso (zero-delay): afinado e a auto-oscilar a partir de ~84 % de ressonância em toda a gama; o knob está curvado para o pico crescer ao longo do curso (cerca de +19 dB a 90 %). Como o Korg 35 não perde graves com a ressonância (as ladders perdem 7–9 dB) e o andar de entrada levanta as partes baixas com o drive, a saída é compensada (até −10 dB com a ressonância, até −3.5 dB com o Filter Drive) para ficar ao nível dos outros filtros; o squelch e a auto-oscilação não mudam. | escrito para o MONO a partir da descrição de Will Pirkle, "Virtual Analog (VA) Korg35 Lowpass Filter", App Note AN-5 |
 | **Juno-106** | Juno-106 (IR3109 + BA662), calibrado com medições de um Juno-6/Juno-106 real: curva da ressonância, compensação do cutoff, níveis de entrada e de auto-oscilação. Auto-oscila afinado a partir de ~80 % de ressonância, com o feedback ajustado para esse ponto não descer com o cutoff alto. | portado de [Ultramaster KR-106](https://github.com/kayrockscreenprinting/ultramaster_kr106) `Source/DSP/KR106VCF.h`, GPL-3.0 |
 | **TB-303 JC** | TB-303 (diode ladder) calibrado contra um modelo SPICE do VCF do 303: rede de acoplamento do feedback de Stinchcombe, lei do potenciómetro de ressonância, cada par de díodos com o seu tanh resolvido amostra a amostra, e a rede de saída do 303 a seguir. Como no original, não auto-oscila. O cutoff desce até 120 Hz (no JC303 original o mínimo era 200 Hz). O DRIVE usa a saturação do próprio modelo. | portado de [midilab/jc303](https://github.com/midilab/jc303) `src/dsp/open303/dfl_DiodeLadderFilter`, © 2026 David Lowenfels, AGPL-3.0-or-later (em `plugins/MONO/jc303/`) |
+
+**Outros tipos** (desde a 1.8.0, nos dois filtros, escritos para o MONO). Usam os mesmos knobs: o DRIVE satura a entrada, e o envelope, o key tracking, a matriz e os LFOs 6, 7 e 8 (filtro 1) funcionam como nos outros.
+
+| Tipo | CUTOFF | RES |
+|---|---|---|
+| Flanger + / - | a frequência do primeiro pico (+) ou do primeiro corte (-), ou seja, o atraso | feedback |
+| Phaser 4 / 8 | o centro dos cortes (2 ou 4) | feedback |
+| Comb + / - | a nota em que ressoa; com `Key` a 100 % segue as teclas. O - só tem harmónicos ímpares | quanto tempo ressoa |
+| Vowel Low / High | a vogal: U, O, A, E, I, de 80 Hz a 5 kHz, com transição contínua. Voz de baixo ou de soprano | de uma sugestão a uma vogal nítida |
+| Notch | a frequência cortada | mais estreito |
+| Peak | a frequência reforçada | de +6 a +30 dB, e mais estreito |
+| Ring Mod | a frequência do seno que multiplica o som (nos graves é um tremolo) | de som com bandas laterais até só as bandas laterais |
+| Bitcrush | metade da nova taxa de amostragem | de 14 até 2 bits |
+| Disperser | onde os graves e os agudos se separam no tempo (16 all pass): o ataque fica um "piu" e o espectro não muda | mais concentrado e mais longo |
 
 **LP / BP / HP** (parte do `Filter Mode`): o núcleo do modelo é o mesmo nos três (mesma afinação, ressonância, auto-oscilação e saturação); muda só o ponto
 de onde o som sai, como nos filtros multimodo do Oberheim Xpander. O LP é exactamente o de antes.
@@ -294,6 +308,7 @@ depois corre `python3 m4l/make_amxd.py m4l/MONO.amxd`. `python3 tools/check_vers
 
 ## Ficheiros
 * `plugins/MONO/MonoVersion.hpp`: o número de versão.
+* `plugins/MONO/MonoFx.hpp`: flanger, phaser, comb, vogais e os outros filtros que não são modelos de um sintetizador.
 * `plugins/MONO/MonoDSP.hpp`: todo o áudio (oscilador, envelopes, filtros, drive, voices). Não depende do DPF.
 * `plugins/MONO/MonoPlugin.cpp`: invólucro DPF (parâmetros, MIDI e programas).
 * `plugins/MONO/MonoPresets.hpp`: os 32 slots de preset (guardar, chamar, gravar no estado do plugin).

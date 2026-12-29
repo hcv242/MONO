@@ -14,9 +14,12 @@ want = {"Mod %d From" % k: "kModSrcNames" for k in range(1, 7)}
 want.update({"Mod %d Dest" % k: "kModDstNames" for k in range(1, 7)})
 for k in range(1, 9): want.update({"L%d Rate" % k: "kLfoRateNames", "L%d Mode" % k: "kLfoModeNames"})
 P = re.findall(r'"(P [^"]+)"', open("plugins/MONO/MonoPlaits.hpp").read())
-want.update({"Filter Mode": "kFilterModeNames", "F2 Mode": "kFilterModeNames", "Unison": "kUniModeNames", "Play Mode": "kPlayModeNames", "Mod Env Dest": "kModDstNames"})
+want.update({ "Unison": "kUniModeNames", "Play Mode": "kPlayModeNames", "Mod Env Dest": "kModDstNames"})
 bad = [c for c, a in want.items() if ctl[c]["parameter_enum"] != names(a)]
 own = [n.replace("Square", "Sqr") for n in names("kWaveNames")]
+fx = re.findall(r'"([^"]+)"', re.search(r"kFxNames\[kFxCount\] = \{(.*?)\};", open("plugins/MONO/MonoFx.hpp").read(), re.S).group(1))
+for c in ("Filter Mode", "F2 Mode"):
+    if ctl[c]["parameter_enum"] != names("kFilterModeNames") + fx: bad.append(c)
 for c in ("Wave", "O2 Wave", "O3 Wave"):
     if ctl[c]["parameter_enum"] != own + P or len(P) != 24: bad.append(c)
 if ctl["Unison Rate"]["parameter_enum"] != names("kDetuneNames")[1:]: bad.append("Unison Rate")

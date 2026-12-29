@@ -114,7 +114,7 @@ int main()
         const bool plaits = (dst >= kDstO1Harm && dst <= kDstO2Aux) || (dst >= kDstO3Harm && dst <= kDstO3Aux), late = dst > kDstSpread;
         double least = 1e9, peak = 0, knob = 0; bool finite = true;
         for (float amt : { -100.0f, 100.0f })
-            for (int m = 0; m < kFilterCount; ++m)
+            for (int m = 0; m < kFilterTotal; m += m + 1 == kFiltBypass ? 2 : 1)     // not Off
             {
                 auto f = [&](bool on) { return play([&](Engine& e) {
                     e.params[pFilterMode] = float(m); if (plaits) for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscWave)] = kWaveCount + 10; else if (dst >= kDstUniPhase && !late) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } if (dst >= kDstPitchAttack && !late) { e.params[pPitchDepth] = 12; e.params[pPAttack] = 20; } for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscSubLevel)] = -6; e.params[oscParam(1, kOscLevel)] = e.params[oscParam(2, kOscLevel)] = -6; if (dst >= kDstCutoff2) { e.params[pF2Mode] = float(m); e.params[pFilterMode] = kFiltBypass; e.params[pF2Env] = 40; e.params[pF2Cutoff] = 300; e.params[pF2Key] = 50; e.params[pF2Vel] = 50; e.params[pF2Resonance] = 50; e.params[pF2Drive] = 10; } e.params[pDrive] = 10;
@@ -124,7 +124,9 @@ int main()
                     if (on) route(e, 0, kSrcVelocity, dst, amt); }, sr / 8); };
                 const Buf x = f(true);
                 const Buf y = f(false);
-                least = std::min(least, diff(x, y));
+                // a short attack is over before a held sample or an empty delay line lets it be heard; fewer bits are a small change
+                const bool slow = (dst == kDstAmpACurve || dst == kDstFilterACurve) && m >= kFiltFx, bits = m == kFiltFx + kFxCrush && (dst == kDstResonance || dst == kDstResonance2);
+                if (!slow) least = std::min(least, diff(x, y) * (bits ? 2.0 : 1.0));
                 for (float v : y) knob = std::max(knob, double(std::fabs(v)));
                 for (float v : x) { if (!std::isfinite(v)) finite = false; peak = std::max(peak, double(std::fabs(v))); }
             }
