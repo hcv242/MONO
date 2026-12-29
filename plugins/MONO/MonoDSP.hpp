@@ -306,7 +306,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "filter_vel",   "Filter Vel",   "%",  0, 100, 0,      0, false },
     { "filter_track", "Filter Key",  "%",  0, 100, 0,      0, false },
     // DRIVE
-    { "drive_type",   "Drive Type",        "",   0, 9, 0,        0, true  },
+    { "drive_type",   "Drive Type",        "",   0, 10, 0,        0, true  },
     { "drive",        "Drive",             "dB", 0, 36, 0,       0, false },
     { "drive_tone",   "Drive Tone",        "%",  -100, 100, 0,   0, false },   // darker .. flat (0) .. brighter
     { "drive_route",  "Drive Pos",    "",   0, 1, 1,        0, true  },   // default Post Filter
@@ -483,11 +483,11 @@ static const char* const kSubWaveNames[kSubWaveCount] = { "Square", "Sine" };
 
 enum DriveType {
     kDrvTanh = 0, kDrvDiode, kDrvTube, kDrvTape, kDrvFuzz,
-    kDrvScreamer, kDrvTransformer, kDrvHard, kDrvFold, kDrvRectify,
+    kDrvScreamer, kDrvTransformer, kDrvHard, kDrvFold, kDrvRectify, kDrvDecapitator,
     kDrvTypeCount
 };
 static const char* const kDriveTypeNames[kDrvTypeCount] = {
-    "Tanh", "Diode", "Tube", "Tape", "Fuzz", "Screamer", "Transformer", "Hard Clip", "Fold", "Rectify"
+    "Tanh", "Diode", "Tube", "Tape", "Fuzz", "Screamer", "Transformer", "Hard Clip", "Fold", "Rectify", "Decapitator"
 };
 
 static constexpr int kOversample = 4;
@@ -1351,12 +1351,13 @@ struct Saturator {
     OnePole a, b;              // model filters
     double dcx = 0, dcy = 0;   // DC blocker
     double prev = 0;           // tape memory
+    double hpx = 0, hpy = 0;   // the high pass before the Decapitator
 
-    void reset() { a.reset(); b.reset(); dcx = dcy = prev = 0; }
+    void reset() { a.reset(); b.reset(); dcx = dcy = prev = hpx = hpy = 0; }
 
-    double dcBlock(double x, double sr)
+    double dcBlock(double x, double sr, double hz = 10.0)
     {
-        const double R = 1.0 - (2.0 * kPi * 10.0 / sr);
+        const double R = 1.0 - (2.0 * kPi * hz / sr);
         const double y = x - dcx + R * dcy;
         dcx = x; dcy = y;
         return y;
@@ -1427,6 +1428,15 @@ struct Saturator {
         case kDrvRectify:      // full-wave rectifier (octave up), mixed with the saturated signal
             y = dcBlock(0.5 * mm::tanh(u) + std::fabs(mm::tanh(u)), sr);
             break;
+        case kDrvDecapitator:  // Hugo's DRIVE_Decapitator device: high pass, gain, bias, tanh, high pass, level. Its 0..100 are the 0..36 dB here
+        {
+            const double d = std::min(driveDb / 0.36, 100.0), over25 = 2.0 * std::max(d - 25.0, 0.0), over50 = 2.0 * std::max(d - 50.0, 0.0);
+            const double gain = mm::pow(10.0, (-2.12476476 + 0.37164310 * d + 0.01044788 * over25 - 0.10140034 * over50) * 0.05);
+            const double bias = -0.219 - 0.00104 * d - 0.00282 * over25 + 0.00974 * over50, level = 0.809 - 0.00264 * d + 0.00006 * over25 + 0.0009 * over50;
+            hpy = x - hpx + (1.0 - 2.0 * kPi * 28.08 / sr) * hpy; hpx = x;
+            y = level * dcBlock(mm::tanh(gain * hpy + bias) - mm::tanh(bias), sr, 17.31);      // without the bias's own offset a note doesn't start with a click
+            break;
+        }
         }
         return float(x + (y - x) * wet);
     }

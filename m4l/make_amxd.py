@@ -557,7 +557,9 @@ def env_page(x, prefix, a_def, d_def, r_def, ac_def, dc_def, d_max, d_inf=False)
 # background
 PW = 100          # PRESET module width (between FILTER and DRIVE)
 PRESET_X = 328 + DX
+DRIVE_W = 98         # wide enough for the longest name in its menu
 OX = PW + 4       # DRIVE, OUT and the panels move right by the PRESET module
+OUT_X = 332 + DX + OX + DRIVE_W
 ROW1_Y, ROW2_Y = 50, 105
 CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob captions)
 NOT_IN_PRESETS = ["Note Delay", "Preset Slot"]   # device controls, not part of the sound (fold_module adds its buttons)
@@ -763,10 +765,10 @@ cycle_box("Filter Route", "Flt Route", ["Serial", "Parallel"], ["SERIAL: 1 INTO 
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
 section("PRESET", PRESET_X, PW)                 # what is in it comes further down, with the preset code
-x = 328 + DX + OX; w = 86
+x = 328 + DX + OX; w = DRIVE_W
 section("DRIVE", x, w)
-dt = menu("Drive Type", "DrvType", ["Tanh", "Diode", "Tube", "Tape", "Fuzz", "Scream", "Trafo", "Hard", "Fold", "Rect"], 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
-stepper(dt, 10, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
+dt = menu("Drive Type", "DrvType", ["Tanh", "Diode", "Tube", "Tape", "Fuzz", "Scream", "Trafo", "Hard", "Fold", "Rect", "Decapitator"], 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(dt, 11, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 knob_at(x + (w - K) / 2.0, ROW1_Y, "Drive", "Drive", 0, 36, 0, 0, "DRIVE", 4)
 knob_at(x + (w - K) / 2.0, ROW2_Y, "Drive Tone", "Tone", -100, 100, 0, 0, "TONE", 5)   # darker .. flat (centre) .. brighter
 # drive position: click-to-cycle box (parameter = hidden live.menu)
@@ -797,7 +799,7 @@ for opt in range(2):
     connect(dsl, opt, mm, 0); connect(mm, 0, dlab, 0)
 
 # 5 ── OUT module: VOL over REMOVE MUD, phase in the header
-x = 418 + DX + OX; w = 68
+x = OUT_X; w = 68
 OK_ = x + (w - K) / 2.0
 section("OUT", x, w)
 knob_at(OK_, ROW1_Y, "Output", "Vol", -24, 12, 0, 0, "VOL", 4)
@@ -813,7 +815,7 @@ knob_at(OK_, ROW2_Y, "Bell Gain", "Mud", -24, 0, 0, 0, "MUD", 4)
 #   ... section(), knob_at(), add() ...
 #   end_module()
 # Everything with a presentation_rect that is created in between belongs to the panel.
-COLLAPSED_W = 490 + DX + OX
+COLLAPSED_W = OUT_X + 72
 FOLD_GAP = 4                    # beige gap to the right of each panel
 FOLD_PARK = 6000                # how far right a closed panel is parked
 folds = []                      # dicts: button id, x (as drawn), w (with the gap), first / last index in boxes

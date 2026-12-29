@@ -163,6 +163,21 @@ int main()
         const Buf y = play([](Engine& e) { route(e, 0, kSrcVelocity, kDstAmpDecay, -100); }, sr);
         report("short_decay_ends", rms(y, 0.8, 1.0) < 1e-3 && rms(base, 0.3, 0.5) > 0.02);
     }
+    {   // Decapitator against the chain of the DRIVE_Decapitator device, object by object: DRIVE 10..100 there is 3.6..36 dB here
+        double worst = -200; const auto t2 = [](double a) { return a + std::fabs(a); };
+        for (double D : { 10., 25., 50., 75., 100. }) for (double hz : { 55., 220. }) for (double amp : { .1, .8 })
+        {
+            const double g = std::pow(10, (-2.12476476 + .3716431 * D + .01044788 * t2(D - 25) - .10140034 * t2(D - 50)) / 20), b = -.219 - .00104 * D - .00282 * t2(D - 25) + .00974 * t2(D - 50), l = .809 - .00264 * D + .00006 * t2(D - 25) + .0009 * t2(D - 50);
+            Saturator s; double x1 = 0, y1 = 0, u1 = 0, v1 = 0, e = 0, p = 0;
+            for (int i = 0; i < 48000; ++i)
+            {
+                const double x = amp * std::sin(2 * kPi * hz * i / 48000); y1 = x - x1 + .99633087 * y1; x1 = x; const double u = std::tanh(y1 * g + b); v1 = u - u1 + .9977372 * v1; u1 = u;
+                const double q = s.process(float(x), float(D * .36), kDrvDecapitator, 48000); if (i > 24000) { e += (q - l * v1) * (q - l * v1); p += l * l * v1 * v1; }
+            }
+            worst = std::max(worst, 10 * std::log10(e / p));
+        }
+        printf("Decapitator: at most %.1f dB from the device\n", worst); report("decapitator", worst < -50);
+    }
     {   // the device's presets: written while the sound goes on, called with one value
         auto d = std::make_unique<DevicePresets>(); float p[kParamCount]; for (int i = 0; i < kParamCount; ++i) p[i] = 7; p[pSongDelay] = 3; bool ok = d->load(1, p) == -1 && p[pCutoffHz] == 7 && !d->take(pCutoffHz, 500);
         d->write(1); ok = ok && d->take(pCutoffHz, 500) && d->take(pSfzFirst, 9) && !d->take(pSongDelay, 5); const auto all = d->write(66); d->take(pCutoffHz, 900); const auto one = d->write(2 + 4); d->take(pCutoffHz, 901); d->write(34 + 5); d->write(34 + 5); d->write(0);

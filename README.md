@@ -85,7 +85,8 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 * **Envelopes** (botão ENV): AMP, FILTER, PITCH e MOD são ADSR, um em cada separador. O MOD tem o seu próprio destino e quantidade no separador (qualquer destino da mod matrix, como HARM, TIMBRE, MORPH e AUX) e é também a origem `Mod Env` da mod matrix, para chegar a mais destinos. Cada voz tem o seu. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
 * **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Com Sustain acima de 0, o release começa sozinho no fim do decay. Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas. Com o Amp Decay em **inf**, a nota fica a soar até à próxima nota.
 
-`Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
+`Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify, Decapitator.
+O **Decapitator** é a distorção do device `DRIVE_Decapitator`: passa-alto a 28 Hz, ganho, bias, tanh, passa-alto a 17 Hz e nível. O DRIVE de 0 a 36 dB percorre o DRIVE de 0 a 100 desse device.
 
 ## Mod matrix
 Módulo MOD MATRIX do device, aberto pelo botão MOD: seis linhas, cada uma com uma origem, um destino e uma quantidade (−100…+100 %).
