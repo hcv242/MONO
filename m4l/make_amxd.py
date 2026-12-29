@@ -1093,10 +1093,12 @@ _RC = ("PITCH", "LEVEL", "HARM", "TIMBRE", "MORPH", "AUX"); _FC = ("CUTOFF", "RE
 A_Y, A_STEP, A_W = 45, 19.4, 44
 _cols = [AX + 42 + _k * (A_W + 3) for _k in range(3)]; _fcx = _cols[2] + A_W + 5
 _cols += [_fcx + 46 + _k * (A_W + 3) for _k in range(2)]
+_c0 = len(boxes)
 for _t, _cx in zip(("OSC 1", "OSC 2", "OSC 3", "FILTER 1", "FILTER 2"), _cols): label(_t, [_cx - 3, 29, A_W + 6, 13], size=8.5)
 for _k in range(6):
     label(_RC[_k], [AX, A_Y + _k * A_STEP + 1, 40, 13], size=8.0, just=0)
     label(_FC[_k], [_fcx + 2, A_Y + _k * A_STEP + 1, 44, 13], size=8.0, just=0)
+_captions = shown(_c0)                         # of LFO 1 to 7
 # target -> name in the plugin, most, unit
 _AM = [("O%d %s" % (_o, _n), _m, _u) for _o in (1, 2, 3) for _n, _m, _u in (("Pitch", 24, "%.1f st"), ("Level", 100, None), ("Harm", 100, None), ("Timbre", 100, None), ("Morph", 100, None), ("Aux", 100, None))]
 _AM += [("F%d %s" % (_o, _n), _m, _u) for _o in (1, 2) for _n, _m, _u in (("Cutoff", 96, "%.0f st"), ("Reso", 100, None), ("Drive", 24, "%.1f dB"), ("Env", 96, "%.0f st"), ("Vel", 100, None), ("Key", 100, None))]
@@ -1157,7 +1159,15 @@ for _i, (_name, _pts) in enumerate(LFO_PRESETS):
 LRED = newobj("sel " + " ".join(str(_k + 1) for _k in range(LFOS)), LX + 1100, LY + 50, 120, outs=LFOS + 1, outtype=["bang"] * LFOS + [""])   # another tab: draw its points
 
 # ---- the eight LFOs
+PHASE_LFO = LFOS - 1                           # the last LFO moves the oscillators' phase, and nothing else
+_AMP = [("O%d Phase" % _o, 360, "%.0f deg") for _o in (1, 2, 3)]
 LFO_NV = 7 + len(_AM)                          # values of an LFO that are Live controls, in the order of the plugin's list
+def lfo_page(pg, which):
+    """boxes in view while the LFO panel is open and which (of $i1, the tab) is true"""
+    others = folds[:-1]                        # the panels to the left of this one can be open or closed
+    st = [[]] + [[(b, [r[0] - x + COLLAPSED_W + sum(f["w"] for i, f in enumerate(others) if s >> i & 1)] + r[1:]) for b, r in pg] for s in range(1 << len(others))]
+    chooser([LTAB, folds[-1]["button"]] + [f["button"] for f in others], "(%s) * $i2 * (1 + %s)" % (which, " + ".join("$i%d * %d" % (i + 3, 1 << i) for i in range(len(others)))), st)
+lfo_page(at_home(_captions), "$i1 < %d" % PHASE_LFO)
 lfo_ctrls = []                                 # their ids, for the preset code
 LFO_RECALL, LFO_FAST, LFO_SAVE, LFO_LIST = [], [], [], []       # per LFO: takes a stored list (main thread; MIDI thread), takes a number and gives it back
                                                # with the 69 values behind it (from LFO_LIST)
@@ -1175,14 +1185,16 @@ for l in range(LFOS):
     ids += [_ri, numbox(_n + "Delay", _n + "Delay", 0, 5000, 0, _r(3), "%.0f ms", 3)[0], numbox(_n + "Smooth", _n + "Smooth", 0, 500, 0, _r(5), "%.0f ms", 3)[0]]
     # off: the shape goes from 0 up to the amount; on: half of it below, half above
     ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + 240, 104, 54, 16], size=8.0, offcolor=SLATE))
-    for _k, (_t, _m, _u) in enumerate(_AM):
-        ids.append(numbox(_n + _t, _n + _t, -_m, _m, 0, [_cols[_k // 6], A_Y + (_k % 6) * A_STEP, A_W, 16], _u)[0])
+    if l == PHASE_LFO:
+        for _t, _cx in zip(("OSC 1", "OSC 2", "OSC 3"), _cols): label(_t, [_cx - 3, 29, A_W + 6, 13], size=8.5)
+        label("PHASE", [AX, A_Y + 1, 40, 13], size=8.0, just=0)
+        label("LFO 8 TURNS THE PHASE OF THE OSCILLATORS", [AX, A_Y + A_STEP + 4, 300, 13], size=8.0, just=0, color=hexc("5E5E5A"))
+    for _k, (_t, _m, _u) in enumerate(_AMP if l == PHASE_LFO else _AM):
+        ids.append(numbox(_n + _t, _n + _t, -_m, _m, 0, [_cols[_k // 6], A_Y + (_k % 6) * A_STEP, A_W, 16] if l != PHASE_LFO else [_cols[_k], A_Y, A_W, 16], _u)[0])
     NOT_IN_PRESETS += [q["box"]["varname"] for q in boxes[_a:] if q["box"].get("parameter_enable")]
     lfo_ctrls.append(ids)
     _pg = at_home(shown(_a))
-    _others = folds[:-1]                       # the panels to the left of this one can be open or closed
-    _st = [[]] + [[(b, [r[0] - x + COLLAPSED_W + sum(f["w"] for i, f in enumerate(_others) if s >> i & 1)] + r[1:]) for b, r in _pg] for s in range(1 << len(_others))]
-    chooser([LTAB, folds[-1]["button"]] + [f["button"] for f in _others], "($i1 == %d) * $i2 * (1 + %s)" % (l, " + ".join("$i%d * %d" % (i + 3, 1 << i) for i in range(len(_others)))), _st)
+    lfo_page(_pg, "$i1 == %d" % l)
     # (chooser leaves them parked: the panel is closed in the file)
     # the points: a list, sent to the plugin, kept, and drawn while the tab shows this LFO
     PK = newobj("pack " + " ".join(map(str, LFO_DEFAULT)), X, Y + 100, 400, ins=LFO_POINTS)
@@ -1223,6 +1235,7 @@ for l in range(LFOS):
     _df = [b["saved_attribute_attributes"]["valueof"]["parameter_initial"][0] for b in _isi]
     _int = [b["maxclass"] in ("live.menu", "live.text") for b in _isi]
     _dt = " ".join("%d" % v if i else repr(float(v)) for v, i in zip(_df, _int))
+    _dt += " 0." * (LFO_NV - len(ids)); _int += [False] * (LFO_NV - len(ids))        # LFO 8: as long a list as the others
     LFO_DEFAULTS.append(_dt + " " + " ".join(map(str, LFO_DEFAULT)))
     LV = newobj("pack 0 " + _dt, X, Y + 700, 600, ins=LFO_NV + 1)
     LJ = newobj("zl join", X, Y + 730, 60, ins=2, outs=2)

@@ -65,7 +65,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     // FILTER 2, and how the two filters are connected
     pF2Mode, pF2Cutoff, pF2Resonance, pF2Drive, pF2Env, pF2Vel, pF2Key, pFilterRoute,
     // LFO 1..8 (lfoParam, lfoAmount and lfoPoint find them): settings, hard-wired amounts and drawn points of each
-    pLfo1First, pLfoLast = pLfo1First + 8 * (7 + 30 + 32) - 1,
+    pLfo1First, pLfoLast = pLfo1First + 8 * (7 + 30 + 32) - (30 - 3) - 1,     // LFO 8 has three amounts instead of thirty
     kParamCount
 };
 
@@ -90,6 +90,7 @@ static const char* const kPlayModeNames[kPlayModeCount] = { "Legato", "Retrig", 
 static const char* const kGlideModeNames[2] = { "Legato", "Always" };   // glide only while a key is held, or from every note to the next
 
 // ---- LFOs: eight, each with a drawn shape, always connected to the knobs of the three oscillators and the two filters by an amount for each.
+// The last one is for the oscillators' phase instead: its first three amounts are the phase of osc 1, 2 and 3, and it has no others.
 static constexpr int kLfos = 8, kLfoPoints = 32;
 enum LfoField { kLfoRate = 0, kLfoMode, kLfoPhase, kLfoRise, kLfoDelay, kLfoSmooth, kLfoBipolar, kLfoFieldCount };
 enum LfoTarget {
@@ -99,10 +100,12 @@ enum LfoTarget {
     kLfoCutoff, kLfoRes, kLfoFDrive, kLfoFEnv, kLfoFVel, kLfoFKey,
     kLfoCutoff2, kLfoRes2, kLfoFDrive2, kLfoFEnv2, kLfoFVel2, kLfoFKey2, kLfoTargetCount
 };
+static constexpr int kPhaseLfo = kLfos - 1;
+static inline int lfoAmounts(int lfo) { return lfo == kPhaseLfo ? 3 : int(kLfoTargetCount); }   // kOscs
 static constexpr int kLfoStride = kLfoFieldCount + kLfoTargetCount + kLfoPoints;
 static inline int lfoParam(int lfo, int field) { return pLfo1First + kLfoStride * lfo + field; }
 static inline int lfoAmount(int lfo, int target) { return lfoParam(lfo, kLfoFieldCount + target); }
-static inline int lfoPoint(int lfo, int point) { return lfoParam(lfo, kLfoFieldCount + kLfoTargetCount + point); }
+static inline int lfoPoint(int lfo, int point) { return lfoParam(lfo, kLfoFieldCount + lfoAmounts(lfo) + point); }
 enum LfoMode { kLfoSync = 0, kLfoRetrig, kLfoEnvelope, kLfoModeCount };
 static const char* const kLfoModeNames[kLfoModeCount] = {
     "Sync",         // over and over, its phase locked to the song position while the host plays
@@ -116,7 +119,7 @@ static inline int lfoPack(int x, int y, int curve) { return 1 + x * 2121 + y * 2
 
 // ---- mod matrix. The lists are append-only: sets and presets store the index.
 static constexpr int kModSlots = 6;
-static constexpr int kModRoutes = kModSlots + 1 + kLfos * kLfoTargetCount;     // the matrix, the mod envelope's own destination, the LFOs' amounts
+static constexpr int kModRoutes = kModSlots + 1 + kPhaseLfo * kLfoTargetCount + 3;     // the matrix, the mod envelope's own destination, the LFOs' amounts
 enum ModSource {
     kSrcOff = 0,
     kSrcAmpEnv, kSrcFilterEnv, kSrcPitchEnv,  // envelopes: 0..1
@@ -265,11 +268,17 @@ struct ParamInfo {
 // the rows of one LFO, in the order of LfoField and LfoTarget, then its points (the default shape is a triangle)
 #define MONO_LFO_A(N, sym, name, unit, most) { "lfo" N "_" sym, "L" N " " name, unit, -most, most, 0, 0, false }
 #define MONO_LFO_P(N, K, def) { "lfo" N "_p" K, "L" N " P" K, "", 0, kLfoPointMax, def, 0, true }
-#define MONO_LFO(N) \
+#define MONO_LFO_F(N) \
     { "lfo" N "_rate", "L" N " Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lfo" N "_mode", "L" N " Mode", "", 0, kLfoModeCount - 1, 0, 0, true }, \
     { "lfo" N "_phase", "L" N " Phase", "deg", 0, 360, 0, 0, false }, { "lfo" N "_rise", "L" N " Rise", "ms", 0, 5000, 0, 3, false }, \
     { "lfo" N "_delay", "L" N " Delay", "ms", 0, 5000, 0, 3, false }, { "lfo" N "_smooth", "L" N " Smooth", "ms", 0, 500, 0, 3, false }, \
-    { "lfo" N "_bipolar", "L" N " Bipolar", "", 0, 1, 0, 0, true }, \
+    { "lfo" N "_bipolar", "L" N " Bipolar", "", 0, 1, 0, 0, true }
+#define MONO_LFO_S(N) \
+    MONO_LFO_P(N, "01", 11), MONO_LFO_P(N, "02", 816575), MONO_LFO_P(N, "03", 1628939), MONO_LFO_P(N, "04", 0), MONO_LFO_P(N, "05", 0), MONO_LFO_P(N, "06", 0), MONO_LFO_P(N, "07", 0), MONO_LFO_P(N, "08", 0), \
+    MONO_LFO_P(N, "09", 0), MONO_LFO_P(N, "10", 0), MONO_LFO_P(N, "11", 0), MONO_LFO_P(N, "12", 0), MONO_LFO_P(N, "13", 0), MONO_LFO_P(N, "14", 0), MONO_LFO_P(N, "15", 0), MONO_LFO_P(N, "16", 0), \
+    MONO_LFO_P(N, "17", 0), MONO_LFO_P(N, "18", 0), MONO_LFO_P(N, "19", 0), MONO_LFO_P(N, "20", 0), MONO_LFO_P(N, "21", 0), MONO_LFO_P(N, "22", 0), MONO_LFO_P(N, "23", 0), MONO_LFO_P(N, "24", 0), \
+    MONO_LFO_P(N, "25", 0), MONO_LFO_P(N, "26", 0), MONO_LFO_P(N, "27", 0), MONO_LFO_P(N, "28", 0), MONO_LFO_P(N, "29", 0), MONO_LFO_P(N, "30", 0), MONO_LFO_P(N, "31", 0), MONO_LFO_P(N, "32", 0)
+#define MONO_LFO(N) MONO_LFO_F(N), \
     MONO_LFO_A(N, "o1_pitch", "O1 Pitch", "st", 24), MONO_LFO_A(N, "o1_level", "O1 Level", "%", 100), MONO_LFO_A(N, "o1_harm", "O1 Harm", "%", 100), \
     MONO_LFO_A(N, "o1_timbre", "O1 Timbre", "%", 100), MONO_LFO_A(N, "o1_morph", "O1 Morph", "%", 100), MONO_LFO_A(N, "o1_aux", "O1 Aux", "%", 100), \
     MONO_LFO_A(N, "o2_pitch", "O2 Pitch", "st", 24), MONO_LFO_A(N, "o2_level", "O2 Level", "%", 100), MONO_LFO_A(N, "o2_harm", "O2 Harm", "%", 100), \
@@ -280,10 +289,10 @@ struct ParamInfo {
     MONO_LFO_A(N, "f1_env", "F1 Env", "st", 96), MONO_LFO_A(N, "f1_vel", "F1 Vel", "%", 100), MONO_LFO_A(N, "f1_key", "F1 Key", "%", 100), \
     MONO_LFO_A(N, "f2_cutoff", "F2 Cutoff", "st", 96), MONO_LFO_A(N, "f2_res", "F2 Reso", "%", 100), MONO_LFO_A(N, "f2_drive", "F2 Drive", "dB", 24), \
     MONO_LFO_A(N, "f2_env", "F2 Env", "st", 96), MONO_LFO_A(N, "f2_vel", "F2 Vel", "%", 100), MONO_LFO_A(N, "f2_key", "F2 Key", "%", 100), \
-    MONO_LFO_P(N, "01", 11), MONO_LFO_P(N, "02", 816575), MONO_LFO_P(N, "03", 1628939), MONO_LFO_P(N, "04", 0), MONO_LFO_P(N, "05", 0), MONO_LFO_P(N, "06", 0), MONO_LFO_P(N, "07", 0), MONO_LFO_P(N, "08", 0), \
-    MONO_LFO_P(N, "09", 0), MONO_LFO_P(N, "10", 0), MONO_LFO_P(N, "11", 0), MONO_LFO_P(N, "12", 0), MONO_LFO_P(N, "13", 0), MONO_LFO_P(N, "14", 0), MONO_LFO_P(N, "15", 0), MONO_LFO_P(N, "16", 0), \
-    MONO_LFO_P(N, "17", 0), MONO_LFO_P(N, "18", 0), MONO_LFO_P(N, "19", 0), MONO_LFO_P(N, "20", 0), MONO_LFO_P(N, "21", 0), MONO_LFO_P(N, "22", 0), MONO_LFO_P(N, "23", 0), MONO_LFO_P(N, "24", 0), \
-    MONO_LFO_P(N, "25", 0), MONO_LFO_P(N, "26", 0), MONO_LFO_P(N, "27", 0), MONO_LFO_P(N, "28", 0), MONO_LFO_P(N, "29", 0), MONO_LFO_P(N, "30", 0), MONO_LFO_P(N, "31", 0), MONO_LFO_P(N, "32", 0)
+    MONO_LFO_S(N)
+// LFO 8: the oscillators' phase
+#define MONO_LFO_PHASE(N) MONO_LFO_F(N), MONO_LFO_A(N, "o1_phase", "O1 Phase", "deg", 360), MONO_LFO_A(N, "o2_phase", "O2 Phase", "deg", 360), \
+    MONO_LFO_A(N, "o3_phase", "O3 Phase", "deg", 360), MONO_LFO_S(N)
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
     { "osc_wave",     "Wave",              "",   0, 35, 0,        0, true  },   // kWaveTotal - 1
@@ -412,9 +421,12 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "f2_key",       "F2 Key",       "%",  0, 100, 0,          0, false },
     { "filter_route", "Filt Route",   "",   0, kFilterRouteCount - 1, 0, 0, true },
     // LFO 1..8
-    MONO_LFO("1"), MONO_LFO("2"), MONO_LFO("3"), MONO_LFO("4"), MONO_LFO("5"), MONO_LFO("6"), MONO_LFO("7"), MONO_LFO("8")
+    MONO_LFO("1"), MONO_LFO("2"), MONO_LFO("3"), MONO_LFO("4"), MONO_LFO("5"), MONO_LFO("6"), MONO_LFO("7"), MONO_LFO_PHASE("8")
 };
 #undef MONO_LFO
+#undef MONO_LFO_PHASE
+#undef MONO_LFO_F
+#undef MONO_LFO_S
 #undef MONO_LFO_P
 #undef MONO_LFO_A
 static_assert(sizeof(kParamInfo) / sizeof(kParamInfo[0]) == kParamCount, "a parameter without its row, or the other way round");
@@ -2146,9 +2158,11 @@ public:
             if (own >= 0)
             {
                 const int t = own % kLfoTargetCount;
-                lfo = own / kLfoTargetCount; src = -1; dst = kLfoTargets[t].dst;
-                target = params[lfoAmount(lfo, t)] * kLfoTargets[t].scale;
-                if (t < kLfoCutoff && t % 6 == kLfoO1Level) level = t / 6;
+                lfo = own / kLfoTargetCount; src = -1;
+                const bool ph = lfo == kPhaseLfo;            // degrees -> cycles
+                dst = ph ? kDstPhaseOf[t] : kLfoTargets[t].dst;
+                target = params[lfoAmount(lfo, t)] * (ph ? 1.0f / 360 : kLfoTargets[t].scale);
+                if (!ph && t < kLfoCutoff && t % 6 == kLfoO1Level) level = t / 6;
             }
             else
             {

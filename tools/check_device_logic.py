@@ -106,7 +106,7 @@ def expect(st, osc, flt, env, lfo):
     must(F1, flt == 0); must(F2, flt == 1); must(["Osc Tab", "Filter Tab", "Ignore Note Off"], True)
     for k, e in enumerate(ENVS): must([e + " Attack", e + " Release"], st[0] and k == env)
     must(["Mod %d Amount" % k for k in range(1, 7)], st[1])
-    for l in range(8): must(["L%d Rate" % (l + 1), "L%d O1 Pitch" % (l + 1), "L%d F2 Key" % (l + 1), "L%d Bipolar" % (l + 1)], st[2] and l == lfo)
+    for l in range(8): must(["L%d Rate" % (l + 1), "L%d Bipolar" % (l + 1)] + ["L%d %s" % (l + 1, q) for q in (("O1 Phase", "O3 Phase") if l == 7 else ("O1 Pitch", "F2 Key"))], st[2] and l == lfo)
     must(["LFO Tab", "LFO Editor", "LFO Grid"], st[2])
 states = list(itertools.product((0, 1), repeat=len(btn))); n = 0
 for k, st in enumerate(states + states[::-1] + states[1::2] + states[::2]):

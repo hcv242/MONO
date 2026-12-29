@@ -59,7 +59,7 @@ int main()
     {
         const std::string n = "L" + std::to_string(l + 1);
         names = names && n + " P32" == kParamInfo[lfoPoint(l, 31)].name && n + " Bipolar" == kParamInfo[lfoParam(l, kLfoBipolar)].name
-            && n + " O2 Level" == kParamInfo[lfoAmount(l, kLfoO2Level)].name && n + " F2 Key" == kParamInfo[lfoAmount(l, kLfoFKey2)].name && n + " F1 Cutoff" == kParamInfo[lfoAmount(l, kLfoCutoff)].name;
+            && (l == kPhaseLfo ? n + " O1 Phase" == kParamInfo[lfoAmount(l, 0)].name && n + " O3 Phase" == kParamInfo[lfoAmount(l, 2)].name : n + " O2 Level" == kParamInfo[lfoAmount(l, kLfoO2Level)].name && n + " F2 Key" == kParamInfo[lfoAmount(l, kLfoFKey2)].name && n + " F1 Cutoff" == kParamInfo[lfoAmount(l, kLfoCutoff)].name);
     }
     report("parameter_names", names && std::string("O3 Aux") == kParamInfo[oscParam(2, kOscAux)].name && std::string("Vel Sens") == kParamInfo[oscParam(0, kOscVelSens)].name && lfoPack(768, 100, 10) == kLfoPointMax);
     {   // what the device sends (a 32-bit normalized value) comes back as the same whole number
@@ -91,7 +91,7 @@ int main()
     std::snprintf(t, sizeof t, "open %.3f of %.3f, shut %.6f", open, full, shut);
     report("gate_on_level", std::fabs(open / full - 1) < 0.01 && shut < 1e-3 * full, t);
     std::snprintf(t, sizeof t, "%.5f", diff(g, play(gated, 2, 37))); report("same_for_any_block_size", diff(g, play(gated, 2, 37)) < 0.02, t);
-    const Buf duck = play([&](Engine& e) { lfo(e, 7, kLfoO1Level, -100, 8, kLfoSync, gate); }, 2);
+    const Buf duck = play([&](Engine& e) { lfo(e, 6, kLfoO1Level, -100, 8, kLfoSync, gate); }, 2);
     report("negative_amount_ducks", rms(duck, 0.52, 0.74) < 1e-3 * full && std::fabs(rms(duck, 0.77, 0.99) / full - 1) < 0.01);
     const Buf turned = play([&](Engine& e) { gated(e); e.params[lfoParam(0, kLfoPhase)] = 180; }, 2);
     report("phase_180_swaps_the_halves", rms(turned, 0.52, 0.74) < 1e-3 * full && rms(turned, 0.77, 0.99) > 0.99 * full);
@@ -137,7 +137,7 @@ int main()
     for (int w = 0; w < kLfoTargetCount; ++w)
         for (float dir : { 1.0f, -1.0f })
         {
-            const int l = w % kLfos; const bool plaits = w < kLfoCutoff && w % 6 >= 2;
+            const int l = w % kPhaseLfo; const bool plaits = w < kLfoCutoff && w % 6 >= 2;
             auto sound = [&](Engine& e) {
                 for (int o = 0; o < kOscs; ++o) { e.params[oscParam(o, kOscWave)] = plaits ? float(kWaveCount + 10) : float(kWavePolySaw); e.params[oscParam(o, kOscLevel)] = -9; e.params[oscParam(o, kOscAux)] = 50; e.params[oscParam(o, kOscTune)] = float(o * 7); e.params[oscParam(o, kOscReset)] = 1; }
                 e.params[pFilterMode] = kFiltFat24; e.params[pCutoff] = 50; e.params[pResonance] = 40; e.params[pFilterDrive] = 8; e.params[pFilterEnvAmt] = 24; e.params[pFilterVel] = 50; e.params[pFilterKeyTrack] = 50;
@@ -148,6 +148,18 @@ int main()
             if (diff(a, b) < 1e-2) { ++unwired; printf("  no effect: %s %+.0f\n", kParamInfo[lfoAmount(l, w)].name, dir); }
         }
     std::snprintf(t, sizeof t, "%d knobs, %d without effect, %d broken", kLfoTargetCount, unwired, broken); report("every_wire", unwired == 0 && broken == 0, t);
+
+    // LFO 8: the phase of each oscillator, in degrees. A shape that stays at the top is the same as that start phase (PHASE, with RESET)
+    for (int o = 0; o < kOscs; ++o)
+    {
+        auto one = [&, o](Engine& e) { e.params[pOscLevel] = -60; e.params[oscParam(o, kOscLevel)] = 0; e.params[oscParam(o, kOscWave)] = float(kWavePolySaw); e.params[oscParam(o, kOscReset)] = 1; };
+        const Buf turnedKnob = play([&](Engine& e) { one(e); e.params[oscParam(o, kOscPhase)] = 90; }, 1);
+        const Buf turnedLfo = play([&](Engine& e) { one(e); lfo(e, kPhaseLfo, o, 90, 8, kLfoSync, {{0, 100, 0}}); }, 1);
+        const Buf half = play([&](Engine& e) { one(e); lfo(e, kPhaseLfo, o, 180, 8, kLfoSync, {{0, 50, 0}}); }, 1);
+        const Buf still = play(one, 1), other = play([&](Engine& e) { one(e); lfo(e, kPhaseLfo, (o + 1) % kOscs, 90, 8, kLfoSync, {{0, 100, 0}}); }, 1);
+        std::snprintf(t, sizeof t, "osc %d: against the knob %.4f and %.4f, against no LFO %.3f, another osc's %.4f", o + 1, diff(turnedLfo, turnedKnob), diff(half, turnedKnob), diff(turnedLfo, still), diff(other, still));
+        report("lfo_8_phase", diff(turnedLfo, turnedKnob) < 0.05 && diff(half, turnedKnob) < 0.05 && diff(turnedLfo, still) > 0.2 && diff(other, still) < 1e-6, t);
+    }
 
     // ---- three equal oscillators
     auto only = [&](int o, std::function<void(Engine&, int)> more = [](Engine&, int) {}) { return play([=](Engine& e) {
@@ -263,7 +275,7 @@ int main()
         const auto cost = [&](std::function<void(Engine&)> f) { const auto t0 = std::chrono::steady_clock::now(); play(f, 3); return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 3; };
         const auto three = [](Engine& e) { e.params[pFilterMode] = kFiltFat24; e.params[pF2Mode] = kFiltJuno12; for (int o = 0; o < 3; ++o) { e.params[oscParam(o, kOscWave)] = kWavePolySaw; e.params[oscParam(o, kOscLevel)] = -9; } };
         printf("one second of audio: one osc and filter %.1f ms, three and two %.1f ms, with 8 LFOs %.1f ms\n", cost([](Engine& e) { e.params[pFilterMode] = kFiltFat24; e.params[pWave] = kWavePolySaw; }), cost(three),
-               cost([&](Engine& e) { three(e); for (int l = 0; l < kLfos; ++l) { e.params[lfoAmount(l, kLfoCutoff)] = 5; e.params[lfoAmount(l, l)] = 5; e.params[lfoParam(l, kLfoMode)] = 1; } }));
+               cost([&](Engine& e) { three(e); for (int l = 0; l < kLfos; ++l) { if (l < kPhaseLfo) e.params[lfoAmount(l, kLfoCutoff)] = 5; e.params[lfoAmount(l, l % 3)] = 5; e.params[lfoParam(l, kLfoMode)] = 1; } }));
     }
     printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures != 0;
