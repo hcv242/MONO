@@ -37,7 +37,7 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = 38            # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC DET added)
+DX = 174           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC DET and UNISON added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine", "Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 ROUTES = ["Pre Filter", "Post Filter"]
@@ -623,19 +623,37 @@ knob_at(x + (w - K) / 2.0, ROW1_Y, "Osc 2 Level", "Osc2 Lvl", 0, 2, 0, "gain", "
 knob_at(x + (w - K) / 2.0, ROW2_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
 toggle("Osc 2 Octave", "Osc2 Oct", "+1 OCT", 0, [x + (w - 52) / 2.0, CAP2 + 12, 52, 12], size=8.0, offcolor=SLATE)
 
-# 2 ── FILTER: type+slope in one menu
+# 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
+# Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
+x = 230; w = 132
+section("UNISON", x, w)
+UNI_MODES = ["Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"]
+um = menu("Unison", "Unison", UNI_MODES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(um, len(UNI_MODES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
+VST_NAMES.update({"Unison Voices": "Uni Voices", "Unison Phase": "Uni Phase", "Unison Detune": "Uni Detune",
+                  "Unison Rate": "Uni Rate", "Unison Blend": "Uni Blend"})
+knob_at(x + 6,            ROW1_Y, "Unison Phase",  "Uni Phase", 0, 360, 60, 0, "PHASE", 9, "%.0f deg")
+knob_at(x + 6 + STEP,     ROW1_Y, "Unison Detune", "Uni Det", 0, 50, 12, 0, "DETUNE", 9, "%.0f ct")
+knob_at(x + 6 + 2 * STEP, ROW1_Y, "Unison Blend",  "Uni Blend", 0, 100, 100, 0, "BLEND", 5)
+label("VOICES", [x + 6, 110, 48, 13], size=8.5)
+menu("Unison Voices", "Uni Voices", [str(_n) for _n in range(2, 9)], 1, [x + 6, 123, 48, 17], fontsize=9.0)
+label("BEAT RATE", [x + 60, 110, 66, 13], size=8.5)
+menu("Unison Rate", "Uni Rate", DETUNES[1:], 2, [x + 60, 123, 66, 17], fontsize=9.0)
+
+# 2 ── FILTER: model, slope and LP / BP / HP in one menu
 x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w)
 
 # filter models: Juno-60 = IR3109 OTA, Fat = Moog-style ladder, Acid = 303-style diode ladder
-FTYPES = ["Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101", "MS-20"]   # grouped by machine; same order as the plugin
-ft = menu("Filter Mode", "Filter", FTYPES, FTYPES.index("Moog 12"), [x + 6, 29, w - 42, 17])
+FMODELS = ["Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101", "MS-20"]   # grouped by machine
+FTYPES = [m + " " + t for t in ("LP", "BP", "HP") for m in FMODELS]     # same order as kFilterModeNames in the plugin
+ft = menu("Filter Mode", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(ft, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 
 # cutoff: the knob is a position (0..100 %, sent linearly); the plugin turns it into Hz with the selected
 # filter's own panel range (cutoffKnobHz in MonoDSP.hpp). The value label shows those Hz, same formulas.
-_FI = {n: i for i, n in enumerate(FTYPES)}
+_FI = {n: i for i, n in enumerate(FMODELS)}
 CUTOFF_HZ = ("expr min(20000.\\, "
     "($i2 == %d || $i2 == %d) * 20. * pow(1000.\\, $f1 * 0.01)" % (_FI["Moog 12"], _FI["Moog 24"]) +   # Moog
     " + ($i2 == %d || $i2 == %d) * 28. * exp(7.262 * $f1 * 0.01)" % (_FI["Juno-60 12"], _FI["Juno-60 24"]) +                 # Juno-60
@@ -644,6 +662,7 @@ CUTOFF_HZ = ("expr min(20000.\\, "
     " + ($i2 == %d) * max(7.\\, min(11550.\\, 268.4 * pow(2.\\, 12.464 * $f1 * 0.01 - 6.232)))" % _FI["SH-101"] +        # SH-101
     " + ($i2 == %d) * pow(2.\\, ((((-20.02725 * $f1 * 0.01 + 37.656787) * $f1 * 0.01 - 24.540399) * $f1 * 0.01" % _FI["Juno-106"] +
     " + 6.543372) * $f1 * 0.01 + 13.452711) * $f1 * 0.01 + 2.534583))")              # Juno-106
+CUTOFF_HZ = CUTOFF_HZ.replace("$i2 ==", "$i2 % 9 ==")                             # LP, BP and HP of a model share its range
 def cutoff_hz_src(dial, px_, py_):
     pk = newobj("pak 0. 0", px_ + 260, py_, 70, ins=2, outs=1)
     ql = newobj("qlim %d @defer 1" % LABEL_MS, px_ + 340, py_, 60, ins=2, outs=1)
@@ -657,9 +676,24 @@ knob_at(C2, ROW1_Y, "Filter Drive",      "FDrive", 0, 24, 0, 0,        "DRIVE", 
 knob_at(C1, ROW2_Y, "Filter Velocity",   "Vel", 0, 100, 0, 0,          "VEL", 5)
 knob_at(C2, ROW2_Y, "Filter Key Track",  "KeyTrk", 0, 100, 0, 0,      "KEYTRK", 5)
 
-# bottom row: low pass / band pass / high pass version of the selected filter
-ftype = tab("Filter Type", "FltType", ["LP", "BP", "HP"], 0, [C0, KEY_Y, 121, 12])
-_restyle(ftype, fontsize=8.0, bgcolor=SLATE, activebgcolor=SLATE, textcolor=INK)
+# Versions 1.0.4 and 1.0.5 had LP / BP / HP as a control of its own, "Filter Type". It lives on without a plugin parameter,
+# out of sight and off the automation list, only to open sets from those versions: if one stored BP or HP here, that
+# moves into Filter Mode once the set has loaded, and this goes back to 0. (Old presets: see "restore" below.)
+_ofx, _ofy = pslot()
+oldtype = add({"maxclass": "live.menu", "varname": "Filter Type", "patching_rect": [_ofx, _ofy, 100, 15],
+               "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
+               "saved_attribute_attributes": saved("Filter Type", "FltType", 2, 0, 2, 0, 0, enum=["LP", "BP", "HP"])})
+boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
+_ofsel = newobj("sel 0", _ofx, _ofy + 25, 40, ins=2, outs=2, outtype=["bang", ""])
+_ofdl = newobj("deferlow", _ofx, _ofy + 50, 60)
+_oft = newobj("t b b i", _ofx, _ofy + 75, 50, ins=1, outs=3, outtype=["bang", "bang", "int"])
+_ofz = message("0", _ofx + 60, _ofy + 100, 30)
+_ofm = newobj("i", _ofx + 110, _ofy + 100, 40, ins=2, outs=1, outtype=["int"])
+_ofx2 = newobj("expr $i1 + 9 * $i2 * ($i1 < 9)", _ofx + 110, _ofy + 125, 190, ins=2)
+connect(oldtype, 0, _ofsel, 0); connect(_ofsel, 1, _ofdl, 0); connect(_ofdl, 0, _oft, 0)
+connect(ft, 0, _ofm, 1)                                              # the filter chosen now
+connect(_oft, 2, _ofx2, 1); connect(_oft, 1, _ofm, 0); connect(_ofm, 0, _ofx2, 0); connect(_ofx2, 0, ft, 0)
+connect(_oft, 0, _ofz, 0); connect(_ofz, 0, oldtype, 0)
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
 x = 328 + DX; w = 86
@@ -800,7 +834,7 @@ end_module()
 # The menus have the same order as kModSrcNames, kModDstNames, kLfoShapeNames and kLfoRateNames (tools/check_mod_menus.py).
 MOD_SOURCES = ["Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide"]
 MOD_DESTS = ["Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive", "Filter Env",
-             "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume"]
+             "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune", "Uni Blend"]
 LFO_SHAPES = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random"]
 LFO_RATES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
              "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
@@ -976,12 +1010,14 @@ PRESET_ORDER = [
     # 1.0.3
     "Phase Seq", "Seq Rate", "Seq Steps"] + ["Seq %02d" % _k for _k in range(1, 33)] + [
     # 1.0.4
-    "Filter Type",
+    "Filter Type",     # always 0 since 1.0.6
     # 1.0.5
     "LFO 1 Shape", "LFO 1 Rate", "LFO 1 Retrig", "LFO 2 Shape", "LFO 2 Rate", "LFO 2 Retrig",
     "Mod 1 Source", "Mod 1 Dest", "Mod 1 Amount", "Mod 2 Source", "Mod 2 Dest", "Mod 2 Amount",
     "Mod 3 Source", "Mod 3 Dest", "Mod 3 Amount", "Mod 4 Source", "Mod 4 Dest", "Mod 4 Amount",
     "Mod 5 Source", "Mod 5 Dest", "Mod 5 Amount", "Mod 6 Source", "Mod 6 Dest", "Mod 6 Amount",
+    # 1.0.6
+    "Unison", "Unison Voices", "Unison Phase", "Unison Detune", "Unison Rate", "Unison Blend",
 ]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = {}
@@ -1185,7 +1221,20 @@ connect(RSGO, 2, RSONE, 0); connect(RSONE, 0, RSFLAG, 1)             # restored:
 connect(RSGO, 2, RSZERO, 0); connect(RSZERO, 0, RSACC, 1)            # slot counter from 0
 connect(RSGO, 1, RSITER, 0)
 connect(RSNT, 2, RSITER, 1)
-connect(RSITER, 0, RSPAD, 0); connect(RSPAD, 0, RSCUT, 0); connect(RSCUT, 0, RSCH, 0)
+connect(RSITER, 0, RSPAD, 0); connect(RSPAD, 0, RSCUT, 0)
+# a preset from 1.0.4 / 1.0.5 has LP / BP / HP in "Filter Type": move it into "Filter Mode" (see oldtype above)
+RSNAME = pobj("zl slice 1", 230, 660, 70, ins=2, outs=2)
+RSVALS = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 230, 710, 600, ins=1, outs=NV)
+RSMERGE = pobj("expr $i1 + 9 * $i2 * ($i1 < 9)", 330, 735, 190, ins=2)
+RSBACK = pobj("pack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 230, 760, 600, ins=NV)
+RSWHOLE = pobj("zl join", 230, 785, 60, ins=2, outs=2)
+connect(RSCUT, 0, RSNAME, 0); connect(RSNAME, 1, RSVALS, 0); connect(RSNAME, 0, RSWHOLE, 0)
+_fm, _ot = PRESET_ORDER.index("Filter Mode"), PRESET_ORDER.index("Filter Type")
+for k in range(NV):                            # unpack goes from right to left: Filter Type arrives before Filter Mode
+    if k == _ot: connect(RSVALS, k, RSMERGE, 1)
+    elif k == _fm: connect(RSVALS, k, RSMERGE, 0); connect(RSMERGE, 0, RSBACK, k)
+    else: connect(RSVALS, k, RSBACK, k)
+connect(RSBACK, 0, RSWHOLE, 1); connect(RSWHOLE, 0, RSCH, 0)
 connect(RSCH, 1, RSJOIN, 1)
 connect(RSCH, 0, RSACC, 0); connect(RSACC, 0, RSINC, 0); connect(RSINC, 0, RSACC, 1); connect(RSINC, 0, RSJOIN, 0)
 connect(RSJOIN, 0, COLL, 0)                                          # "n name v…" stores entry n
@@ -1298,6 +1347,7 @@ connect(PCT, 1, HPCOLL, 0); connect(HPCOLL, 0, HPSL, 0); connect(HPSL, 1, HPUNP,
 # only values that differ from what the plugin has now are sent ([change] per control, kept in step with
 # everything that reaches the plugin through the control's gate)
 for k, (bid, _, isint) in enumerate(_ctrls):
+    if bid not in CTRL_PATH: continue          # Filter Type: not a plugin parameter
     g, e = CTRL_PATH[bid]
     ch = pobj("change -99999" + ("" if isint else "."), 2000 + (k % 8) * 140, 1500 + (k // 8) * 60, 100, ins=1, outs=3)
     st = pobj("prepend set", 2000 + (k % 8) * 140, 1525 + (k // 8) * 60, 80)

@@ -132,10 +132,10 @@ int main()
     {
         double least = 1e9, peak = 0, knob = 0; bool finite = true;
         for (float amt : { -100.0f, 100.0f })
-            for (int m = 0; m < 3 * kFiltModeCount; ++m)
+            for (int m = 0; m < kFilterCount; ++m)
             {
                 auto f = [&](bool on) { return play([&](Engine& e) {
-                    e.params[pFilterMode] = float(m / 3); e.params[pFilterType] = float(m % 3); e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
+                    e.params[pFilterMode] = float(m); if (dst >= kDstUniPhase) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
                     e.params[pFilterDrive] = 10; e.params[pAmpDecay] = 600; e.params[pLfo1Rate] = 14; e.params[pLfo1Shape] = kLfoSquare;
                     if (dst == kDstDriveTone && !on) e.params[pDriveTone] = amt;    // the knob itself at its ends
                     if (on) route(e, 0, kSrcLfo1, dst, amt); }, sr / 8); };
@@ -159,6 +159,11 @@ int main()
         bank.deserialize("3 cutoff=40\n"); bank.recall(2, p);
         bool ok = p[pCutoff] == 40; for (int i = pLfo1Shape; i <= pMod6Amt; ++i) ok = ok && p[i] == kParamInfo[i].def;
         p[pMod4Src] = 3; p[pMod4Amt] = -55; bank.store(9, p);
+        bank.deserialize("5 filter_mode=2 filter_type=2 cutoff=30\n6 filter_type=1 filter_mode=8\n7 filter_mode=20\n");
+        float q[kParamCount] = {}; bank.recall(4, q); const bool a = q[pFilterMode] == 20 && q[pUniMode] == 0;
+        bank.recall(5, q); const bool b = q[pFilterMode] == 17; bank.recall(6, q);
+        report("plugin_presets_filter_type", a && b && q[pFilterMode] == 20);
+        bank.clear(); bank.store(9, p);
         PresetBank again; again.deserialize(bank.serialize().c_str()); again.recall(9, p);
         report("plugin_presets", ok && p[pMod4Src] == 3 && p[pMod4Amt] == -55);
     }

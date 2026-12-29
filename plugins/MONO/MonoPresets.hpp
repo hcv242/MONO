@@ -77,6 +77,7 @@ struct PresetBank {
             c = eol ? eol + 1 : c + line.size();
             const int s = std::atoi(line.c_str()) - 1;
             if (s < 0 || s >= kPresetCount) continue;
+            int oldType = 0;      // versions 1.0.4 and 1.0.5 had LP / BP / HP as a parameter of its own
             size_t pos = line.find(' ');
             while (pos != std::string::npos)
             {
@@ -86,6 +87,7 @@ struct PresetBank {
                 if (eq != std::string::npos)
                 {
                     const std::string sym = tok.substr(0, eq);
+                    if (sym == "filter_type") oldType = std::max(0, std::min(2, std::atoi(tok.c_str() + eq + 1)));
                     for (int p = 0; p < kParamCount; ++p)
                     {
                         if (! isPresetParam(p) || sym != kParamInfo[p].symbol) continue;
@@ -97,6 +99,7 @@ struct PresetBank {
                 }
                 pos = next;
             }
+            if (slots[s][pFilterMode] < float(kFiltModeCount)) slots[s][pFilterMode] += float(oldType * kFiltModeCount);
             saved[s] = true;
         }
     }

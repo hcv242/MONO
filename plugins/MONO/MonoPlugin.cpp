@@ -20,7 +20,7 @@ public:
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (12 waveforms + sub + tempo-synced detuned copy), amp/filter/pitch envelopes, multimode filter, drive, mod matrix with two LFOs."; }
+    const char* getDescription() const override { return "Monophonic bassline synth: oscillator (12 waveforms + sub + tempo-synced detuned copy + unison), amp/filter/pitch envelopes, multimode filter, drive, mod matrix with two LFOs."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(MONO_VERSION_MAJOR, MONO_VERSION_MINOR, MONO_VERSION_MICRO); }
@@ -61,8 +61,9 @@ protected:
         case pWave:        setEnum(kWaveCount, [](int i) { return String(kWaveNames[i]); }); break;
         case pSubWave:     setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); }); break;
         case pDriveRoute:  setEnum(kRouteCount, [](int i) { return String(kRouteNames[i]); }); break;
-        case pFilterMode:  setEnum(kFiltModeCount, [](int i) { return String(kFilterModeNames[i]); }); break;
-        case pFilterType:  setEnum(kFiltTypeCount, [](int i) { return String(kFilterTypeNames[i]); }); break;
+        case pFilterMode:  setEnum(kFilterCount, [](int i) { return String(kFilterModeNames[i]); }); break;
+        case pUniMode:     setEnum(kUniModeCount, [](int i) { return String(kUniModeNames[i]); }); break;
+        case pUniRate:     setEnum(kDetuneCount - 1, [](int i) { return String(kDetuneNames[i + 1]); }); break;
         case pOsc2Detune:  setEnum(kDetuneCount, [](int i) { return String(kDetuneNames[i]); }); break;
         case pSeqRate:     setEnum(kSeqRateCount, [](int i) { return String(kSeqRateNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;

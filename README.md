@@ -42,6 +42,14 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
   (nas ondas sem 2.º harmónico, os quadrados e os senos, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
   O osc 2 segue o glide, o envelope de pitch e a queda do 808 Sine (o batimento mantém-se durante o glide e a queda); o sub segue só o osc 1.
+* **Unison** (módulo UNISON): até 7 cópias do osc 1 (a mesma onda e o mesmo nível), 8 vozes no total. A fase de cada cópia é calculada a partir da fase
+  do osc 1, por isso segue o glide, o bend e o envelope de pitch sem se soltar. PHASE é o ângulo de cada cópia para a seguinte; BLEND o nível das cópias.
+  O nível total é compensado. Com `Off` o som é exactamente o de antes.
+  * `Phase Lock`: todas na mesma altura, presas ao osc 1. PHASE muda o timbre (2 saws a 180° = uma oitava acima); com um LFO em `Uni Phase` na mod matrix soa a PWM. Com vozes e fase que se cancelam (2 a 180° num seno, 3 a 120°) o som desaparece ou fica fino.
+  * `Detune`: cópias espalhadas até ±DETUNE cents. PHASE é a fase com que começam. Com RESET desligado continuam de nota para nota.
+  * `Drift`: cada cópia vagueia devagar até ±DETUNE cents, como VCOs antigos.
+  * `Beat Sync`: cópias a um número fixo de Hz umas das outras: o som repete-se uma vez por BEAT RATE, em qualquer nota, preso à posição da música.
+  * `Octaves`, `Fifths`, `Harmonics`: razões exactas (oitavas acima e abaixo; quintas e oitavas; harmónicos 2 a 8), presas em fase ao osc 1.
 * **Fase**: por defeito o oscilador corre livre, ou seja, cada nota apanha-o onde ele estiver (o início de cada nota varia um pouco).
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
   Para automatizar a fase nota a nota: no plugin VST3, uma mudança de parâmetro no mesmo bloco de áudio da nota (ou antes) é sempre aplicada antes da nota. No device Max for Live, as notas esperam 3 ms antes de chegar ao plugin, para que a automação enviada pelo Live ao mesmo tempo chegue primeiro (0 ms falhava, e buffers de áudio maiores precisavam de mais de 1 ms); o device declara esse atraso ao Live como latência (Defined Latency, em amostras), por isso a Delay Compensation do Live alinha o MONO com as outras pistas automaticamente.
@@ -92,6 +100,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Drive Tone | +100 |
 | Filter Decay, Amp Decay | 16 vezes mais longo (negativo: mais curto); um Amp Decay em **inf** fica em inf |
 | Volume | o dobro (+6 dB); −1 = silêncio |
+| Uni Phase, Uni Detune, Uni Blend | +180°, +50 cents, +100 % |
 
 **LFOs**: Sine, Triangle, Saw Up, Saw Down, Square ou Random (um valor novo em cada ciclo). O ritmo é uma divisão do tempo (8 Bars … 1/32) ou fixo
 (0,1 … 10 Hz). As divisões ficam presas à posição da música com o transporte a tocar. Com RETRIG ligado, o LFO recomeça em cada nota nova (não nas legato).
@@ -127,8 +136,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20 (agrupados por máquina, pela ordem dos osciladores) | ver "Filtros"; por defeito Moog 12 |
-| | Filter Type | Low Pass / Band Pass / High Pass | botões LP / BP / HP no fundo do módulo FILTER; vale para qualquer Filter Mode; por defeito LP |
+| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP) | ver "Filtros"; por defeito Moog 12 LP |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12) |
 | | Resonance | 0 … 100 % | por defeito 50 % |
 | | Drive | 0 … 36 dB | tanh; 0 dB = desligado |
@@ -145,6 +153,12 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Seq Rate | Per Note, 1 Bar … 1/64 | duração de um passo; por defeito 1/16 |
 | | Seq Steps | 1 … 32 | número de passos |
 | | Seq 01 … Seq 32 | 0 … 360° | fase de cada passo (no device guardadas com o set e os presets, sem automação) |
+| Unison | Unison | Off, Phase Lock, Detune, Drift, Beat Sync, Octaves, Fifths, Harmonics | por defeito Off |
+| | Uni Voices | 2 … 8 | com o osc 1 incluído |
+| | Uni Phase | 0 … 360° | ângulo de cada cópia para a seguinte |
+| | Uni Detune | 0 … 50 cents | só em Detune e Drift |
+| | Uni Rate | 4 Bars … 1/32 | só em Beat Sync |
+| | Uni Blend | 0 … 100 % | nível das cópias em relação ao osc 1 |
 | Mod matrix | LFO1/2 Shape, Rate, Retrig | | ver Mod matrix |
 | | Mod1 … Mod6 Src, Dst, Amt | origem, destino, ±100 % | por defeito Off |
 | Presets (plugin) | Save Slot | 1 … 32 | slot onde o Save Preset grava (não faz parte dos presets) |
@@ -169,7 +183,7 @@ Todos são modelados de circuitos analógicos e correm a 4x. O circuito original
 | **Juno-106** | Juno-106 (IR3109 + BA662), calibrado com medições de um Juno-6/Juno-106 real: curva da ressonância, compensação do cutoff, níveis de entrada e de auto-oscilação. Auto-oscila afinado a partir de ~80 % de ressonância, com o feedback ajustado para esse ponto não descer com o cutoff alto. | portado de [Ultramaster KR-106](https://github.com/kayrockscreenprinting/ultramaster_kr106) `Source/DSP/KR106VCF.h`, GPL-3.0 |
 | **TB-303 JC** | TB-303 (diode ladder) calibrado contra um modelo SPICE do VCF do 303: rede de acoplamento do feedback de Stinchcombe, lei do potenciómetro de ressonância, cada par de díodos com o seu tanh resolvido amostra a amostra, e a rede de saída do 303 a seguir. Como no original, não auto-oscila. O cutoff desce até 120 Hz (no JC303 original o mínimo era 200 Hz). O DRIVE usa a saturação do próprio modelo. | portado de [midilab/jc303](https://github.com/midilab/jc303) `src/dsp/open303/dfl_DiodeLadderFilter`, © 2026 David Lowenfels, AGPL-3.0-or-later (em `plugins/MONO/jc303/`) |
 
-**LP / BP / HP** (`Filter Type`): o núcleo do modelo é o mesmo nos três (mesma afinação, ressonância, auto-oscilação e saturação); muda só o ponto
+**LP / BP / HP** (parte do `Filter Mode`): o núcleo do modelo é o mesmo nos três (mesma afinação, ressonância, auto-oscilação e saturação); muda só o ponto
 de onde o som sai, como nos filtros multimodo do Oberheim Xpander. O LP é exactamente o de antes.
 * **HP**: o sinal à entrada do primeiro andar (com o feedback da ressonância), seguido de tantos pólos passa-alto como o LP tem de passa-baixo: 12 dB/oct nos `12`, 24 dB/oct nos restantes.
 * **BP**: a saída de metade dos andares, seguida de outros tantos pólos passa-alto: 6 dB/oct de cada lado nos `12`, 12 dB/oct nos restantes. No TB-303 é o ladder inteiro seguido de dois pólos passa-alto.

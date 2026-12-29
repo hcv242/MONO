@@ -52,11 +52,13 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pSeqSteps,         // number of steps before the pattern starts again, 1..32
     pSeqPhase1,        // start phase of step 1, degrees, added to Osc Phase; steps 2..32 follow
     pSeqPhaseLast = pSeqPhase1 + 31,
-    pFilterType,       // FILTER: low pass / band pass / high pass version of the selected filter
+    pUniMode,          // UNISON: kUniModeNames (1.0.4 and 1.0.5 had Filter Type here; it is part of Filter Mode now)
     // MOD: two LFOs and the matrix, kModSlots x (source, destination, amount)
     pLfo1Shape, pLfo1Rate, pLfo1Retrig, pLfo2Shape, pLfo2Rate, pLfo2Retrig,
     pMod1Src, pMod1Dst, pMod1Amt, pMod2Src, pMod2Dst, pMod2Amt, pMod3Src, pMod3Dst, pMod3Amt,
     pMod4Src, pMod4Dst, pMod4Amt, pMod5Src, pMod5Dst, pMod5Amt, pMod6Src, pMod6Dst, pMod6Amt,
+    // UNISON, with pUniMode above
+    pUniVoices, pUniPhase, pUniDetune, pUniRate, pUniBlend,
     kParamCount
 };
 static constexpr int kSeqMaxSteps = pSeqPhaseLast - pSeqPhase1 + 1;
@@ -78,11 +80,13 @@ static const char* const kModSrcNames[kModSrcCount] = {
 enum ModDest {
     kDstOff = 0, kDstPitch, kDstOscLevel, kDstOsc2Level, kDstSubLevel, kDstCutoff, kDstResonance, kDstFilterDrive,
     kDstFilterEnv, kDstFilterDecay, kDstDrive, kDstDriveTone, kDstAmpDecay, kDstVolume,
+    kDstUniPhase, kDstUniDetune, kDstUniBlend,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
     "Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive",
-    "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume"
+    "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume",
+    "Uni Phase", "Uni Detune", "Uni Blend"
 };
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
 static const float kModScale[kModDstCount] = {
@@ -91,8 +95,36 @@ static const float kModScale[kModDstCount] = {
     5,              // octaves
     1, 24, 96,      // whole knob range: 0..1, dB, semitones
     4,              // octaves of time: x16 / :16
-    36, 100, 4, 1   // dB, %, octaves of time, gain factor 1 + mod
+    36, 100, 4, 1,  // dB, %, octaves of time, gain factor 1 + mod
+    0.5f, 50, 1     // cycles (180 degrees), cents, 0..1
 };
+
+// ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
+// nothing can wander off by itself: only the modes meant to move change the lead. Append-only, like the lists above.
+static constexpr int kUniMax = 8;                  // voices, osc 1 included
+enum UniMode {
+    kUniOff = 0,
+    kUniLock,       // Phase Lock: same pitch as osc 1, each copy a fixed Uni Phase further on
+    kUniDetune,     // Detune: copies spread evenly up to +-Uni Detune cents
+    kUniDrift,      // Drift: each copy wanders slowly by up to +-Uni Detune cents, like old VCOs
+    kUniBeat,       // Beat Sync: copies a fixed number of Hz apart, so the sound repeats once per Uni Rate, locked to the song
+    kUniOctaves,    // the rest: exact frequency ratios, phase locked
+    kUniFifths,
+    kUniHarmonics,
+    kUniModeCount
+};
+static const char* const kUniModeNames[kUniModeCount] = {
+    "Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"
+};
+static const double kUniRatios[3][kUniMax - 1] = {  // copies 1..7 against osc 1. Multiples of 1/2: osc 1's phase is known over 2 cycles
+    { 2, 0.5, 4, 1, 2, 0.5, 4 },
+    { 1.5, 0.5, 2, 3, 1, 1.5, 4 },
+    { 2, 3, 4, 5, 6, 7, 8 }
+};
+static inline bool uniMoves(int mode) { return mode == kUniDetune || mode == kUniDrift; }   // the copies' leads change
+static inline double uniRatio(int mode, int copy) { return mode >= kUniOctaves ? kUniRatios[mode - kUniOctaves][copy] : 1.0; }
+// where a copy sits in the spread: +1, -1, +2, -2, ... (osc 1 stays in the middle)
+static inline int uniPlace(int copy) { return copy & 1 ? -(copy + 1) / 2 : copy / 2 + 1; }
 
 enum LfoShape { kLfoSine = 0, kLfoTriangle, kLfoSawUp, kLfoSawDown, kLfoSquare, kLfoRandom, kLfoShapeCount };
 static const char* const kLfoShapeNames[kLfoShapeCount] = { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random" };
@@ -114,12 +146,12 @@ enum FilterMode {
     // grouped by machine: Moog, TB-303, Juno-60, Juno-106, SH-101
     kFiltFat12 = 0, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101, kFiltMS20,
     kFiltModeCount,
-    kFiltBypass = kFiltModeCount          // not a menu entry: the offline tests use it to hear the raw oscillator
+    kFilterCount = 3 * kFiltModeCount,    // entries of the Filter Mode parameter: model + kFiltModeCount * FilterType
+    kFiltBypass = kFilterCount            // not a menu entry: the offline tests use it to hear the raw oscillator
 };
 
 // every filter model comes as low pass (the original circuit), band pass and high pass
 enum FilterType { kFiltLP = 0, kFiltBP, kFiltHP, kFiltTypeCount };
-static const char* const kFilterTypeNames[kFiltTypeCount] = { "Low Pass", "Band Pass", "High Pass" };
 
 static constexpr float kAmpDecayInf = 10000.0f;   // ms: Amp Decay here = inf
 
@@ -142,7 +174,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
-    { "filter_mode",  "Filter Mode",       "",   0, kFiltModeCount - 1, kFiltFat12, 0, true },
+    { "filter_mode",  "Filter Mode",       "",   0, kFilterCount - 1, kFiltFat12, 0, true },
     { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
     { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
@@ -223,7 +255,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "seq_phase_30", "Seq 30",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_31", "Seq 31",            "deg", 0, 360, 0,     0, false },
     { "seq_phase_32", "Seq 32",            "deg", 0, 360, 0,     0, false },
-    { "filter_type",  "Filter Type",       "",   0, 2, 0,        0, true  },   // kFiltTypeCount - 1; LP, BP, HP
+    { "unison",       "Unison",            "",   0, kUniModeCount - 1, 0, 0, true },
     // MOD
     { "lfo1_shape", "LFO1 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo1_rate", "LFO1 Rate", "", 0, kLfoRateCount - 1, 8, 0, true }, { "lfo1_retrig", "LFO1 Retrig", "", 0, 1, 0, 0, true },
     { "lfo2_shape", "LFO2 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo2_rate", "LFO2 Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lfo2_retrig", "LFO2 Retrig", "", 0, 1, 0, 0, true },
@@ -233,6 +265,12 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "mod4_src", "Mod4 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod4_dst", "Mod4 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod4_amt", "Mod4 Amt", "%", -100, 100, 0, 0, false },
     { "mod5_src", "Mod5 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod5_dst", "Mod5 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod5_amt", "Mod5 Amt", "%", -100, 100, 0, 0, false },
     { "mod6_src", "Mod6 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod6_dst", "Mod6 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod6_amt", "Mod6 Amt", "%", -100, 100, 0, 0, false },
+    // UNISON
+    { "uni_voices",   "Uni Voices",        "",   2, kUniMax, 3,  0, true  },   // osc 1 included
+    { "uni_phase",    "Uni Phase",         "deg", 0, 360, 60,    0, false },   // from each copy to the next
+    { "uni_detune",   "Uni Detune",        "ct", 0, 50, 12,      0, false },
+    { "uni_rate",     "Uni Rate",          "",   0, 15, 2,       0, true  },   // kDetuneNames without Off; default 1 Bar
+    { "uni_blend",    "Uni Blend",         "%",  0, 100, 100,    0, false },   // level of the copies against osc 1
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -289,8 +327,11 @@ static inline double cutoffKnobHz(int mode, double p)
 }
 
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
-static const char* const kFilterModeNames[kFiltModeCount] = {
-    "Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101", "MS-20"
+// every low pass first (the only ones up to 1.0.3), then every band pass, then every high pass
+static const char* const kFilterModeNames[kFilterCount] = {
+    "Moog 12 LP", "Moog 24 LP", "TB-303 LP", "TB-303 JC LP", "Juno-60 12 LP", "Juno-60 24 LP", "Juno-106 LP", "SH-101 LP", "MS-20 LP",
+    "Moog 12 BP", "Moog 24 BP", "TB-303 BP", "TB-303 JC BP", "Juno-60 12 BP", "Juno-60 24 BP", "Juno-106 BP", "SH-101 BP", "MS-20 BP",
+    "Moog 12 HP", "Moog 24 HP", "TB-303 HP", "TB-303 JC HP", "Juno-60 12 HP", "Juno-60 24 HP", "Juno-106 HP", "SH-101 HP", "MS-20 HP"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
@@ -1292,6 +1333,12 @@ struct Voice {
     float vel = 1.0f;
     float velNorm = 1.0f;      // raw MIDI velocity 0..1
     OscState osc;
+    OscState uni[kUniMax - 1]; // unison copies: only their shaping filters and current phase
+    double uniLead[kUniMax - 1] = {};   // how far each copy has moved away from osc 1, in cycles (Detune and Drift)
+    double uniInc[kUniMax - 1] = {};    // and how much further it moves per cycle of osc 1
+    double uniOff[kUniMax - 1] = {};    // phase offset now: Uni Phase and, in Beat Sync, the beating
+    float uniGain[kUniMax - 1] = {};    // level of each copy now
+    float uniNorm = 1.0f;               // takes the level the copies add back out
     OscState osc2;             // second oscillator: its phase is osc's plus the engine's beat phase
     Envelope amp, fenv, penv;
     MultiFilter filter;
@@ -1430,6 +1477,16 @@ public:
         }
         v.osc.resetFilters();
         v.osc2.resetFilters();
+        // unison: with a set start phase every note's copies start together (plus Uni Phase); running free, Detune and
+        // Drift go on from where the last note's copies were
+        for (int c = 0; c < kUniMax - 1; ++c)
+        {
+            v.uni[c].resetFilters();
+            v.uniLead[c] = (seqOn || params[pPhaseReset] > 0.5f || !uniMoves(int(params[pUniMode] + 0.5f))) ? 0.0 : fUniLead[c];
+        }
+        fUniSnap = true;
+        if (fTransport) fUniBeat = uniBeatAtNow();
+        else if (seqOn || params[pPhaseReset] > 0.5f) fUniBeat = 0.0;
         // osc 2: while the host plays, the beating restarts from the song position (locked to the grid);
         // stopped, a phase-reset note starts both oscillators together, a free-running one keeps the beat going
         if (fTransport) fBeatPhase = beatPhaseAtNow();
@@ -1547,6 +1604,37 @@ public:
         bool sounding = false;
         for (auto& v : fVoices) if (v.active) sounding = true;
         if (std::fabs(err) < 0.01 || !sounding) fBeatPhase = target;
+        const double uniTarget = uniBeatAtNow();          // the same for the unison's Beat Sync
+        err = uniTarget - fUniBeat;
+        err -= mm::floor(err + 0.5);
+        if (std::fabs(err) < 0.01 || !sounding) fUniBeat = uniTarget;
+    }
+
+    double uniQuarters() const { return kDetuneQuarters[std::clamp(int(params[pUniRate] + 0.5f) + 1, 1, kDetuneCount - 1)]; }
+    double uniBeatAtNow() const { return wrap1((fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / uniQuarters()); }
+
+    // unison: this voice's copies for the next output sample
+    void updateUnison(Voice& v, int uniMode)
+    {
+        const double phase = double(sUniPhase) + double(v.mod[kDstUniPhase]);
+        const double cents = std::clamp(double(sUniDetune) + double(v.mod[kDstUniDetune]), 0.0, 50.0);
+        const float blend = std::clamp(sUniBlend + v.mod[kDstUniBlend], 0.0f, 1.0f);
+        float power = 1.0f;
+        for (int c = 0; c < kUniMax - 1; ++c)
+        {
+            v.uniGain[c] = sUniOn[c] * blend;
+            if (v.uniGain[c] <= 0.0f) continue;
+            power += v.uniGain[c] * v.uniGain[c];
+            v.uniOff[c] = (c + 1) * phase;
+            double ct = 0.0;
+            if (uniMode == kUniBeat) v.uniOff[c] += uniPlace(c) * fUniBeat;
+            else if (uniMode == kUniDetune) ct = cents * uniPlace(c) / double(fUniPlaces);
+            else if (uniMode == kUniDrift)
+                ct = cents * (0.6 * mm::sin(2.0 * kPi * (0.11 + 0.037 * c) * fUniTime + 1.7 * c) + 0.4 * mm::sin(2.0 * kPi * (0.43 - 0.041 * c) * fUniTime + 2.9 * c));
+            const double x = ct * (0.69314718055994531 / 1200.0);
+            v.uniInc[c] = x * (1.0 + 0.5 * x);            // 2^(ct / 1200) - 1, exact enough up to 50 cents
+        }
+        v.uniNorm = 1.0f / std::sqrt(power);
     }
 
     double detuneQuarters() const { return kDetuneQuarters[std::clamp(int(params[pOsc2Detune] + 0.5f), 0, kDetuneCount - 1)]; }
@@ -1621,20 +1709,38 @@ public:
         // Beat: the beating's loudest point (both oscillators in phase) moves this far into each division
         const float tBeat = beatInc == 0.0 ? 0.0f : params[pOsc2Beat] * 0.01f;
         const float tOut = dbToGain(params[pOutput]);
-        const float tCut = float(mm::log2(cutoffKnobHz(int(params[pFilterMode] + 0.5f), params[pCutoff] * 0.01)));
+        const int filterMode = std::clamp(int(params[pFilterMode] + 0.5f), 0, int(kFiltBypass));
+        const int mode = filterMode == kFiltBypass ? int(kFiltBypass) : filterMode % kFiltModeCount;
+        const int filterType = filterMode == kFiltBypass ? int(kFiltLP) : filterMode / kFiltModeCount;
+        const float tCut = float(mm::log2(cutoffKnobHz(mode, params[pCutoff] * 0.01)));
         const float tRes = params[pResonance] * 0.01f;
+        // unison: each copy fades in and out over 5 ms, so changing Unison or Uni Voices doesn't click
+        const int uniMode = std::clamp(int(params[pUniMode] + 0.5f), 0, kUniModeCount - 1);
+        const int uniCopies = uniMode == kUniOff ? 0 : std::clamp(int(params[pUniVoices] + 0.5f), 2, kUniMax) - 1;
+        if (uniCopies > 0) fUniPlaces = (uniCopies + 1) / 2;
+        float tUniOn[kUniMax - 1];                        // higher copies are quieter in the ratio modes
+        for (int c = 0; c < kUniMax - 1; ++c)
+            tUniOn[c] = c >= uniCopies ? 0.0f : float(1.0 / std::sqrt(std::max(1.0, uniRatio(uniMode, c))));
+        const float tUniPhase = params[pUniPhase] / 360.0f, tUniDetune = params[pUniDetune], tUniBlend = params[pUniBlend] * 0.01f;
+        // another mode during a note: the copies fade out as they were (about 30 ms), then the new ones fade in.
+        // A new note starts with the new mode at once.
+        if (fUniSnap || !fSmoothInit)
+        {
+            fUniSnap = false; fUniMode = uniMode;
+            for (int c = 0; c < kUniMax - 1; ++c) sUniOn[c] = tUniOn[c];
+        }
+        const double uniBeatInc = fBpm / 60.0 / uniQuarters() / (fSr * kOversample);
         const float tDrive = params[pDrive];
         const float tFDrive = params[pFilterDrive];
         const float tTone = params[pDriveTone];   // -100 darker .. 0 flat .. +100 brighter
         if (!fSmoothInit)
         {
             sOsc = tOsc; sSub = tSub; sOsc2 = tOsc2; sBeat = tBeat; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
+            sUniPhase = tUniPhase; sUniDetune = tUniDetune; sUniBlend = tUniBlend;
             fSmoothInit = true;
         }
         const float a = 1.0f - mm::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
 
-        const int mode = int(params[pFilterMode] + 0.5f);
-        const int filterType = std::clamp(int(params[pFilterType] + 0.5f), 0, kFiltTypeCount - 1);
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const double glideStep = params[pGlide] > 0.05f ? 1.0 / (0.001 * params[pGlide] * fSr * kOversample) : 1.0;
         const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveCount - 1);
@@ -1745,6 +1851,25 @@ public:
             const bool bellOn = std::fabs(sBellG) > 0.01f;
             if (bellOn) fBell.set(sBellF, sBellG, sBellQ, osSr);
 
+            sUniPhase += (tUniPhase - sUniPhase) * a; sUniDetune += (tUniDetune - sUniDetune) * a; sUniBlend += (tUniBlend - sUniBlend) * a;
+            bool uniOn = false;
+            for (int c = 0; c < kUniMax - 1; ++c)
+            {
+                const float target = fUniMode == uniMode ? tUniOn[c] : 0.0f;
+                sUniOn[c] += (target - sUniOn[c]) * a;
+                if (target == 0.0f && sUniOn[c] < 2e-3f) sUniOn[c] = 0.0f;
+                if (sUniOn[c] > 0.0f) uniOn = true;
+            }
+            if (!uniOn && fUniMode != uniMode)
+            {
+                fUniMode = uniMode;
+                if (!uniMoves(uniMode))                   // back in lock with osc 1 while the copies are silent
+                    for (auto& v : fVoices) for (double& lead : v.uniLead) lead = 0.0;
+            }
+            fUniTime += 1.0 / fSr;
+            if (uniOn)
+                for (auto& v : fVoices) if (v.active) updateUnison(v, fUniMode);
+
             // each voice's knobs with its modulation added, limited to the knob's range
             ModKnobs knobs[kMaxVoices];
             for (int vi = 0; vi < kMaxVoices; ++vi)
@@ -1756,6 +1881,7 @@ public:
             // the free-running oscillator keeps turning between notes, at the last note's pitch
             Oscillator::advance(fFree, std::min(fFreeHz / osSr, 0.5));
             fBeatPhase += beatInc; if (fBeatPhase >= 1.0) fBeatPhase -= 1.0;
+            fUniBeat += uniBeatInc; if (fUniBeat >= 1.0) fUniBeat -= 1.0;
             float mix = 0.0f;
             for (int vi = 0; vi < kMaxVoices; ++vi)
             {
@@ -1784,6 +1910,21 @@ public:
                     const double hz = noteHz(note);
                     const double dt = std::min(hz / osSr, 0.5);
                     double o = fOsc.main(v.osc, wave, dt, hz, osSr) * k.osc;
+                    if (uniOn)
+                    {
+                        double sum = 0.0;
+                        for (int c = 0; c < kUniMax - 1; ++c)
+                        {
+                            if (v.uniGain[c] <= 0.0f) continue;
+                            const double r = uniRatio(fUniMode, c), rate = r + v.uniInc[c];
+                            // whole ratios follow osc 1's cycle, the halves its double cycle (the sub's phase)
+                            const double base = r == mm::floor(r) ? r * v.osc.phase : 2.0 * r * v.osc.subPhase;
+                            v.uniLead[c] += dt * v.uniInc[c];
+                            v.uni[c].phase = wrap1(base + v.uniLead[c] + v.uniOff[c]);
+                            sum += fOsc.main(v.uni[c], wave, std::min(rate * dt, 0.5), rate * hz, osSr) * v.uniGain[c];
+                        }
+                        o = (o + sum * k.osc) * v.uniNorm;
+                    }
                     // osc 2: the same wave, beatHz above osc 1 (follows glide, pitch envelope and the 808 drop).
                     // One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at the same rate.
                     if (k.osc2 > 0.00001f)
@@ -1835,6 +1976,9 @@ public:
             }
             out[n] = float(fDec.output()) * sOut * outSign;
         }
+        if (bendVoice)                                    // for the next free-running note
+            for (int c = 0; c < kUniMax - 1; ++c)
+                fUniLead[c] = bendVoice->uniLead[c] = bendVoice->uniLead[c] - mm::floor(bendVoice->uniLead[c]);
         fSampInBlock += frames;
     }
 
@@ -1854,6 +1998,11 @@ private:
     uint32_t fRandomCount = 0;
     int fModSrc[kModSlots] = {}, fModDst[kModSlots] = {};
     float fModAmt[kModSlots] = {};  // smoothed amounts, in the destination's unit
+    double fUniLead[kUniMax - 1] = {};                    // unison: the last note's leads
+    double fUniBeat = 0, fUniTime = 0;                      // Beat Sync's phase in cycles, Drift's clock in seconds
+    bool fUniSnap = false;                                  // a note has just started
+    int fUniMode = kUniOff, fUniPlaces = 1;                 // the mode sounding now; copies on the fuller side of the spread
+    float sUniOn[kUniMax - 1] = {}, sUniPhase = 0, sUniDetune = 0, sUniBlend = 1;   // smoothed
     bool fModActive = false;        // at least one slot routes something
     double fMasterRange = 2.0;      // MPE master channel (MIDI ch 1) bend range, semitones
     double fMemberRange = 48.0;     // MPE member channels (2-16) bend range, semitones (MPE default)

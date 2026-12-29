@@ -192,7 +192,7 @@ int main(int argc, char** argv)
                                             : db[1] - db[0] > 14 && db[1] - db[2] > 14 && std::fabs(db[1]) < 13;
             if (!ok) ++failures;
             printf("%-30s %.1f / %.1f / %.1f dB at fc/16, fc, 16 fc  %s\n",
-                   (std::string(type == kFiltHP ? "highpass_" : "bandpass_") + kFilterModeNames[mode]).c_str(), db[0], db[1], db[2], ok ? "ok" : "FAIL");
+                   (std::string("response_") + kFilterModeNames[mode + type * kFiltModeCount]).c_str(), db[0], db[1], db[2], ok ? "ok" : "FAIL");
         }
     // ... and they stay finite and at a sane level with everything at the top: resonance, drive, a full envelope sweep
     for (int mode = 0; mode < kFiltModeCount; ++mode)
@@ -202,7 +202,7 @@ int main(int argc, char** argv)
             for (float drv : {0.f, 24.f})
             {
                 Engine e; e.setSampleRate(sr);
-                e.params[pWave] = kWaveFatSquare; e.params[pOscLevel] = 6; e.params[pFilterMode] = float(mode); e.params[pFilterType] = float(type);
+                e.params[pWave] = kWaveFatSquare; e.params[pOscLevel] = 6; e.params[pFilterMode] = float(mode + type * kFiltModeCount);
                 e.params[pCutoff] = 0; e.params[pResonance] = 100; e.params[pFilterDrive] = drv; e.params[pFilterEnvAmt] = 96; e.params[pFDecay] = 600;
                 std::vector<float> x(static_cast<size_t>(sr));
                 e.noteOn(31, 127); e.render(x.data(), uint32_t(x.size()));
@@ -210,7 +210,7 @@ int main(int argc, char** argv)
             }
             const bool ok = !bad && peak < 7.0 && peak > 0.05;   // the low passes reach 5.6 here
             if (!ok) ++failures;
-            printf("%-30s peak %.2f  %s\n", (std::string(type == kFiltHP ? "highpass_max_" : "bandpass_max_") + kFilterModeNames[mode]).c_str(), peak, ok ? "ok" : "FAIL");
+            printf("%-30s peak %.2f  %s\n", (std::string("max_") + kFilterModeNames[mode + type * kFiltModeCount]).c_str(), peak, ok ? "ok" : "FAIL");
         }
 
     // Sine: on pitch from the first cycle (no 808 drop) and free of harmonics

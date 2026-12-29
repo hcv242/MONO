@@ -62,10 +62,16 @@ class Sim:
         elif op == "pak":
             v = st.setdefault("v", list(a)); v[inlet] = num(); out(0, list(v))
         elif op == "change":
-            if st.get("v", a[0]) != num(): st["v"] = num(); out(0, m)
+            if m[0] == "set": st["v"] = m[1]
+            elif st.get("v", a[0]) != num(): st["v"] = num(); out(0, m)
         elif op == "sel":
             if m[0] in a: out(a.index(m[0]), "bang")
             else: out(len(a), m)
+        elif op == "unpack":
+            for k in reversed(range(len(m))): out(k, [int(m[k]) if isinstance(a[k], int) else float(m[k])])
+        elif op == "pack":
+            v = st.setdefault("v", list(a)); v[inlet] = num()
+            if inlet == 0: out(0, list(v))
         elif op == "deferlow": out(0, m)
         elif op in ("uzi", "-", "coll"): pass               # rebuilds the menus: not looked at here
         elif op == "prepend": out(0, a + m)
@@ -102,20 +108,38 @@ coll = [i for i, b in box.items() if b.get("text", "").startswith("coll ")]
 pattr = find(is_text("pattr presetdata"))
 defaults = atoms(box[find(lambda b: b.get("text", "").startswith("$1 Init "))]["text"])[2:]
 FIRST = 41
+MODE, TYPE = 14, 76                                        # places of Filter Mode and Filter Type in a preset
 sim = Sim(set(coll))
 lengths = sorted({FIRST, len(defaults), *range(FIRST, len(defaults))}, reverse=True)
 for nv in lengths + [FIRST, len(defaults), FIRST]:          # also shorter after longer and back
     data = [["P%d" % s] + [s * 1000 + k for k in range(nv)] for s in range(32)]
+    for s, d in enumerate(data):
+        d[1 + MODE] = s % 9 if s < 27 else s - 5
+        if nv > TYPE: d[1 + TYPE] = s // 9 if s < 27 else 0
     sim.got = []
     sim.out(pattr, 0, sum(data, []))
     got = {m[0]: m[1:] for _, _, m in sim.got if len(m) > 1}
     want = {s + 1: d + defaults[nv:] for s, d in enumerate(data)}
+    for w in want.values():                                # LP / BP / HP moved from Filter Type into Filter Mode
+        if w[1 + MODE] < 9: w[1 + MODE] += 9 * w[1 + TYPE]
+        w[1 + TYPE] = 0
     if got != want: bad.append("presets saved with %d values do not restore" % nv)
 for n in (1, 32, 32 * FIRST, 32 * (len(defaults) + 2), 32 * (FIRST + 1) + 5):
     sim.got = []
     sim.out(pattr, 0, [0] * n)
     if any(len(m) > 1 for _, _, m in sim.got): bad.append("a damaged list of %d items was accepted" % n)
 print("presets: %d values each, saved lists of %d to %d values restore" % (len(defaults), FIRST, len(defaults)))
+
+# ---- a set from 1.0.4 / 1.0.5 with BP or HP in the old Filter Type control
+named = lambda n: find(lambda b: b.get("varname") == n)
+fmode, ftype = named("Filter Mode"), named("Filter Type")
+for old_mode, old_type, new in ((3, 2, 21), (0, 1, 9), (5, 0, None), (21, 1, 21)):
+    sim = Sim({fmode, ftype, find(is_text("vst~"))})
+    for d, di in cords[(fmode, 0)]:
+        if box[d].get("text") == "i": sim.send(d, di, [old_mode])   # the menu's value, kept for the sum
+    sim.got = []; sim.out(ftype, 0, [old_type])
+    want = [] if new is None else [(fmode, 0, [new]), (ftype, 0, [0])]
+    if sim.got != want: bad.append("old filter type %d with filter %d gives %s" % (old_type, old_mode, sim.got))
 
 # ---- fold modules
 this = find(is_text("live.thisdevice"))
