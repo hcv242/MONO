@@ -118,22 +118,15 @@ int main()
         report("glide_poly", at(play(kPlayPoly, g(0), apart)) > 0.8 && at(play(kPlayPoly, g(0), over)) < 0.5 && at(play(kPlayPoly, g(1), apart)) < 0.5);
         report("glide_arrives", tone(play(kPlayPoly, g(1), apart, 1.4), midi(60), 0.8, 1.3) > one * 0.9);
     }
-    {   // LFO Retrig and lanes in Once run for each note
-        const Fn lfo = [](Engine& e) { e.params[pMod1Src] = kSrcLfo1; e.params[pMod1Dst] = kDstVolume; e.params[pMod1Amt] = 100; e.params[pLfo1Retrig] = 1; };
-        const Buf a = play(kPlayPoly, lfo, { on(0, 48) }), b = play(kPlayPoly, lfo, { on(0, 48), on(0.33, 60) });
-        const Buf c = play(kPlayPoly, lfo, { on(0.33, 60) });
+    for (int mode : { int(kLfoRetrig), int(kLfoEnvelope) })     // the LFOs that start with the notes run for each of them
+    {
+        const Fn lfo = [=](Engine& e) { e.params[lfoAmount(6, kLfoO1Level)] = 100; e.params[lfoParam(6, kLfoMode)] = float(mode); e.params[lfoParam(6, kLfoRate)] = 8; e.params[lfoParam(6, kLfoRise)] = 100; };
+        const Buf a = play(kPlayPoly, lfo, { on(0, 48) }), b = play(kPlayPoly, lfo, { on(0, 48), on(0.33, 60) }), c = play(kPlayPoly, lfo, { on(0.33, 60) });
         double d = 0; for (size_t i = size_t(0.34 * sr); i < b.size(); ++i) d = std::max(d, double(std::fabs(b[i] - a[i] - c[i])));
         snprintf(t, sizeof t, "largest difference %.4f", d); report("lfo_per_note", d < 0.02, t);
-        const Fn lane = [](Engine& e) {
-            e.params[laneParam(0, 0)] = kDstVolume; e.params[laneParam(0, 1)] = 100; e.params[laneParam(0, 2)] = 5; e.params[laneParam(0, 3)] = kLaneOnce;
-            const float p[2][2] = { { 0, 1 }, { 16, 0 } };
-            for (int k = 0; k < kLanePoints; ++k) { e.params[lanePoint(0, k, 0)] = k < 2 ? p[k][0] : -1; e.params[lanePoint(0, k, 1)] = k < 2 ? p[k][1] : 0; e.params[lanePoint(0, k, 2)] = 0; } };
-        const Buf x = play(kPlayPoly, lane, { on(0, 48) }), y = play(kPlayPoly, lane, { on(0, 48), on(0.33, 60) }), z = play(kPlayPoly, lane, { on(0.33, 60) });
-        d = 0; for (size_t i = size_t(0.34 * sr); i < y.size(); ++i) d = std::max(d, double(std::fabs(y[i] - x[i] - z[i])));
-        snprintf(t, sizeof t, "largest difference %.4f", d); report("lane_per_note", d < 0.02, t);
     }
     {   // Plaits: a chord has all its notes, on both oscillators; every model with 8 voices stays finite
-        const Fn va = [](Engine& e) { e.params[pWave] = kWaveCount + 8; e.params[pOsc2Wave] = kWaveCount + 9; e.params[pOsc2Level] = 100; };
+        const Fn va = [](Engine& e) { e.params[pWave] = kWaveCount + 8; e.params[oscParam(1, kOscWave)] = kWaveCount + 8; e.params[oscParam(1, kOscLevel)] = 0; };
         const auto lvl = [&](std::vector<Ev> ev, int n) { return tone(play(kPlayPoly, va, ev), midi(n), 0.4, 0.9); };
         bool ok = true; double worst = 1;
         for (int n : { 48, 55, 64 }) { const double q = lvl({ on(0, 48), on(0, 55), on(0, 64) }, n) / lvl({ on(0, n) }, n); worst = std::fabs(q - 1) > std::fabs(worst - 1) ? q : worst; ok = ok && q > 0.7 && q < 1.4; }

@@ -415,66 +415,6 @@ int main(int argc, char** argv)
         if (!ok) ++failures;
         printf("moog_selfosc_%-17.0f res 90 %.4f / res 100 %.3f at %.0f Hz  %s\n", fc, amp[0], amp[1], hz, ok ? "ok" : "FAIL");
     }
-    // Osc 2 Detune: two 808 sines (after the drop) beat at the tempo division on every note; with the host
-    // playing, the loudest point (both oscillators in phase) lands on the grid
-    for (int test = 0; test < 5; ++test)
-    {
-        const int note = test == 1 ? 55 : 31;
-        Engine e;
-        e.setSampleRate(sr);
-        e.params[pWave] = kWave808Sine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0;
-        e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pPhaseReset] = 1;
-        e.params[pOsc2Level] = 0; e.params[pOsc2Detune] = 8;                 // 1/4 at 120 bpm = 2 Hz
-        if (test == 3) e.params[pOsc2Beat] = 25;                               // loudest a quarter into each beat
-        if (test == 4) { e.params[pWave] = kWavePolySaw; e.params[pOsc2Octave] = 1; }   // beats against harmonic 2
-        const double ppq0 = 0.3;
-        std::vector<float> x(sr * 2);
-        size_t pos = 0;
-        bool first = true;
-        while (pos < x.size())
-        {
-            const uint32_t blk = uint32_t(std::min<size_t>(256, x.size() - pos));
-            e.setTransport(test == 2 || test == 3, ppq0 + double(pos) / sr * 2.0, 120.0);
-            if (first) { e.noteOn(note, 127); first = false; }
-            e.render(&x[pos], blk); pos += blk;
-        }
-        // RMS over 10 ms windows from 0.3 s; amplitude peaks of the beating
-        const int W = sr / 100;
-        std::vector<double> env;
-        for (size_t i = size_t(0.3 * sr); i + W <= x.size(); i += W)
-        {
-            double a = 0; for (int k = 0; k < W; ++k) a += double(x[i + k]) * x[i + k];
-            env.push_back(std::sqrt(a / W));
-        }
-        std::vector<double> peaks;
-        for (size_t i = 2; i + 2 < env.size(); ++i)
-            if (env[i] >= env[i - 1] && env[i] > env[i + 1] && env[i] >= env[i - 2] && env[i] > env[i + 2]) peaks.push_back(0.3 + (i + 0.5) * 0.01);
-        bool ok = peaks.size() >= 2;
-        double period = ok ? (peaks.back() - peaks.front()) / (peaks.size() - 1) : 0;
-        ok = ok && std::fabs(period - 0.5) < 0.02;
-        double where = peaks.empty() ? -1 : peaks[0];
-        if (test == 2) ok = ok && std::fabs(std::fmod(where - 0.35, 0.5)) < 0.02;   // ppq 1.0 at t = 0.35 s
-        if (test == 3) ok = ok && std::fabs(std::fmod(where - 0.475, 0.5)) < 0.02;  // ppq 1.25 at t = 0.475 s
-        if (test == 4) { const double m = std::fmod(where, 0.5); ok = ok && std::min(m, 0.5 - m) < 0.02; }   // RESET: loudest on the note start
-        if (!ok) ++failures;
-        printf("osc2_beat_%-20s period %.3f s (want 0.5), first peak %.3f s  %s\n",
-               test == 0 ? "G1" : test == 1 ? "G3" : test == 2 ? "G1_grid" : test == 3 ? "G1_grid_beat25" : "G1_saw_octave", period, where, ok ? "ok" : "FAIL");
-    }
-    {   // Off: osc 2 doubles osc 1 exactly (+6 dB)
-        double rms[2];
-        for (int k = 0; k < 2; ++k)
-        {
-            Engine e; e.setSampleRate(sr);
-            e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pPhaseReset] = 1;
-            e.params[pOsc2Level] = k ? 0.f : -60.f; e.params[pOsc2Detune] = 0;
-            std::vector<float> x(sr / 2); e.noteOn(40, 127); e.render(x.data(), uint32_t(x.size()));
-            double a = 0; for (float v : x) a += double(v) * v; rms[k] = std::sqrt(a / x.size());
-        }
-        const double db = 20 * std::log10(rms[1] / rms[0]);
-        const bool ok = std::fabs(db - 6.02) < 0.1;
-        if (!ok) ++failures;
-        printf("osc2_off_doubles               %+.2f dB (want +6.02)  %s\n", db, ok ? "ok" : "FAIL");
-    }
     // Cutoff Hz: the same sound as the panel knob set to that frequency, and every filter stays sane over the whole range
     for (int mode = 0; mode < kFilterCount; ++mode)
     {
@@ -493,129 +433,8 @@ int main(int argc, char** argv)
         if (!ok) ++failures;
         printf("cutoff_hz_%-20s knob against Hz %.1e, peak at 5 Hz / 20 kHz, full res %.2f  %s\n", kFilterModeNames[mode], d, peak, ok ? "ok" : "FAIL");
     }
-    // Osc 2 Semi: osc 2 alone plays at the interval set; Osc 2 Octave adds 12
-    for (int oct = 0; oct < 2; ++oct)
-        for (int semi : { -24, -12, -5, 0, 1, 7, 12, 19, 24 })
-        {
-            Engine e; e.setSampleRate(sr);
-            e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pPhaseReset] = 1;
-            e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0; e.params[pOscLevel] = -60;
-            e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = float(semi); e.params[pOsc2Octave] = float(oct);
-            std::vector<float> x(sr * 2); e.noteOn(57, 127); e.render(x.data(), uint32_t(x.size()));
-            double first = -1, last = -1; int n = 0;
-            for (size_t i = sr / 10; i < x.size(); ++i)
-                if (x[i - 1] < 0 && x[i] >= 0) { last = i - 1 + x[i - 1] / double(x[i - 1] - x[i]); if (first < 0) first = last; else ++n; }
-            const double hz = n ? n * double(sr) / (last - first) : 0, want = 220.0 * std::pow(2.0, (semi + 12 * oct) / 12.0);
-            const bool ok = std::fabs(1200 * std::log2(hz / want)) < 0.5;
-            if (!ok) ++failures;
-            printf("osc2_semi_%+03d%-17s %.2f Hz (want %.2f)  %s\n", semi, oct ? "_octave" : "", hz, want, ok ? "ok" : "FAIL");
-        }
-    for (float ct : { -100.f, -7.f, 0.5f, 25.f, 100.f })     // Osc 2 Cents
-    {
-        Engine e; e.setSampleRate(sr);
-        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
-        e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = 7; e.params[pOsc2Cents] = ct;
-        std::vector<float> x(sr * 2); e.noteOn(57, 127); e.render(x.data(), uint32_t(x.size()));
-        double first = -1, last = -1; int n = 0;
-        for (size_t i = sr / 10; i < x.size(); ++i)
-            if (x[i - 1] < 0 && x[i] >= 0) { last = i - 1 + x[i - 1] / double(x[i - 1] - x[i]); if (first < 0) first = last; else ++n; }
-        const double got = n ? 1200 * std::log2(n * double(sr) / (last - first) / 220.0) - 700 : 1e9;
-        const bool ok = std::fabs(got - ct) < 0.1;
-        if (!ok) ++failures;
-        printf("osc2_cents_%-19g %.2f ct over 7 st  %s\n", ct, got, ok ? "ok" : "FAIL");
-    }
-    // Osc 2 Sync: whatever osc 2's pitch, the sound repeats with osc 1 (220 Hz: 55 cycles in 12000 samples), and what
-    // isn't one of its harmonics (aliasing) stays low. Turning sync on and off during a note doesn't click.
-    for (int wave = 0; wave < kWaveCount; ++wave)
-        for (double st : { -8.3, 7.0, 12.0, 16.4, 31.7 })
-        {
-            Engine e; e.setSampleRate(sr);
-            e.params[pWave] = float(wave); e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
-            e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Sync] = 1; e.params[pPhaseReset] = 1; e.params[pAmpDecay] = kAmpDecayInf;
-            const int oct = st > 24 ? 12 : 0; const double semi = std::floor(st - oct);
-            e.params[pOsc2Octave] = oct ? 1.f : 0.f; e.params[pOsc2Semi] = float(semi); e.params[pOsc2Cents] = float((st - oct - semi) * 100);
-            std::vector<float> x(sr * 3 / 4); e.noteOn(57, 127); e.render(x.data(), uint32_t(x.size()));
-            const int N = 12000; const float* y = &x[x.size() - N];
-            double total = 0, dc = 0, harm = 0; for (int i = 0; i < N; ++i) { total += double(y[i]) * y[i]; dc += y[i]; }
-            for (int h = 1; h * 220 < sr / 2; ++h)
-            {
-                double re = 0, im = 0; const double w = 2 * 3.14159265358979 * h * 220.0 / sr;
-                for (int i = 0; i < N; ++i) { re += y[i] * std::cos(w * i); im += y[i] * std::sin(w * i); }
-                harm += 2.0 * (re * re + im * im) / N;
-            }
-            const double rest = 10 * std::log10(std::max(1e-12, (total - dc * dc / N - harm) / total));
-            const bool ok = rest < -60 && total / N > 0.01;
-            if (!ok) ++failures;
-            printf("osc2_sync_%-14s %+5.1f st   rest against harmonics %.1f dB  %s\n", kWaveNames[wave], st, rest, ok ? "ok" : "FAIL");
-        }
-    {
-        Engine e; e.setSampleRate(sr);
-        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = kAmpDecayInf;
-        e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = 12;      // synced at an octave, a sine has no step of its own
-        std::vector<float> x(sr / 10); e.noteOn(45, 127); e.render(x.data(), uint32_t(x.size()));
-        float prev = x.back(); double worst = 0, peak = 0;
-        for (int k = 0; k < 6; ++k)
-        {
-            e.params[pOsc2Sync] = float((k + 1) % 2); if (k == 3) e.params[pOsc2Semi] = 24;
-            std::fill(x.begin(), x.end(), 0.f); e.render(x.data(), uint32_t(x.size()));
-            for (float v : x) { worst = std::max(worst, std::fabs(double(v) - prev)); peak = std::max(peak, std::fabs(double(v))); prev = v; }
-        }
-        const bool ok = worst < peak * 2 * 3.14159265 * 440 / sr * 1.4;
-        if (!ok) ++failures;
-        printf("osc2_sync_switch_no_click      largest step %.4f of peak %.3f  %s\n", worst, peak, ok ? "ok" : "FAIL");
-    }
-    {   // +12 st is the same sound as the +1 OCT button, and with RESET a repeated note sounds the same at any interval
-        auto play = [&](int semi, int oct, int notesBefore)
-        {
-            Engine e; e.setSampleRate(sr);
-            e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pPhaseReset] = 1;
-            e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = float(semi); e.params[pOsc2Octave] = float(oct); e.params[pAmpDecay] = 200;
-            std::vector<float> x(sr / 2);
-            for (int k = 0; k <= notesBefore; ++k) { e.noteOn(40, 127); std::fill(x.begin(), x.end(), 0.f); e.render(x.data(), uint32_t(x.size() - k * 777)); e.noteOff(40); }
-            x.resize(sr / 4); return x;
-        };
-        auto diff = [](const std::vector<float>& a, const std::vector<float>& b) { double d = 0; for (size_t i = 0; i < a.size(); ++i) d = std::max(d, std::fabs(double(a[i]) - b[i])); return d; };
-        const double dOct = diff(play(12, 0, 0), play(0, 1, 0)), dDown = diff(play(-12, 1, 0), play(0, 0, 0)), dRep = diff(play(7, 0, 0), play(7, 0, 2));
-        const bool ok = dOct == 0 && dDown == 0 && dRep < 2e-3;
-        if (!ok) ++failures;
-        printf("osc2_semi_same_sound           +12 = octave %.1e, -12 + octave = 0 %.1e, repeated note %.1e  %s\n", dOct, dDown, dRep, ok ? "ok" : "FAIL");
-    }
-    {   // changing the interval during a note doesn't click: no step larger than the steepest slope of the new pitch
-        double worst = 0; Engine e; e.setSampleRate(sr);
-        e.params[pWave] = kWaveSine; e.params[pFilterMode] = kFiltBypass; e.params[pPitchDepth] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
-        e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0;
-        std::vector<float> x(sr / 20); e.noteOn(45, 127); e.render(x.data(), uint32_t(x.size()));
-        double peak = 0; for (float v : x) peak = std::max(peak, std::fabs(double(v)));
-        float prev = x.back();
-        for (int semi : { 7, 0, 12, 5, 24, 0, -12, 3, 12, -24, 0 })
-        {
-            e.params[pOsc2Semi] = float(semi); std::fill(x.begin(), x.end(), 0.f); e.render(x.data(), uint32_t(x.size()));
-            for (float v : x) { worst = std::max(worst, std::fabs(double(v) - prev)); prev = v; }
-        }
-        const double limit = peak * 2 * 3.14159265 * (440.0 + 0.5 / 0.005) / sr * 1.1;   // highest pitch + the slide into lock
-        const bool ok = worst < limit;
-        if (!ok) ++failures;
-        printf("osc2_semi_change_no_click      largest step %.4f (limit %.4f)  %s\n", worst, limit, ok ? "ok" : "FAIL");
-    }
-    {   // demo: Reese, Moog saw + osc 2 at 1/4, 140 bpm, Moog 24
-        Engine e; e.setSampleRate(sr);
-        e.params[pWave] = kWaveFatSaw; e.params[pFilterMode] = kFiltFat24; e.params[pCutoff] = knobFor(kFiltFat24, 900);
-        e.params[pResonance] = 20; e.params[pFilterEnvAmt] = 0; e.params[pAmpDecay] = 10000; e.params[pAmpDecayCurve] = 0;
-        e.params[pOsc2Level] = 0; e.params[pOsc2Detune] = 8; e.params[pGlide] = 80;
-        const int notes[4] = {31, 31, 34, 29};
-        std::vector<float> x(size_t(sr * 60.0 / 140.0 * 16));
-        size_t pos = 0; const size_t bar = size_t(sr * 60.0 / 140.0 * 4);
-        while (pos < x.size())
-        {
-            const uint32_t blk = uint32_t(std::min<size_t>({256, x.size() - pos, bar - pos % bar}));
-            e.setTransport(true, double(pos) / sr * 140.0 / 60.0, 140.0);
-            if (pos % bar == 0) { const int nn = notes[(pos / bar) % 4]; if (pos) e.noteOff(notes[(pos / bar - 1) % 4]); e.noteOn(nn, 110); }
-            e.render(&x[pos], blk); pos += blk;
-        }
-        writeWav(dir + "/osc2_reese_140bpm_quarter.wav", x, sr);
-    }
-    // MPE pitch bend: member channels bend +-48 st, the master channel +-2 st; it follows legato glides
-    // and osc 2 (the beat stays the same), and a new note on a fresh channel starts unbent
+    // MPE pitch bend: member channels bend +-48 st, the master channel +-2 st; it follows legato glides,
+    // and a new note on a fresh channel starts unbent
     {
         auto setup = [&](Engine& e) {
             e.setSampleRate(sr);
@@ -671,26 +490,6 @@ int main(int argc, char** argv)
             if (!ok) ++failures;
             printf("%-30s %.1f Hz, glide starts %.1f Hz, ends %.1f Hz (want %.1f / 220)  %s\n", "mpe_bend_legato_glide", hBent, hStart, hEnd, wantBent, ok ? "ok" : "FAIL");
         }
-        {   // osc 2 detune: a bent note (+7 st, ch 2) still beats once per 1/4 at 120 bpm (osc 2 follows the bend)
-            Engine e; setup(e); e.params[pWave] = kWave808Sine; e.params[pOsc2Level] = 0; e.params[pOsc2Detune] = 8;
-            std::vector<float> x(static_cast<size_t>(sr * 2));
-            e.setTransport(false, 0, 120);
-            e.pitchBend(1, bend14(7, 48)); e.noteOn(31, 127, 1);
-            e.render(x.data(), uint32_t(x.size()));
-            const int W = sr / 100;
-            std::vector<double> env;
-            for (size_t i = size_t(0.3 * sr); i + W <= x.size(); i += W)
-            { double a = 0; for (int k = 0; k < W; ++k) a += double(x[i + k]) * x[i + k]; env.push_back(std::sqrt(a / W)); }
-            std::vector<double> peaks;
-            for (size_t i = 2; i + 2 < env.size(); ++i)
-                if (env[i] >= env[i - 1] && env[i] > env[i + 1] && env[i] >= env[i - 2] && env[i] > env[i + 2]) peaks.push_back(0.3 + (i + 0.5) * 0.01);
-            const double period = peaks.size() >= 2 ? (peaks.back() - peaks.front()) / (peaks.size() - 1) : 0;
-            const double h = hz(x, size_t(0.4 * sr), size_t(0.6 * sr));
-            const double want = noteHz(31 + 7.0);
-            const bool ok = std::fabs(period - 0.5) < 0.02 && std::fabs(h / want - 1) < 0.02;
-            if (!ok) ++failures;
-            printf("%-30s %.1f Hz (want %.1f), beat %.3f s (want 0.5)  %s\n", "mpe_bend_osc2_beat", h, want, period, ok ? "ok" : "FAIL");
-        }
         {   // RPN 0 sets the member range: 12 st range, full bend = +12 st
             Engine e; setup(e);
             std::vector<float> x(size_t(sr / 2));
@@ -701,72 +500,6 @@ int main(int argc, char** argv)
             const bool ok = std::fabs(h / 220.0 - 1) < 0.01;
             if (!ok) ++failures;
             printf("%-30s %.1f Hz (want ~220)  %s\n", "mpe_rpn_bend_range", h, ok ? "ok" : "FAIL");
-        }
-    }
-    // Phase sequencer: each note must sound the same as a Phase Reset note at the phase of the step it should get
-    {
-        const float A = 90, B = 215, C = 300;
-        auto ref = [&](float deg) {
-            Engine e; e.setSampleRate(sr);
-            e.params[pFilterMode] = kFiltBypass; e.params[pPhaseReset] = 1; e.params[pOscPhase] = deg;
-            std::vector<float> x(1000); e.noteOn(40, 127); e.render(x.data(), 1000); return x;
-        };
-        // plays one note at each song position (quarter notes; playing = false: stopped) and names the step it got
-        struct Case { const char* name; int rate, steps; float knob; bool on, playing; std::vector<double> ppq; std::vector<float> want; };
-        const std::vector<Case> cases = {
-            {"seq_1/16_grid",       12, 3, 0, true, true,  {0, 0.25, 0.5, 0.75, 1.0, 100.25}, {A, B, C, A, B, C}},
-            {"seq_1/16_late",       12, 3, 0, true, true,  {0.1, 0.45, 0.6}, {A, B, C}},
-            {"seq_1/16_5ms_early",  12, 3, 0, true, true,  {0.24, 0.49, 0.74}, {B, C, A}},
-            {"seq_1/8T",            11, 3, 0, true, true,  {0, 1.0 / 3.0, 2.0 / 3.0, 1.0, 4.0 / 3.0}, {A, B, C, A, B}},
-            {"seq_1_bar",           1,  3, 0, true, true,  {0, 3.9, 4, 8, 12}, {A, A, B, C, A}},
-            {"seq_before_bar_1",    12, 3, 0, true, true,  {-0.25, -0.5, -0.75, -1.0}, {C, B, A, C}},
-            {"seq_per_note",        0,  3, 0, true, true,  {0, 0.1, 5, 5.2}, {A, B, C, A}},
-            {"seq_stopped",         12, 3, 0, true, false, {0, 0, 0, 0}, {A, B, C, A}},
-            {"seq_one_step",        12, 1, 0, true, true,  {0, 0.25, 0.5}, {A, A, A}},
-            {"seq_plus_phase_knob", 12, 3, 50, true, true, {0, 0.25, 0.5}, {140, 265, 350}},
-            {"seq_wraps_past_360",  12, 3, 100, true, true, {0.5}, {40}},
-        };
-        for (const Case& c : cases)
-        {
-            Engine e; e.setSampleRate(sr);
-            e.params[pFilterMode] = kFiltBypass; e.params[pSeqOn] = c.on; e.params[pSeqRate] = float(c.rate);
-            e.params[pSeqSteps] = float(c.steps); e.params[pOscPhase] = c.knob;
-            e.params[pSeqPhase1] = A; e.params[pSeqPhase1 + 1] = B; e.params[pSeqPhase1 + 2] = C;
-            bool ok = true;
-            for (size_t i = 0; i < c.ppq.size(); ++i)
-            {
-                std::vector<float> x(1000), gap(9600);
-                e.setTransport(c.playing, c.ppq[i], 120.0);
-                e.noteOn(40, 127); e.render(x.data(), 1000);
-                e.noteOff(40); e.render(gap.data(), 9600);
-                const std::vector<float> r = ref(c.want[i]);
-                float d = 0; for (int k = 0; k < 1000; ++k) d = std::max(d, std::fabs(x[k] - r[k]));
-                if (d > 1e-4f) { ok = false; printf("  note %zu differs from phase %.0f by %.3f\n", i + 1, c.want[i], d); }
-            }
-            if (!ok) ++failures;
-            printf("%-30s %s\n", c.name, ok ? "ok" : "FAIL");
-        }
-        {   // the note's position inside the audio block counts, not only the block's start
-            Engine e; e.setSampleRate(sr);
-            e.params[pFilterMode] = kFiltBypass; e.params[pSeqOn] = 1; e.params[pSeqPhase1] = A; e.params[pSeqPhase1 + 1] = B;
-            std::vector<float> x(1000), gap(6000);          // 6000 samples = 1/16 at 120 bpm
-            e.setTransport(true, 0, 120); e.render(gap.data(), 6000); e.noteOn(40, 127); e.render(x.data(), 1000);
-            const std::vector<float> r = ref(B);
-            float d = 0; for (int k = 0; k < 1000; ++k) d = std::max(d, std::fabs(x[k] - r[k]));
-            if (d > 1e-4f) ++failures;
-            printf("%-30s %s\n", "seq_inside_block", d <= 1e-4f ? "ok" : "FAIL");
-        }
-        {   // starting the song restarts a Per Note pattern
-            Engine e; e.setSampleRate(sr);
-            e.params[pFilterMode] = kFiltBypass; e.params[pSeqOn] = 1; e.params[pSeqRate] = 0;
-            e.params[pSeqPhase1] = A; e.params[pSeqPhase1 + 1] = B;
-            std::vector<float> x(1000), gap(9600);
-            e.setTransport(false, 0, 120); e.noteOn(40, 127); e.render(gap.data(), 100); e.noteOff(40); e.render(gap.data(), 9600);
-            e.setTransport(true, 0, 120); e.noteOn(40, 127); e.render(x.data(), 1000);
-            const std::vector<float> r = ref(A);
-            float d = 0; for (int k = 0; k < 1000; ++k) d = std::max(d, std::fabs(x[k] - r[k]));
-            if (d > 1e-4f) ++failures;
-            printf("%-30s %s\n", "seq_restarts_with_song", d <= 1e-4f ? "ok" : "FAIL");
         }
     }
     printf(failures ? "FAILURES: %d\n" : "all ok\n", failures);

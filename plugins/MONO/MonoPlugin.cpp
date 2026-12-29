@@ -20,7 +20,7 @@ public:
 
 protected:
     const char* getLabel() const override       { return "MONO"; }
-    const char* getDescription() const override { return "Bassline synth, monophonic (legato or retrig) or with up to 8 voices: oscillator (12 waveforms + sub + tempo-synced detuned copy + unison), amp/filter/pitch envelopes, multimode filter, drive, mod matrix with two LFOs and three multi-point envelopes."; }
+    const char* getDescription() const override { return "Bassline synth, monophonic (legato or retrig) or with up to 8 voices: three oscillators (12 waveforms and the Plaits models, each with a sub), unison, amp/filter/pitch/mod envelopes, two multimode filters in series or parallel, drive, mod matrix, and eight LFOs with drawn shapes that follow the song position."; }
     const char* getMaker() const override       { return "MONO"; }
     const char* getLicense() const override     { return "AGPL-3.0-only"; }
     uint32_t getVersion() const override        { return d_version(MONO_VERSION_MAJOR, MONO_VERSION_MINOR, MONO_VERSION_MICRO); }
@@ -45,7 +45,7 @@ protected:
         p.ranges.taper = info.taper;   // knob taper (see tools/patch_dpf.py)
         if (info.taper == 1.0f) p.hints |= kParameterIsLogarithmic;
         // bell freq / Q are fixed (300 Hz, Q 1) in the device: hide them from hosts too
-        if (index == pBellFreq || index == pBellQ || index == pOsc2Semi || index == pOsc2Cents) p.hints |= kParameterIsHidden;
+        if (index == pBellFreq || index == pBellQ) p.hints |= kParameterIsHidden;
 
         auto setEnum = [&](int count, auto labelFn) {
             ParameterEnumerationValue* const v = new ParameterEnumerationValue[count];
@@ -59,17 +59,16 @@ protected:
         switch (index)
         {
         case pWave:        setEnum(kWaveTotal, [](int i) { return String(waveName(i)); }); break;
-        case pOsc2Wave:    setEnum(kWaveTotal + 1, [](int i) { return String(i ? waveName(i - 1) : "As Osc 1"); }); break;
         case pSubWave:     setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); }); break;
         case pDriveRoute:  setEnum(kRouteCount, [](int i) { return String(kRouteNames[i]); }); break;
-        case pFilterMode:  setEnum(kFilterCount, [](int i) { return String(kFilterModeNames[i]); }); break;
+        case pFilterRoute: setEnum(kFilterRouteCount, [](int i) { return String(kFilterRouteNames[i]); }); break;
+        case pF2Mode:
+        case pFilterMode:  setEnum(kFilterCount + 1, [](int i) { return String(kFilterModeNames[i]); }); break;
         case pUniMode:     setEnum(kUniModeCount, [](int i) { return String(kUniModeNames[i]); }); break;
         case pUniRate:     setEnum(kDetuneCount - 1, [](int i) { return String(kDetuneNames[i + 1]); }); break;
-        case pOsc2Detune:  setEnum(kDetuneCount, [](int i) { return String(kDetuneNames[i]); }); break;
         case pMDst:        setEnum(kModDstCount, [](int i) { return String(kModDstNames[i]); }); break;
         case pPlayMode:    setEnum(kPlayModeCount, [](int i) { return String(kPlayModeNames[i]); }); break;
         case pGlideMode:   setEnum(2, [](int i) { return String(kGlideModeNames[i]); }); break;
-        case pSeqRate:     setEnum(kSeqRateCount, [](int i) { return String(kSeqRateNames[i]); }); break;
         case pDriveType:   setEnum(kDrvTypeCount, [](int i) { return String(kDriveTypeNames[i]); }); break;
         case pAmpDecay: {   // the top of the range holds forever: show it as "inf" (any other value stays a number)
             ParameterEnumerationValue* const v = new ParameterEnumerationValue[1];
@@ -94,25 +93,23 @@ protected:
         case pPhaseReset:
         case pOutPhase:
         case pIgnoreNoteOff:
-        case pOsc2Octave:
-        case pOsc2Sync:
-        case pSeqOn:
             p.hints |= kParameterIsBoolean;
             break;
-        case pLfo1Shape:
-        case pLfo2Shape:   setEnum(kLfoShapeCount, [](int i) { return String(kLfoShapeNames[i]); }); break;
-        case pLfo1Rate:
-        case pLfo2Rate:    setEnum(kLfoRateCount, [](int i) { return String(kLfoRateNames[i]); }); break;
-        case pLfo1Retrig:
-        case pLfo2Retrig:  p.hints |= kParameterIsBoolean; break;
         default: break;
         }
-        if (index >= pLane1Dst && index <= pLaneSettingsLast)
+        if (index >= pOsc2First && index <= pOsc3Last)
         {
-            const int field = (index - pLane1Dst) % 4;    // destination, amount, length, mode
-            if (field == 0) setEnum(kModDstCount, [](int i) { return String(kModDstNames[i]); });
-            else if (field == 2) setEnum(kLaneRateCount, [](int i) { return String(i == kLaneRateSeq ? "Seq" : kLfoRateNames[i]); });
-            else if (field == 3) setEnum(kLaneModeCount, [](int i) { return String(kLaneModeNames[i]); });
+            const int field = (index - pOsc2First) % kOscFieldCount;
+            if (field == kOscWave) setEnum(kWaveTotal, [](int i) { return String(waveName(i)); });
+            else if (field == kOscSubWave) setEnum(kSubWaveCount, [](int i) { return String(kSubWaveNames[i]); });
+            else if (field == kOscReset) p.hints |= kParameterIsBoolean;
+        }
+        if (index >= pLfo1First && index <= pLfoLast)
+        {
+            const int field = (index - pLfo1First) % kLfoStride;
+            if (field == kLfoRate) setEnum(kLfoRateCount, [](int i) { return String(kLfoRateNames[i]); });
+            else if (field == kLfoMode) setEnum(kLfoModeCount, [](int i) { return String(kLfoModeNames[i]); });
+            else if (field == kLfoBipolar) p.hints |= kParameterIsBoolean;
         }
         if (index >= pMod1Src && index <= pMod6Amt)
         {
@@ -125,8 +122,6 @@ protected:
     float getParameterValue(uint32_t index) const override { return fEngine.params[index]; }
     void setParameterValue(uint32_t index, float value) override
     {
-        // the first change of Osc 2 Tune takes over from the two parameters it replaced
-        if (index == pOsc2Tune && value != fEngine.params[index]) fEngine.params[pOsc2Semi] = fEngine.params[pOsc2Cents] = 0.0f;
         fEngine.params[index] = value;
         if (index == pSavePreset && value > 0.5f)
             fPresets.store(int(fEngine.params[pSaveSlot] + 0.5f) - 1, fEngine.params);
@@ -172,7 +167,7 @@ protected:
         float* const R = outputs[1];
         uint32_t pos = 0;
 
-        // host tempo and song position (quarter notes) for the Osc 2 Detune beat sync
+        // host tempo and song position (quarter notes) for the LFOs and the unison's Beat Sync
         const TimePosition& tp = getTimePosition();
         double ppq = 0.0;
         if (tp.bbt.valid && tp.bbt.ticksPerBeat > 0.0 && tp.bbt.beatType > 0.0f)

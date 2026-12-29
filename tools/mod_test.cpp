@@ -1,4 +1,4 @@
-// Offline test of the mod matrix and its LFOs: sources, destinations, tempo sync, and no change while nothing is routed.
+// Offline test of the mod matrix: sources, destinations, and no change while nothing is routed.
 #include "../plugins/MONO/MonoDSP.hpp"
 #include "../plugins/MONO/MonoPresets.hpp"
 #include <chrono>
@@ -57,10 +57,9 @@ int main()
     auto plain = [](Engine&) {};
     const Buf base = play(plain);
 
-    // half-filled slots and unused LFO settings leave the sound exactly as it is
+    // half-filled slots leave the sound exactly as it is
     report("nothing_routed", diff(base, play([](Engine& e) {
-        route(e, 0, kSrcLfo1, kDstOff, 100); route(e, 1, kSrcOff, kDstCutoff, 100); route(e, 2, kSrcLfo2, kDstPitch, 0);
-        e.params[pLfo1Rate] = 20; e.params[pLfo2Shape] = 3; })) == 0.0);
+        route(e, 0, kSrcRandom, kDstOff, 100); route(e, 1, kSrcOff, kDstCutoff, 100); route(e, 2, kSrcVelocity, kDstPitch, 0); })) == 0.0);
 
     // the same thing done by a dedicated knob and by the matrix
     auto same = [&](const char* name, const Buf& a, const Buf& b, double tol) {
@@ -78,25 +77,6 @@ int main()
             e.params[pVelSens] = 0; e.params[pOutput] = 0; route(e, 0, kSrcVelocity, kDstVolume, 100); }, sr / 2, 43, 64);
         for (float& v : b) v *= float((64 / 127.0) / (1 + 64 / 127.0));
         same("velocity_to_volume", a, b, 0.001);
-    }
-    // LFO -> pitch: a square LFO at 1/4, 120 bpm: +12 st, then -12 st, each 250 ms long; locked to the song
-    for (int mode = 0; mode < 3; ++mode)
-    {
-        const Buf x = play([&](Engine& e) {
-            e.params[pWave] = kWave808Sine; e.params[pFilterMode] = kFiltBypass; e.params[pAmpDecay] = kAmpDecayInf;
-            e.params[pLfo2Shape] = kLfoSquare; e.params[pLfo2Rate] = mode == 2 ? 21 : 8; e.params[pLfo2Retrig] = mode == 1;
-            route(e, 3, kSrcLfo2, kDstPitch, 100); }, sr, 57, 127, 64, mode == 0);   // A3 = 220 Hz
-        const double a = hz(x, 0.65, 0.74), b = hz(x, 0.8, 0.95);
-        snprintf(t, sizeof t, "%.1f / %.1f Hz (want 440 / 110)", a, b);
-        report(mode == 0 ? "lfo_synced_to_song" : mode == 1 ? "lfo_retrig_synced_rate" : "lfo_free_2_hz", std::fabs(a - 440) < 3 && std::fabs(b - 110) < 2, t);
-    }
-    // block size makes no difference, song position included; Random gives the same steps every time the song plays
-    for (int shape = 0; shape < kLfoShapeCount; ++shape)
-    {
-        auto f = [&](Engine& e) { e.params[pLfo1Shape] = float(shape); e.params[pLfo1Rate] = 14; route(e, 0, kSrcLfo1, kDstCutoff, 50); };
-        const double d = diff(play(f, sr / 2, 43, 90, 64, true), play(f, sr / 2, 43, 90, 480, true));
-        snprintf(t, sizeof t, "differs by %.5f", d);
-        report((std::string("lfo_block_size_") + kLfoShapeNames[shape]).c_str(), d < 0.01 && diff(play(f, sr / 2, 43, 90, 64, true), base) > 0.05, t);
     }
     // controllers: per note with MPE (channel 3 plays), the master channel counts too, other channels don't
     struct Ctl { const char* name; int src; std::function<void(Engine&, int)> move; };
@@ -130,16 +110,18 @@ int main()
     // every destination changes the sound in both directions, and stays finite and near the level the knobs alone can reach with every filter and type
     for (int dst = 1; dst < kModDstCount; ++dst)
     {
-        if (dst == kDstGlide || dst >= kDstAmpSustain) continue;               // need more than one held note: lane_test.cpp, voice_test.cpp (Spread)
+        if (dst == kDstGlide || (dst >= kDstAmpSustain && dst <= kDstSpread)) continue;    // need more than one held note: lfo_test.cpp, voice_test.cpp (Spread)
+        const bool plaits = (dst >= kDstO1Harm && dst <= kDstO2Aux) || (dst >= kDstO3Harm && dst <= kDstO3Aux), late = dst > kDstSpread;
         double least = 1e9, peak = 0, knob = 0; bool finite = true;
         for (float amt : { -100.0f, 100.0f })
             for (int m = 0; m < kFilterCount; ++m)
             {
                 auto f = [&](bool on) { return play([&](Engine& e) {
-                    e.params[pFilterMode] = float(m); if (dst >= kDstO1Harm && dst <= kDstO2Aux) { e.params[pWave] = kWaveCount + 10; e.params[pOsc2Wave] = 1 + kWaveCount + 10; } else if (dst >= kDstUniPhase) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } if (dst >= kDstPitchAttack) { e.params[pPitchDepth] = 12; e.params[pPAttack] = 20; } e.params[pOsc2Level] = -6; e.params[pSubLevel] = -6; e.params[pDrive] = 10;
-                    e.params[pFilterDrive] = 10; e.params[pAmpDecay] = 600; e.params[pLfo1Rate] = 14; e.params[pLfo1Shape] = kLfoSquare;
+                    e.params[pFilterMode] = float(m); if (plaits) for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscWave)] = kWaveCount + 10; else if (dst >= kDstUniPhase && !late) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } if (dst >= kDstPitchAttack && !late) { e.params[pPitchDepth] = 12; e.params[pPAttack] = 20; } for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscSubLevel)] = -6; e.params[oscParam(1, kOscLevel)] = e.params[oscParam(2, kOscLevel)] = -6; if (dst >= kDstCutoff2) { e.params[pF2Mode] = float(m); e.params[pFilterMode] = kFiltBypass; e.params[pF2Env] = 40; e.params[pF2Cutoff] = 300; e.params[pF2Key] = 50; e.params[pF2Vel] = 50; e.params[pF2Resonance] = 50; e.params[pF2Drive] = 10; } e.params[pDrive] = 10;
+                    e.params[pFilterDrive] = 10; e.params[pAmpDecay] = dst == kDstAmpDecay || dst == kDstAmpDCurve ? 100 : 600;
                     if (dst == kDstDriveTone && !on) e.params[pDriveTone] = amt;    // the knob itself at its ends
-                    if (on) route(e, 0, kSrcLfo1, dst, amt); }, sr / 8); };
+                    for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscAux)] = 50; e.params[pFilterKeyTrack] = 50; e.params[pFilterVel] = 50; e.params[pBellGain] = -12;
+                    if (on) route(e, 0, kSrcVelocity, dst, amt); }, sr / 8); };
                 const Buf x = f(true);
                 const Buf y = f(false);
                 least = std::min(least, diff(x, y));
@@ -158,7 +140,7 @@ int main()
     {   // a plugin preset saved before the matrix existed loads with it off, and a saved matrix comes back
         PresetBank bank; float p[kParamCount]; for (int i = 0; i < kParamCount; ++i) p[i] = 77;
         bank.deserialize("3 cutoff=40\n"); bank.recall(2, p);
-        bool ok = p[pCutoff] == 40; for (int i = pLfo1Shape; i <= pMod6Amt; ++i) ok = ok && p[i] == kParamInfo[i].def;
+        bool ok = p[pCutoff] == 40; for (int i = pMod1Src; i <= pMod6Amt; ++i) ok = ok && p[i] == kParamInfo[i].def; for (int i = pOsc2First; i < kParamCount; ++i) ok = ok && p[i] == kParamInfo[i].def;
         p[pMod4Src] = 3; p[pMod4Amt] = -55; bank.store(9, p);
         bank.deserialize("5 filter_mode=2 filter_type=2 cutoff=30\n6 filter_type=1 filter_mode=8\n7 filter_mode=20\n");
         float q[kParamCount] = {}; bank.recall(4, q); const bool a = q[pFilterMode] == 20 && q[pUniMode] == 0;

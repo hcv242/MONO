@@ -41,49 +41,44 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pBellFreq, pBellQ,
     // added later, kept at the end so the existing parameter indices don't move
     pIgnoreNoteOff,    // OSC: on = key releases are ignored, the amp envelope's decay ends each note
-    pOsc2Level,        // OSC: second oscillator (a copy of the selected wave), -60 = off
-    pOsc2Detune,       // OSC: osc 2 sits this many Hz above osc 1 so the two beat at a tempo-synced rate
-    pOsc2Beat,         // OSC 2: where in the division the beating is loudest (0..100 %, 0 = on the grid line)
-    pOsc2Octave,       // OSC 2: on = osc 2 one octave up
     pSaveSlot,         // presets (plugin only): the slot (1..32) that Save Preset writes to; not part of a preset
     pSavePreset,       // presets (plugin only): trigger, stores the current sound in Save Slot; not part of a preset
     pVersion,          // no function: its name is the plugin's version number (the plugin has no panel of its own)
-    // PHASE SEQ: every new note starts at the phase of the sequencer step it lands on (see seqStepForNote)
-    pSeqOn,            // on = the sequencer sets the start phase of each note, whatever Phase Reset says
-    pSeqRate,          // length of one step (kSeqRateNames); Per Note = every note played moves on one step
-    pSeqSteps,         // number of steps before the pattern starts again, 1..kSeqMaxSteps
-    pSeqPhase1,        // start phase of step 1, degrees, added to Osc Phase; steps 2..32 follow
-    pSeqPhaseLast = pSeqPhase1 + 31,
     pUniMode,          // UNISON: kUniModeNames (1.0.4 and 1.0.5 had Filter Type here; it is part of Filter Mode now)
-    // MOD: two LFOs and the matrix, kModSlots x (source, destination, amount)
-    pLfo1Shape, pLfo1Rate, pLfo1Retrig, pLfo2Shape, pLfo2Rate, pLfo2Retrig,
+    // MOD: the matrix, kModSlots x (source, destination, amount)
     pMod1Src, pMod1Dst, pMod1Amt, pMod2Src, pMod2Dst, pMod2Amt, pMod3Src, pMod3Dst, pMod3Amt,
     pMod4Src, pMod4Dst, pMod4Amt, pMod5Src, pMod5Dst, pMod5Amt, pMod6Src, pMod6Dst, pMod6Amt,
     // UNISON, with pUniMode above
     pUniVoices, pUniPhase, pUniDetune, pUniRate, pUniBlend,
-    pOsc2Semi,         // up to 1.2.0 osc 2's pitch was a parameter for semitones and one for cents. Both are hidden and only
-    pOsc2Cents,        // keep old songs in tune: they add to pOsc2Tune until that is set
-    pOsc2Sync,         // OSC 2: hard sync, osc 2 starts its cycle again with every cycle of osc 1
     pCutoffHz,         // FILTER: the cutoff in Hz, the same range for every filter (what the device sends since 1.0.8).
                        // At its minimum (Off) Cutoff sets it, a position on the panel knob of the chosen filter's original
-    pOsc2Wave,         // OSC 2: 0 = a copy of osc 1's wave, else kWaveNames from 1
-    // PLAITS: the models' controls, for each oscillator (only used by the Plaits waves)
-    pO1Harm, pO1Timbre, pO1Morph, pO1Aux, pO2Harm, pO2Timbre, pO2Morph, pO2Aux,
-    // LANES (laneParam and lanePoint find them): destination, amount, length and mode of each, then the points
-    pLane1Dst, pLaneSettingsLast = pLane1Dst + 4 * 3 - 1,
-    pLanePoint1, pLanePointLast = pLanePoint1 + 3 * 16 * 3 - 1,
+    // OSC: the Plaits models' controls (only used by the Plaits waves)
+    pO1Harm, pO1Timbre, pO1Morph, pO1Aux,
     pAmpSustain, pAmpRelease, pFSustain, pFRelease, pPSustain, pPRelease,   // ENVELOPES, with pAmpAttack above
-    pOsc2Tune,         // OSC 2: osc 2's pitch against osc 1 in semitones, with decimals for the cents (Osc 2 Octave adds 12)
     // VOICE: how notes that overlap are played
     pPlayMode, pPolyVoices, pGlideMode,
     pSpread,            // the notes of a chord from left (lowest) to right (highest)
-    // LANES: points 17..32 of each (lanePoint finds them)
-    pLanePoint17, pLanePointsLast = pLanePoint17 + 3 * 3 * 16 - 1,
     // MOD ENV: a fourth envelope, for a destination of its own and for the mod matrix
     pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve, pMDst, pMAmt,
+    // OSC 2 and OSC 3: all that osc 1 has (oscParam finds them)
+    pOsc2First, pOsc3Last = pOsc2First + 2 * 12 - 1,
+    // FILTER 2, and how the two filters are connected
+    pF2Mode, pF2Cutoff, pF2Resonance, pF2Drive, pF2Env, pF2Vel, pF2Key, pFilterRoute,
+    // LFO 1..8 (lfoParam, lfoAmount and lfoPoint find them): settings, hard-wired amounts and drawn points of each
+    pLfo1First, pLfoLast = pLfo1First + 8 * (7 + 30 + 32) - 1,
     kParamCount
 };
-static constexpr int kSeqMaxSteps = 32;
+
+// ---- three oscillators with the same controls. Osc 1's are spread over the list above
+static constexpr int kOscs = 3, kFilters = 2;
+enum OscField { kOscWave = 0, kOscLevel, kOscPhase, kOscTune, kOscVelSens, kOscReset, kOscSubLevel, kOscSubWave, kOscHarm, kOscTimbre, kOscMorph, kOscAux, kOscFieldCount };
+static inline int oscParam(int osc, int field)
+{
+    static const int first[kOscFieldCount] = { pWave, pOscLevel, pOscPhase, pTune, pVelSens, pPhaseReset, pSubLevel, pSubWave, pO1Harm, pO1Timbre, pO1Morph, pO1Aux };
+    return osc == 0 ? first[field] : pOsc2First + kOscFieldCount * (osc - 1) + field;
+}
+enum FilterRoute { kFiltersSerial = 0, kFiltersParallel, kFilterRouteCount };
+static const char* const kFilterRouteNames[kFilterRouteCount] = { "Serial", "Parallel" };
 
 enum PlayMode {
     kPlayLegato = 0,    // one note at a time. A note played while a key is held takes over the one that sounds: no new attack
@@ -94,64 +89,78 @@ enum PlayMode {
 static const char* const kPlayModeNames[kPlayModeCount] = { "Legato", "Retrig", "Poly" };
 static const char* const kGlideModeNames[2] = { "Legato", "Always" };   // glide only while a key is held, or from every note to the next
 
-// ---- LANES: three multi-point envelopes, drawn in the sequencer panel. Each has its own destination and amount, and is
-// also a source of the mod matrix.
-static constexpr int kLanes = 3, kLanePoints = 32;
-static inline int laneParam(int lane, int field) { return pLane1Dst + 4 * lane + field; }            // 0 dst, 1 amt, 2 rate, 3 mode
-static inline int lanePoint(int lane, int point, int field)      // field: 0 x, 1 y, 2 curve. Points 1..16 of the three lanes, then 17..32
-{
-    return (point < 16 ? pLanePoint1 : pLanePoint17) + 3 * (16 * lane + point % 16) + field;
-}
-static constexpr int kLaneRateCount = 26, kLaneRateSeq = 25;   // the LFOs' rates, then Seq: as long as the phase sequencer's steps
-enum LaneMode { kLaneLoop = 0, kLaneRetrig, kLaneOnce, kLaneModeCount };
-static const char* const kLaneModeNames[kLaneModeCount] = {
-    "Loop",         // over and over, locked to the song position while the host plays
-    "Retrig",       // over and over, from the start again with every note that isn't legato
-    "Once"          // once for every note that isn't legato, then it stays at its last point
+// ---- LFOs: eight, each with a drawn shape, always connected to the knobs of the three oscillators and the two filters by an amount for each.
+static constexpr int kLfos = 8, kLfoPoints = 32;
+enum LfoField { kLfoRate = 0, kLfoMode, kLfoPhase, kLfoRise, kLfoDelay, kLfoSmooth, kLfoBipolar, kLfoFieldCount };
+enum LfoTarget {
+    kLfoO1Pitch = 0, kLfoO1Level, kLfoO1Harm, kLfoO1Timbre, kLfoO1Morph, kLfoO1Aux,
+    kLfoO2Pitch, kLfoO2Level, kLfoO2Harm, kLfoO2Timbre, kLfoO2Morph, kLfoO2Aux,
+    kLfoO3Pitch, kLfoO3Level, kLfoO3Harm, kLfoO3Timbre, kLfoO3Morph, kLfoO3Aux,
+    kLfoCutoff, kLfoRes, kLfoFDrive, kLfoFEnv, kLfoFVel, kLfoFKey,
+    kLfoCutoff2, kLfoRes2, kLfoFDrive2, kLfoFEnv2, kLfoFVel2, kLfoFKey2, kLfoTargetCount
 };
+static constexpr int kLfoStride = kLfoFieldCount + kLfoTargetCount + kLfoPoints;
+static inline int lfoParam(int lfo, int field) { return pLfo1First + kLfoStride * lfo + field; }
+static inline int lfoAmount(int lfo, int target) { return lfoParam(lfo, kLfoFieldCount + target); }
+static inline int lfoPoint(int lfo, int point) { return lfoParam(lfo, kLfoFieldCount + kLfoTargetCount + point); }
+enum LfoMode { kLfoSync = 0, kLfoRetrig, kLfoEnvelope, kLfoModeCount };
+static const char* const kLfoModeNames[kLfoModeCount] = {
+    "Sync",         // over and over, its phase locked to the song position while the host plays
+    "Retrig",       // over and over, from the start with every note that isn't legato
+    "Envelope"      // once for every note that isn't legato, then it stays at its last point
+};
+// A point is one number, so that a shape has 32 parameters and not 96. 0 = no point, else 1 + everything below:
+// x in 1/768 of the shape's width, y in 0..100, and the curve of the line that ends at the point in -10..10 (tenths)
+static constexpr int kLfoXSteps = 768, kLfoPointMax = 1 + kLfoXSteps * 2121 + 100 * 21 + 20;
+static inline int lfoPack(int x, int y, int curve) { return 1 + x * 2121 + y * 21 + curve + 10; }
 
 // ---- mod matrix. The lists are append-only: sets and presets store the index.
 static constexpr int kModSlots = 6;
-static constexpr int kModRoutes = kModSlots + kLanes + 1;     // the slots of the matrix, then the own destinations of the lanes and the mod envelope
+static constexpr int kModRoutes = kModSlots + 1 + kLfos * kLfoTargetCount;     // the matrix, the mod envelope's own destination, the LFOs' amounts
 enum ModSource {
-    kSrcOff = 0, kSrcLfo1, kSrcLfo2,          // LFOs: -1..1
+    kSrcOff = 0,
     kSrcAmpEnv, kSrcFilterEnv, kSrcPitchEnv,  // envelopes: 0..1
     kSrcVelocity,                             // 0..1
     kSrcKey,                                  // semitones above G1 / 60 (glide and bend included): Key -> Cutoff 100 % tracks 1:1
     kSrcRandom,                               // -1..1, a new value for each note
     kSrcWheel, kSrcPressure, kSrcSlide,       // 0..1: CC 1, channel or poly pressure, CC 74; per note with MPE
-    kSrcLane1, kSrcLane2, kSrcLane3,          // the multi-point envelopes: 0..1
     kSrcModEnv,                               // 0..1
     kModSrcCount
 };
 static const char* const kModSrcNames[kModSrcCount] = {
-    "Off", "LFO 1", "LFO 2", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide",
-    "Lane 1", "Lane 2", "Lane 3", "Mod Env"
+    "Off", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide",
+    "Mod Env"
 };
 enum ModDest {
     kDstOff = 0, kDstPitch, kDstOscLevel, kDstOsc2Level, kDstSubLevel, kDstCutoff, kDstResonance, kDstFilterDrive,
     kDstFilterEnv, kDstFilterDecay, kDstDrive, kDstDriveTone, kDstAmpDecay, kDstVolume,
     kDstUniPhase, kDstUniDetune, kDstUniBlend,
-    kDstOsc2Pitch,                             // osc 2 only: with Osc 2 Sync on, the classic sync sweep
+    kDstOsc2Pitch,                             // osc 2 only
     kDstO1Harm, kDstO1Timbre, kDstO1Morph, kDstO2Harm, kDstO2Timbre, kDstO2Morph,   // the Plaits waves
     kDstO1Aux, kDstO2Aux,
-    kDstOsc2Phase,                             // osc 2 against osc 1 (with Osc 2 Detune, the same as Osc 2 Beat)
+    kDstOsc2Phase,
     kDstGlide, kDstFilterKey, kDstFilterVel, kDstMud,
     kDstAmpAttack, kDstFilterAttack, kDstPitchAttack, kDstPitchDecay, kDstPitchDepth,
     kDstAmpACurve, kDstAmpDCurve, kDstFilterACurve, kDstFilterDCurve, kDstPitchACurve, kDstPitchDCurve,
     kDstAmpSustain, kDstAmpRelease, kDstFilterSustain, kDstFilterRelease, kDstPitchSustain, kDstPitchRelease,
     kDstSpread,
+    kDstOsc1Pitch, kDstOsc1Phase,              // osc 1 only (its unison and sub too)
+    kDstOsc3Level, kDstSub2Level, kDstSub3Level, kDstOsc3Pitch, kDstOsc3Phase, kDstO3Harm, kDstO3Timbre, kDstO3Morph, kDstO3Aux,
+    kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Key, kDstFilter2Vel,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
-    "Off", "Pitch", "Osc Level", "Osc 2 Level", "Sub Level", "Cutoff", "Resonance", "Filter Drive",
+    "Off", "Pitch", "Osc 1 Level", "Osc 2 Level", "Sub 1 Level", "Cutoff", "Resonance", "Filter Drive",
     "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume",
     "Uni Phase", "Uni Detune", "Uni Blend", "Osc 2 Pitch",
     "O1 Harmonics", "O1 Timbre", "O1 Morph", "O2 Harmonics", "O2 Timbre", "O2 Morph",
     "O1 Aux", "O2 Aux", "Osc 2 Phase", "Glide", "Filter Key", "Filter Vel", "Mud",
     "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
     "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
-    "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread"
+    "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
+    "Osc 1 Pitch", "Osc 1 Phase", "Osc 3 Level", "Sub 2 Level", "Sub 3 Level", "Osc 3 Pitch", "Osc 3 Phase",
+    "O3 Harmonics", "O3 Timbre", "O3 Morph", "O3 Aux",
+    "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel"
 };
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
 static const float kModScale[kModDstCount] = {
@@ -169,7 +178,25 @@ static const float kModScale[kModDstCount] = {
     1, 1, 1, 1, 48,    // the knobs' travel, semitones
     1, 1, 1, 1, 1, 1,  // curves: from the middle to the end of the knob
     1, 1, 1, 1, 1, 1,  // the knobs' travel
-    1                  // 0..1
+    1,                 // 0..1
+    24, 0.5f, 1, 1, 1, 24, 0.5f, 1, 1, 1, 1,     // the oscillators: semitones, cycles, linear gain, whole knob range
+    5, 1, 24, 96, 100, 100                       // filter 2, as filter 1
+};
+// the same knob of each oscillator and filter
+static const int kDstLevelOf[kOscs] = { kDstOscLevel, kDstOsc2Level, kDstOsc3Level }, kDstSubOf[kOscs] = { kDstSubLevel, kDstSub2Level, kDstSub3Level };
+static const int kDstPitchOf[kOscs] = { kDstOsc1Pitch, kDstOsc2Pitch, kDstOsc3Pitch }, kDstPhaseOf[kOscs] = { kDstOsc1Phase, kDstOsc2Phase, kDstOsc3Phase };
+static const int kDstHarmOf[kOscs] = { kDstO1Harm, kDstO2Harm, kDstO3Harm }, kDstAuxOf[kOscs] = { kDstO1Aux, kDstO2Aux, kDstO3Aux };   // timbre and morph follow harmonics
+static const int kDstFilterOf[kFilters][6] = { { kDstCutoff, kDstResonance, kDstFilterDrive, kDstFilterEnv, kDstFilterVel, kDstFilterKey },
+                                               { kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Vel, kDstFilter2Key } };
+
+// where an LFO's amounts go, and what one unit of the amount (semitones, %, dB) adds there. The levels are factors, see Engine::render
+struct LfoTargetInfo { int dst; float scale; };
+static const LfoTargetInfo kLfoTargets[kLfoTargetCount] = {
+    { kDstOsc1Pitch, 1 }, { kDstOscLevel, 0.01f }, { kDstO1Harm, 0.01f }, { kDstO1Timbre, 0.01f }, { kDstO1Morph, 0.01f }, { kDstO1Aux, 0.01f },
+    { kDstOsc2Pitch, 1 }, { kDstOsc2Level, 0.01f }, { kDstO2Harm, 0.01f }, { kDstO2Timbre, 0.01f }, { kDstO2Morph, 0.01f }, { kDstO2Aux, 0.01f },
+    { kDstOsc3Pitch, 1 }, { kDstOsc3Level, 0.01f }, { kDstO3Harm, 0.01f }, { kDstO3Timbre, 0.01f }, { kDstO3Morph, 0.01f }, { kDstO3Aux, 0.01f },
+    { kDstCutoff, 1.0f / 12 }, { kDstResonance, 0.01f }, { kDstFilterDrive, 1 }, { kDstFilterEnv, 1 }, { kDstFilterVel, 1 }, { kDstFilterKey, 1 },
+    { kDstCutoff2, 1.0f / 12 }, { kDstResonance2, 0.01f }, { kDstFilter2Drive, 1 }, { kDstFilter2Env, 1 }, { kDstFilter2Vel, 1 }, { kDstFilter2Key, 1 }
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -199,8 +226,6 @@ static inline double uniRatio(int mode, int copy) { return mode >= kUniOctaves ?
 // where a copy sits in the spread: +1, -1, +2, -2, ... (osc 1 stays in the middle)
 static inline int uniPlace(int copy) { return copy & 1 ? -(copy + 1) / 2 : copy / 2 + 1; }
 
-enum LfoShape { kLfoSine = 0, kLfoTriangle, kLfoSawUp, kLfoSawDown, kLfoSquare, kLfoRandom, kLfoShapeCount };
-static const char* const kLfoShapeNames[kLfoShapeCount] = { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random" };
 // LFO rate: note divisions at the host tempo (locked to the song position while the host plays), then free rates in Hz
 static constexpr int kLfoRateCount = 25, kLfoSyncCount = 17;
 static const char* const kLfoRateNames[kLfoRateCount] = {
@@ -219,8 +244,8 @@ enum FilterMode {
     // grouped by machine: Moog, TB-303, Juno-60, Juno-106, SH-101
     kFiltFat12 = 0, kFiltFat24, kFiltAcid, kFiltSpicy, kFiltJuno12, kFiltJuno24, kFiltJuno106, kFiltSH101, kFiltMS20,
     kFiltModeCount,
-    kFilterCount = 3 * kFiltModeCount,    // entries of the Filter Mode parameter: model + kFiltModeCount * FilterType
-    kFiltBypass = kFilterCount            // not a menu entry: the offline tests use it to hear the raw oscillator
+    kFilterCount = 3 * kFiltModeCount,    // the filters in the Filter Mode parameter: model + kFiltModeCount * FilterType
+    kFiltBypass = kFilterCount            // and its last entry: Off
 };
 
 // every filter model comes as low pass (the original circuit), band pass and high pass
@@ -237,6 +262,28 @@ struct ParamInfo {
     bool integer;
 };
 
+// the rows of one LFO, in the order of LfoField and LfoTarget, then its points (the default shape is a triangle)
+#define MONO_LFO_A(N, sym, name, unit, most) { "lfo" N "_" sym, "L" N " " name, unit, -most, most, 0, 0, false }
+#define MONO_LFO_P(N, K, def) { "lfo" N "_p" K, "L" N " P" K, "", 0, kLfoPointMax, def, 0, true }
+#define MONO_LFO(N) \
+    { "lfo" N "_rate", "L" N " Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lfo" N "_mode", "L" N " Mode", "", 0, kLfoModeCount - 1, 0, 0, true }, \
+    { "lfo" N "_phase", "L" N " Phase", "deg", 0, 360, 0, 0, false }, { "lfo" N "_rise", "L" N " Rise", "ms", 0, 5000, 0, 3, false }, \
+    { "lfo" N "_delay", "L" N " Delay", "ms", 0, 5000, 0, 3, false }, { "lfo" N "_smooth", "L" N " Smooth", "ms", 0, 500, 0, 3, false }, \
+    { "lfo" N "_bipolar", "L" N " Bipolar", "", 0, 1, 0, 0, true }, \
+    MONO_LFO_A(N, "o1_pitch", "O1 Pitch", "st", 24), MONO_LFO_A(N, "o1_level", "O1 Level", "%", 100), MONO_LFO_A(N, "o1_harm", "O1 Harm", "%", 100), \
+    MONO_LFO_A(N, "o1_timbre", "O1 Timbre", "%", 100), MONO_LFO_A(N, "o1_morph", "O1 Morph", "%", 100), MONO_LFO_A(N, "o1_aux", "O1 Aux", "%", 100), \
+    MONO_LFO_A(N, "o2_pitch", "O2 Pitch", "st", 24), MONO_LFO_A(N, "o2_level", "O2 Level", "%", 100), MONO_LFO_A(N, "o2_harm", "O2 Harm", "%", 100), \
+    MONO_LFO_A(N, "o2_timbre", "O2 Timbre", "%", 100), MONO_LFO_A(N, "o2_morph", "O2 Morph", "%", 100), MONO_LFO_A(N, "o2_aux", "O2 Aux", "%", 100), \
+    MONO_LFO_A(N, "o3_pitch", "O3 Pitch", "st", 24), MONO_LFO_A(N, "o3_level", "O3 Level", "%", 100), MONO_LFO_A(N, "o3_harm", "O3 Harm", "%", 100), \
+    MONO_LFO_A(N, "o3_timbre", "O3 Timbre", "%", 100), MONO_LFO_A(N, "o3_morph", "O3 Morph", "%", 100), MONO_LFO_A(N, "o3_aux", "O3 Aux", "%", 100), \
+    MONO_LFO_A(N, "f1_cutoff", "F1 Cutoff", "st", 96), MONO_LFO_A(N, "f1_res", "F1 Reso", "%", 100), MONO_LFO_A(N, "f1_drive", "F1 Drive", "dB", 24), \
+    MONO_LFO_A(N, "f1_env", "F1 Env", "st", 96), MONO_LFO_A(N, "f1_vel", "F1 Vel", "%", 100), MONO_LFO_A(N, "f1_key", "F1 Key", "%", 100), \
+    MONO_LFO_A(N, "f2_cutoff", "F2 Cutoff", "st", 96), MONO_LFO_A(N, "f2_res", "F2 Reso", "%", 100), MONO_LFO_A(N, "f2_drive", "F2 Drive", "dB", 24), \
+    MONO_LFO_A(N, "f2_env", "F2 Env", "st", 96), MONO_LFO_A(N, "f2_vel", "F2 Vel", "%", 100), MONO_LFO_A(N, "f2_key", "F2 Key", "%", 100), \
+    MONO_LFO_P(N, "01", 11), MONO_LFO_P(N, "02", 816575), MONO_LFO_P(N, "03", 1628939), MONO_LFO_P(N, "04", 0), MONO_LFO_P(N, "05", 0), MONO_LFO_P(N, "06", 0), MONO_LFO_P(N, "07", 0), MONO_LFO_P(N, "08", 0), \
+    MONO_LFO_P(N, "09", 0), MONO_LFO_P(N, "10", 0), MONO_LFO_P(N, "11", 0), MONO_LFO_P(N, "12", 0), MONO_LFO_P(N, "13", 0), MONO_LFO_P(N, "14", 0), MONO_LFO_P(N, "15", 0), MONO_LFO_P(N, "16", 0), \
+    MONO_LFO_P(N, "17", 0), MONO_LFO_P(N, "18", 0), MONO_LFO_P(N, "19", 0), MONO_LFO_P(N, "20", 0), MONO_LFO_P(N, "21", 0), MONO_LFO_P(N, "22", 0), MONO_LFO_P(N, "23", 0), MONO_LFO_P(N, "24", 0), \
+    MONO_LFO_P(N, "25", 0), MONO_LFO_P(N, "26", 0), MONO_LFO_P(N, "27", 0), MONO_LFO_P(N, "28", 0), MONO_LFO_P(N, "29", 0), MONO_LFO_P(N, "30", 0), MONO_LFO_P(N, "31", 0), MONO_LFO_P(N, "32", 0)
 static const ParamInfo kParamInfo[kParamCount] = {
     // OSC
     { "osc_wave",     "Wave",              "",   0, 35, 0,        0, true  },   // kWaveTotal - 1
@@ -249,7 +296,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "sub_wave",     "Sub Wave",          "",   0, 1, 1,        0, true  },   // one octave down
     { "glide",        "Glide",             "ms", 0, 2000, 0,     3, false },   // legato notes slide over this time
     // FILTER
-    { "filter_mode",  "Filter Mode",       "",   0, kFilterCount - 1, kFiltFat12, 0, true },
+    { "filter_mode",  "Filter Mode",       "",   0, kFiltBypass, kFiltFat12, 0, true },
     { "cutoff",       "Cutoff",            "%",  0, 100, 25,      0, false },   // knob position; Hz per filter (cutoffKnobHz)
     { "resonance",    "Resonance",         "%",  0, 100, 50,     0, false },
     { "filter_drive", "Filter Drive",      "dB", 0, 24, 0,       0, false },
@@ -286,54 +333,12 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "bell_q",       "Bell Q",            "",   0.3f, 10, 1,    1, false },
     // added later
     { "ignore_noteoff", "Ignore Off",      "",   0, 1, 0,        0, true  },   // on = notes ring until the amp decay ends
-    { "osc2_level",   "Osc 2 Level",       "dB", -60, 6.0206f, -60, -1, false }, // -60 = off
-    { "osc2_detune",  "Osc 2 Detune",      "",   0, 16, 0,       0, true  },   // kDetuneCount - 1; 0 = no detune
-    { "osc2_beat",    "Osc 2 Beat",        "%",  0, 100, 0,      0, false },   // loudest point, as a share of the division
-    { "osc2_octave",  "Osc 2 Octave",      "",   0, 1, 0,        0, true  },   // on = one octave up
     { "save_slot",    "Save Slot",         "",   1, 32, 1,       0, true  },   // preset slot Save Preset writes to
     { "save_preset",  "Save Preset",       "",   0, 1, 0,        0, true  },   // trigger: store the sound in Save Slot
     // shown by hosts that list the plugin's parameters, e.g. "MONO 1.0.1"; the device finds the plugin's version by this name
     { "version",      "MONO " MONO_VERSION, "",  0, 1, 0,        0, true  },
-    // PHASE SEQ
-    { "seq_on",       "Phase Seq",         "",   0, 1, 0,        0, true  },
-    { "seq_rate",     "Seq Rate",          "",   0, 15, 12,      0, true  },   // kSeqRateCount - 1; default 1/16
-    { "seq_steps",    "Seq Steps",         "",   1, kSeqMaxSteps, 16,      0, true  },
-    { "seq_phase_01", "Seq 01",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_02", "Seq 02",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_03", "Seq 03",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_04", "Seq 04",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_05", "Seq 05",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_06", "Seq 06",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_07", "Seq 07",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_08", "Seq 08",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_09", "Seq 09",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_10", "Seq 10",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_11", "Seq 11",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_12", "Seq 12",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_13", "Seq 13",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_14", "Seq 14",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_15", "Seq 15",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_16", "Seq 16",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_17", "Seq 17",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_18", "Seq 18",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_19", "Seq 19",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_20", "Seq 20",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_21", "Seq 21",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_22", "Seq 22",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_23", "Seq 23",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_24", "Seq 24",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_25", "Seq 25",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_26", "Seq 26",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_27", "Seq 27",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_28", "Seq 28",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_29", "Seq 29",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_30", "Seq 30",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_31", "Seq 31",            "deg", 0, 360, 0,     0, false },
-    { "seq_phase_32", "Seq 32",            "deg", 0, 360, 0,     0, false },
     { "unison",       "Unison",            "",   0, kUniModeCount - 1, 0, 0, true },
     // MOD
-    { "lfo1_shape", "LFO1 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo1_rate", "LFO1 Rate", "", 0, kLfoRateCount - 1, 8, 0, true }, { "lfo1_retrig", "LFO1 Retrig", "", 0, 1, 0, 0, true },
-    { "lfo2_shape", "LFO2 Shape", "", 0, kLfoShapeCount - 1, 0, 0, true }, { "lfo2_rate", "LFO2 Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lfo2_retrig", "LFO2 Retrig", "", 0, 1, 0, 0, true },
     { "mod1_src", "Mod1 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod1_dst", "Mod1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod1_amt", "Mod1 Amt", "%", -100, 100, 0, 0, false },
     { "mod2_src", "Mod2 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod2_dst", "Mod2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod2_amt", "Mod2 Amt", "%", -100, 100, 0, 0, false },
     { "mod3_src", "Mod3 Src", "", 0, kModSrcCount - 1, 0, 0, true }, { "mod3_dst", "Mod3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "mod3_amt", "Mod3 Amt", "%", -100, 100, 0, 0, false },
@@ -346,72 +351,11 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "uni_detune",   "Uni Detune",        "ct", 0, 50, 12,      0, false },
     { "uni_rate",     "Uni Rate",          "",   0, 15, 2,       0, true  },   // kDetuneNames without Off; default 1 Bar
     { "uni_blend",    "Uni Blend",         "%",  0, 100, 100,    0, false },   // level of the copies against osc 1
-    { "osc2_semi",    "Osc 2 Semi",        "st", -24, 24, 0,     0, true  },   // OSC 2
-    { "osc2_cents",   "Osc 2 Cents",       "ct", -100, 100, 0,   0, false },
-    { "osc2_sync",    "Osc 2 Sync",        "",   0, 1, 0,        0, true  },
     { "cutoff_hz",    "Cutoff Hz",         "Hz", kCutoffHzOff, 20000, kCutoffHzOff, 1, false },
-    { "osc2_wave",    "Osc 2 Wave",        "",   0, 36, 0,       0, true  },   // kWaveTotal
     { "osc1_harm",    "O1 Harmonics",      "%",  0, 100, 50,     0, false },
     { "osc1_timbre",  "O1 Timbre",         "%",  0, 100, 50,     0, false },
     { "osc1_morph",   "O1 Morph",          "%",  0, 100, 50,     0, false },
     { "osc1_aux",     "O1 Aux",            "%",  0, 100, 0,      0, false },   // from the model's main output to its second one
-    { "osc2_harm",    "O2 Harmonics",      "%",  0, 100, 50,     0, false },
-    { "osc2_timbre",  "O2 Timbre",         "%",  0, 100, 50,     0, false },
-    { "osc2_morph",   "O2 Morph",          "%",  0, 100, 50,     0, false },
-    { "osc2_aux",     "O2 Aux",            "%",  0, 100, 0,      0, false },
-    // LANES
-    { "lane1_dst", "Lane1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane1_amt", "Lane1 Amt", "%", -100, 100, 100, 0, false }, { "lane1_rate", "Lane1 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane1_mode", "Lane1 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
-    { "lane2_dst", "Lane2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane2_amt", "Lane2 Amt", "%", -100, 100, 100, 0, false }, { "lane2_rate", "Lane2 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane2_mode", "Lane2 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
-    { "lane3_dst", "Lane3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane3_amt", "Lane3 Amt", "%", -100, 100, 100, 0, false }, { "lane3_rate", "Lane3 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane3_mode", "Lane3 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
-    // the lanes' points. X: 0..32 in steps (the lane is as wide as Seq Steps), -1 = no point; Y: 0..1; C: curve of the line that ends at the point
-    { "lane1_x01", "L1 P01 X", "", -1, 32, 0, 0, false }, { "lane1_y01", "L1 P01 Y", "", 0, 1, 1, 0, false }, { "lane1_c01", "L1 P01 C", "", -1, 1, 0, 0, false },
-    { "lane1_x02", "L1 P02 X", "", -1, 32, 16, 0, false }, { "lane1_y02", "L1 P02 Y", "", 0, 1, 0, 0, false }, { "lane1_c02", "L1 P02 C", "", -1, 1, 0, 0, false },
-    { "lane1_x03", "L1 P03 X", "", -1, 32, -1, 0, false }, { "lane1_y03", "L1 P03 Y", "", 0, 1, 0, 0, false }, { "lane1_c03", "L1 P03 C", "", -1, 1, 0, 0, false },
-    { "lane1_x04", "L1 P04 X", "", -1, 32, -1, 0, false }, { "lane1_y04", "L1 P04 Y", "", 0, 1, 0, 0, false }, { "lane1_c04", "L1 P04 C", "", -1, 1, 0, 0, false },
-    { "lane1_x05", "L1 P05 X", "", -1, 32, -1, 0, false }, { "lane1_y05", "L1 P05 Y", "", 0, 1, 0, 0, false }, { "lane1_c05", "L1 P05 C", "", -1, 1, 0, 0, false },
-    { "lane1_x06", "L1 P06 X", "", -1, 32, -1, 0, false }, { "lane1_y06", "L1 P06 Y", "", 0, 1, 0, 0, false }, { "lane1_c06", "L1 P06 C", "", -1, 1, 0, 0, false },
-    { "lane1_x07", "L1 P07 X", "", -1, 32, -1, 0, false }, { "lane1_y07", "L1 P07 Y", "", 0, 1, 0, 0, false }, { "lane1_c07", "L1 P07 C", "", -1, 1, 0, 0, false },
-    { "lane1_x08", "L1 P08 X", "", -1, 32, -1, 0, false }, { "lane1_y08", "L1 P08 Y", "", 0, 1, 0, 0, false }, { "lane1_c08", "L1 P08 C", "", -1, 1, 0, 0, false },
-    { "lane1_x09", "L1 P09 X", "", -1, 32, -1, 0, false }, { "lane1_y09", "L1 P09 Y", "", 0, 1, 0, 0, false }, { "lane1_c09", "L1 P09 C", "", -1, 1, 0, 0, false },
-    { "lane1_x10", "L1 P10 X", "", -1, 32, -1, 0, false }, { "lane1_y10", "L1 P10 Y", "", 0, 1, 0, 0, false }, { "lane1_c10", "L1 P10 C", "", -1, 1, 0, 0, false },
-    { "lane1_x11", "L1 P11 X", "", -1, 32, -1, 0, false }, { "lane1_y11", "L1 P11 Y", "", 0, 1, 0, 0, false }, { "lane1_c11", "L1 P11 C", "", -1, 1, 0, 0, false },
-    { "lane1_x12", "L1 P12 X", "", -1, 32, -1, 0, false }, { "lane1_y12", "L1 P12 Y", "", 0, 1, 0, 0, false }, { "lane1_c12", "L1 P12 C", "", -1, 1, 0, 0, false },
-    { "lane1_x13", "L1 P13 X", "", -1, 32, -1, 0, false }, { "lane1_y13", "L1 P13 Y", "", 0, 1, 0, 0, false }, { "lane1_c13", "L1 P13 C", "", -1, 1, 0, 0, false },
-    { "lane1_x14", "L1 P14 X", "", -1, 32, -1, 0, false }, { "lane1_y14", "L1 P14 Y", "", 0, 1, 0, 0, false }, { "lane1_c14", "L1 P14 C", "", -1, 1, 0, 0, false },
-    { "lane1_x15", "L1 P15 X", "", -1, 32, -1, 0, false }, { "lane1_y15", "L1 P15 Y", "", 0, 1, 0, 0, false }, { "lane1_c15", "L1 P15 C", "", -1, 1, 0, 0, false },
-    { "lane1_x16", "L1 P16 X", "", -1, 32, -1, 0, false }, { "lane1_y16", "L1 P16 Y", "", 0, 1, 0, 0, false }, { "lane1_c16", "L1 P16 C", "", -1, 1, 0, 0, false },
-    { "lane2_x01", "L2 P01 X", "", -1, 32, 0, 0, false }, { "lane2_y01", "L2 P01 Y", "", 0, 1, 1, 0, false }, { "lane2_c01", "L2 P01 C", "", -1, 1, 0, 0, false },
-    { "lane2_x02", "L2 P02 X", "", -1, 32, 16, 0, false }, { "lane2_y02", "L2 P02 Y", "", 0, 1, 0, 0, false }, { "lane2_c02", "L2 P02 C", "", -1, 1, 0, 0, false },
-    { "lane2_x03", "L2 P03 X", "", -1, 32, -1, 0, false }, { "lane2_y03", "L2 P03 Y", "", 0, 1, 0, 0, false }, { "lane2_c03", "L2 P03 C", "", -1, 1, 0, 0, false },
-    { "lane2_x04", "L2 P04 X", "", -1, 32, -1, 0, false }, { "lane2_y04", "L2 P04 Y", "", 0, 1, 0, 0, false }, { "lane2_c04", "L2 P04 C", "", -1, 1, 0, 0, false },
-    { "lane2_x05", "L2 P05 X", "", -1, 32, -1, 0, false }, { "lane2_y05", "L2 P05 Y", "", 0, 1, 0, 0, false }, { "lane2_c05", "L2 P05 C", "", -1, 1, 0, 0, false },
-    { "lane2_x06", "L2 P06 X", "", -1, 32, -1, 0, false }, { "lane2_y06", "L2 P06 Y", "", 0, 1, 0, 0, false }, { "lane2_c06", "L2 P06 C", "", -1, 1, 0, 0, false },
-    { "lane2_x07", "L2 P07 X", "", -1, 32, -1, 0, false }, { "lane2_y07", "L2 P07 Y", "", 0, 1, 0, 0, false }, { "lane2_c07", "L2 P07 C", "", -1, 1, 0, 0, false },
-    { "lane2_x08", "L2 P08 X", "", -1, 32, -1, 0, false }, { "lane2_y08", "L2 P08 Y", "", 0, 1, 0, 0, false }, { "lane2_c08", "L2 P08 C", "", -1, 1, 0, 0, false },
-    { "lane2_x09", "L2 P09 X", "", -1, 32, -1, 0, false }, { "lane2_y09", "L2 P09 Y", "", 0, 1, 0, 0, false }, { "lane2_c09", "L2 P09 C", "", -1, 1, 0, 0, false },
-    { "lane2_x10", "L2 P10 X", "", -1, 32, -1, 0, false }, { "lane2_y10", "L2 P10 Y", "", 0, 1, 0, 0, false }, { "lane2_c10", "L2 P10 C", "", -1, 1, 0, 0, false },
-    { "lane2_x11", "L2 P11 X", "", -1, 32, -1, 0, false }, { "lane2_y11", "L2 P11 Y", "", 0, 1, 0, 0, false }, { "lane2_c11", "L2 P11 C", "", -1, 1, 0, 0, false },
-    { "lane2_x12", "L2 P12 X", "", -1, 32, -1, 0, false }, { "lane2_y12", "L2 P12 Y", "", 0, 1, 0, 0, false }, { "lane2_c12", "L2 P12 C", "", -1, 1, 0, 0, false },
-    { "lane2_x13", "L2 P13 X", "", -1, 32, -1, 0, false }, { "lane2_y13", "L2 P13 Y", "", 0, 1, 0, 0, false }, { "lane2_c13", "L2 P13 C", "", -1, 1, 0, 0, false },
-    { "lane2_x14", "L2 P14 X", "", -1, 32, -1, 0, false }, { "lane2_y14", "L2 P14 Y", "", 0, 1, 0, 0, false }, { "lane2_c14", "L2 P14 C", "", -1, 1, 0, 0, false },
-    { "lane2_x15", "L2 P15 X", "", -1, 32, -1, 0, false }, { "lane2_y15", "L2 P15 Y", "", 0, 1, 0, 0, false }, { "lane2_c15", "L2 P15 C", "", -1, 1, 0, 0, false },
-    { "lane2_x16", "L2 P16 X", "", -1, 32, -1, 0, false }, { "lane2_y16", "L2 P16 Y", "", 0, 1, 0, 0, false }, { "lane2_c16", "L2 P16 C", "", -1, 1, 0, 0, false },
-    { "lane3_x01", "L3 P01 X", "", -1, 32, 0, 0, false }, { "lane3_y01", "L3 P01 Y", "", 0, 1, 1, 0, false }, { "lane3_c01", "L3 P01 C", "", -1, 1, 0, 0, false },
-    { "lane3_x02", "L3 P02 X", "", -1, 32, 16, 0, false }, { "lane3_y02", "L3 P02 Y", "", 0, 1, 0, 0, false }, { "lane3_c02", "L3 P02 C", "", -1, 1, 0, 0, false },
-    { "lane3_x03", "L3 P03 X", "", -1, 32, -1, 0, false }, { "lane3_y03", "L3 P03 Y", "", 0, 1, 0, 0, false }, { "lane3_c03", "L3 P03 C", "", -1, 1, 0, 0, false },
-    { "lane3_x04", "L3 P04 X", "", -1, 32, -1, 0, false }, { "lane3_y04", "L3 P04 Y", "", 0, 1, 0, 0, false }, { "lane3_c04", "L3 P04 C", "", -1, 1, 0, 0, false },
-    { "lane3_x05", "L3 P05 X", "", -1, 32, -1, 0, false }, { "lane3_y05", "L3 P05 Y", "", 0, 1, 0, 0, false }, { "lane3_c05", "L3 P05 C", "", -1, 1, 0, 0, false },
-    { "lane3_x06", "L3 P06 X", "", -1, 32, -1, 0, false }, { "lane3_y06", "L3 P06 Y", "", 0, 1, 0, 0, false }, { "lane3_c06", "L3 P06 C", "", -1, 1, 0, 0, false },
-    { "lane3_x07", "L3 P07 X", "", -1, 32, -1, 0, false }, { "lane3_y07", "L3 P07 Y", "", 0, 1, 0, 0, false }, { "lane3_c07", "L3 P07 C", "", -1, 1, 0, 0, false },
-    { "lane3_x08", "L3 P08 X", "", -1, 32, -1, 0, false }, { "lane3_y08", "L3 P08 Y", "", 0, 1, 0, 0, false }, { "lane3_c08", "L3 P08 C", "", -1, 1, 0, 0, false },
-    { "lane3_x09", "L3 P09 X", "", -1, 32, -1, 0, false }, { "lane3_y09", "L3 P09 Y", "", 0, 1, 0, 0, false }, { "lane3_c09", "L3 P09 C", "", -1, 1, 0, 0, false },
-    { "lane3_x10", "L3 P10 X", "", -1, 32, -1, 0, false }, { "lane3_y10", "L3 P10 Y", "", 0, 1, 0, 0, false }, { "lane3_c10", "L3 P10 C", "", -1, 1, 0, 0, false },
-    { "lane3_x11", "L3 P11 X", "", -1, 32, -1, 0, false }, { "lane3_y11", "L3 P11 Y", "", 0, 1, 0, 0, false }, { "lane3_c11", "L3 P11 C", "", -1, 1, 0, 0, false },
-    { "lane3_x12", "L3 P12 X", "", -1, 32, -1, 0, false }, { "lane3_y12", "L3 P12 Y", "", 0, 1, 0, 0, false }, { "lane3_c12", "L3 P12 C", "", -1, 1, 0, 0, false },
-    { "lane3_x13", "L3 P13 X", "", -1, 32, -1, 0, false }, { "lane3_y13", "L3 P13 Y", "", 0, 1, 0, 0, false }, { "lane3_c13", "L3 P13 C", "", -1, 1, 0, 0, false },
-    { "lane3_x14", "L3 P14 X", "", -1, 32, -1, 0, false }, { "lane3_y14", "L3 P14 Y", "", 0, 1, 0, 0, false }, { "lane3_c14", "L3 P14 C", "", -1, 1, 0, 0, false },
-    { "lane3_x15", "L3 P15 X", "", -1, 32, -1, 0, false }, { "lane3_y15", "L3 P15 Y", "", 0, 1, 0, 0, false }, { "lane3_c15", "L3 P15 C", "", -1, 1, 0, 0, false },
-    { "lane3_x16", "L3 P16 X", "", -1, 32, -1, 0, false }, { "lane3_y16", "L3 P16 Y", "", 0, 1, 0, 0, false }, { "lane3_c16", "L3 P16 C", "", -1, 1, 0, 0, false },
     // ENVELOPES. With no sustain and no release a note is the attack and decay it was up to 1.1.0
     { "amp_sustain",  "Amp Sustain",       "%",  0, 100, 0,      0, false },
     { "amp_release",  "Amp Release",       "ms", 0, 10000, 0,    3, false },   // the shortest is a 3 ms fade
@@ -419,61 +363,11 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "fenv_release", "Flt Release",       "ms", 0, 10000, 200,  3, false },
     { "penv_sustain", "Pit Sustain",       "%",  0, 100, 0,      0, false },
     { "penv_release", "Pit Release",       "ms", 0, 5000, 60,    3, false },
-    { "osc2_tune",    "Osc 2 Tune",        "st", -24, 24, 0,     0, false },   // OSC 2
     // VOICE
     { "play_mode",    "Play Mode",         "",   0, kPlayModeCount - 1, 0, 0, true },
     { "poly_voices",  "Poly Voices",       "",   2, kMaxPoly, kMaxPoly, 0, true },
     { "glide_mode",   "Glide Mode",        "",   0, 1, 0,        0, true  },
     { "spread",       "Spread",            "%",  0, 100, 0,      0, false },
-    // LANES, points 17..32
-    { "lane1_x17", "L1 P17 X", "", -1, 32, -1, 0, false }, { "lane1_y17", "L1 P17 Y", "", 0, 1, 0, 0, false }, { "lane1_c17", "L1 P17 C", "", -1, 1, 0, 0, false },
-    { "lane1_x18", "L1 P18 X", "", -1, 32, -1, 0, false }, { "lane1_y18", "L1 P18 Y", "", 0, 1, 0, 0, false }, { "lane1_c18", "L1 P18 C", "", -1, 1, 0, 0, false },
-    { "lane1_x19", "L1 P19 X", "", -1, 32, -1, 0, false }, { "lane1_y19", "L1 P19 Y", "", 0, 1, 0, 0, false }, { "lane1_c19", "L1 P19 C", "", -1, 1, 0, 0, false },
-    { "lane1_x20", "L1 P20 X", "", -1, 32, -1, 0, false }, { "lane1_y20", "L1 P20 Y", "", 0, 1, 0, 0, false }, { "lane1_c20", "L1 P20 C", "", -1, 1, 0, 0, false },
-    { "lane1_x21", "L1 P21 X", "", -1, 32, -1, 0, false }, { "lane1_y21", "L1 P21 Y", "", 0, 1, 0, 0, false }, { "lane1_c21", "L1 P21 C", "", -1, 1, 0, 0, false },
-    { "lane1_x22", "L1 P22 X", "", -1, 32, -1, 0, false }, { "lane1_y22", "L1 P22 Y", "", 0, 1, 0, 0, false }, { "lane1_c22", "L1 P22 C", "", -1, 1, 0, 0, false },
-    { "lane1_x23", "L1 P23 X", "", -1, 32, -1, 0, false }, { "lane1_y23", "L1 P23 Y", "", 0, 1, 0, 0, false }, { "lane1_c23", "L1 P23 C", "", -1, 1, 0, 0, false },
-    { "lane1_x24", "L1 P24 X", "", -1, 32, -1, 0, false }, { "lane1_y24", "L1 P24 Y", "", 0, 1, 0, 0, false }, { "lane1_c24", "L1 P24 C", "", -1, 1, 0, 0, false },
-    { "lane1_x25", "L1 P25 X", "", -1, 32, -1, 0, false }, { "lane1_y25", "L1 P25 Y", "", 0, 1, 0, 0, false }, { "lane1_c25", "L1 P25 C", "", -1, 1, 0, 0, false },
-    { "lane1_x26", "L1 P26 X", "", -1, 32, -1, 0, false }, { "lane1_y26", "L1 P26 Y", "", 0, 1, 0, 0, false }, { "lane1_c26", "L1 P26 C", "", -1, 1, 0, 0, false },
-    { "lane1_x27", "L1 P27 X", "", -1, 32, -1, 0, false }, { "lane1_y27", "L1 P27 Y", "", 0, 1, 0, 0, false }, { "lane1_c27", "L1 P27 C", "", -1, 1, 0, 0, false },
-    { "lane1_x28", "L1 P28 X", "", -1, 32, -1, 0, false }, { "lane1_y28", "L1 P28 Y", "", 0, 1, 0, 0, false }, { "lane1_c28", "L1 P28 C", "", -1, 1, 0, 0, false },
-    { "lane1_x29", "L1 P29 X", "", -1, 32, -1, 0, false }, { "lane1_y29", "L1 P29 Y", "", 0, 1, 0, 0, false }, { "lane1_c29", "L1 P29 C", "", -1, 1, 0, 0, false },
-    { "lane1_x30", "L1 P30 X", "", -1, 32, -1, 0, false }, { "lane1_y30", "L1 P30 Y", "", 0, 1, 0, 0, false }, { "lane1_c30", "L1 P30 C", "", -1, 1, 0, 0, false },
-    { "lane1_x31", "L1 P31 X", "", -1, 32, -1, 0, false }, { "lane1_y31", "L1 P31 Y", "", 0, 1, 0, 0, false }, { "lane1_c31", "L1 P31 C", "", -1, 1, 0, 0, false },
-    { "lane1_x32", "L1 P32 X", "", -1, 32, -1, 0, false }, { "lane1_y32", "L1 P32 Y", "", 0, 1, 0, 0, false }, { "lane1_c32", "L1 P32 C", "", -1, 1, 0, 0, false },
-    { "lane2_x17", "L2 P17 X", "", -1, 32, -1, 0, false }, { "lane2_y17", "L2 P17 Y", "", 0, 1, 0, 0, false }, { "lane2_c17", "L2 P17 C", "", -1, 1, 0, 0, false },
-    { "lane2_x18", "L2 P18 X", "", -1, 32, -1, 0, false }, { "lane2_y18", "L2 P18 Y", "", 0, 1, 0, 0, false }, { "lane2_c18", "L2 P18 C", "", -1, 1, 0, 0, false },
-    { "lane2_x19", "L2 P19 X", "", -1, 32, -1, 0, false }, { "lane2_y19", "L2 P19 Y", "", 0, 1, 0, 0, false }, { "lane2_c19", "L2 P19 C", "", -1, 1, 0, 0, false },
-    { "lane2_x20", "L2 P20 X", "", -1, 32, -1, 0, false }, { "lane2_y20", "L2 P20 Y", "", 0, 1, 0, 0, false }, { "lane2_c20", "L2 P20 C", "", -1, 1, 0, 0, false },
-    { "lane2_x21", "L2 P21 X", "", -1, 32, -1, 0, false }, { "lane2_y21", "L2 P21 Y", "", 0, 1, 0, 0, false }, { "lane2_c21", "L2 P21 C", "", -1, 1, 0, 0, false },
-    { "lane2_x22", "L2 P22 X", "", -1, 32, -1, 0, false }, { "lane2_y22", "L2 P22 Y", "", 0, 1, 0, 0, false }, { "lane2_c22", "L2 P22 C", "", -1, 1, 0, 0, false },
-    { "lane2_x23", "L2 P23 X", "", -1, 32, -1, 0, false }, { "lane2_y23", "L2 P23 Y", "", 0, 1, 0, 0, false }, { "lane2_c23", "L2 P23 C", "", -1, 1, 0, 0, false },
-    { "lane2_x24", "L2 P24 X", "", -1, 32, -1, 0, false }, { "lane2_y24", "L2 P24 Y", "", 0, 1, 0, 0, false }, { "lane2_c24", "L2 P24 C", "", -1, 1, 0, 0, false },
-    { "lane2_x25", "L2 P25 X", "", -1, 32, -1, 0, false }, { "lane2_y25", "L2 P25 Y", "", 0, 1, 0, 0, false }, { "lane2_c25", "L2 P25 C", "", -1, 1, 0, 0, false },
-    { "lane2_x26", "L2 P26 X", "", -1, 32, -1, 0, false }, { "lane2_y26", "L2 P26 Y", "", 0, 1, 0, 0, false }, { "lane2_c26", "L2 P26 C", "", -1, 1, 0, 0, false },
-    { "lane2_x27", "L2 P27 X", "", -1, 32, -1, 0, false }, { "lane2_y27", "L2 P27 Y", "", 0, 1, 0, 0, false }, { "lane2_c27", "L2 P27 C", "", -1, 1, 0, 0, false },
-    { "lane2_x28", "L2 P28 X", "", -1, 32, -1, 0, false }, { "lane2_y28", "L2 P28 Y", "", 0, 1, 0, 0, false }, { "lane2_c28", "L2 P28 C", "", -1, 1, 0, 0, false },
-    { "lane2_x29", "L2 P29 X", "", -1, 32, -1, 0, false }, { "lane2_y29", "L2 P29 Y", "", 0, 1, 0, 0, false }, { "lane2_c29", "L2 P29 C", "", -1, 1, 0, 0, false },
-    { "lane2_x30", "L2 P30 X", "", -1, 32, -1, 0, false }, { "lane2_y30", "L2 P30 Y", "", 0, 1, 0, 0, false }, { "lane2_c30", "L2 P30 C", "", -1, 1, 0, 0, false },
-    { "lane2_x31", "L2 P31 X", "", -1, 32, -1, 0, false }, { "lane2_y31", "L2 P31 Y", "", 0, 1, 0, 0, false }, { "lane2_c31", "L2 P31 C", "", -1, 1, 0, 0, false },
-    { "lane2_x32", "L2 P32 X", "", -1, 32, -1, 0, false }, { "lane2_y32", "L2 P32 Y", "", 0, 1, 0, 0, false }, { "lane2_c32", "L2 P32 C", "", -1, 1, 0, 0, false },
-    { "lane3_x17", "L3 P17 X", "", -1, 32, -1, 0, false }, { "lane3_y17", "L3 P17 Y", "", 0, 1, 0, 0, false }, { "lane3_c17", "L3 P17 C", "", -1, 1, 0, 0, false },
-    { "lane3_x18", "L3 P18 X", "", -1, 32, -1, 0, false }, { "lane3_y18", "L3 P18 Y", "", 0, 1, 0, 0, false }, { "lane3_c18", "L3 P18 C", "", -1, 1, 0, 0, false },
-    { "lane3_x19", "L3 P19 X", "", -1, 32, -1, 0, false }, { "lane3_y19", "L3 P19 Y", "", 0, 1, 0, 0, false }, { "lane3_c19", "L3 P19 C", "", -1, 1, 0, 0, false },
-    { "lane3_x20", "L3 P20 X", "", -1, 32, -1, 0, false }, { "lane3_y20", "L3 P20 Y", "", 0, 1, 0, 0, false }, { "lane3_c20", "L3 P20 C", "", -1, 1, 0, 0, false },
-    { "lane3_x21", "L3 P21 X", "", -1, 32, -1, 0, false }, { "lane3_y21", "L3 P21 Y", "", 0, 1, 0, 0, false }, { "lane3_c21", "L3 P21 C", "", -1, 1, 0, 0, false },
-    { "lane3_x22", "L3 P22 X", "", -1, 32, -1, 0, false }, { "lane3_y22", "L3 P22 Y", "", 0, 1, 0, 0, false }, { "lane3_c22", "L3 P22 C", "", -1, 1, 0, 0, false },
-    { "lane3_x23", "L3 P23 X", "", -1, 32, -1, 0, false }, { "lane3_y23", "L3 P23 Y", "", 0, 1, 0, 0, false }, { "lane3_c23", "L3 P23 C", "", -1, 1, 0, 0, false },
-    { "lane3_x24", "L3 P24 X", "", -1, 32, -1, 0, false }, { "lane3_y24", "L3 P24 Y", "", 0, 1, 0, 0, false }, { "lane3_c24", "L3 P24 C", "", -1, 1, 0, 0, false },
-    { "lane3_x25", "L3 P25 X", "", -1, 32, -1, 0, false }, { "lane3_y25", "L3 P25 Y", "", 0, 1, 0, 0, false }, { "lane3_c25", "L3 P25 C", "", -1, 1, 0, 0, false },
-    { "lane3_x26", "L3 P26 X", "", -1, 32, -1, 0, false }, { "lane3_y26", "L3 P26 Y", "", 0, 1, 0, 0, false }, { "lane3_c26", "L3 P26 C", "", -1, 1, 0, 0, false },
-    { "lane3_x27", "L3 P27 X", "", -1, 32, -1, 0, false }, { "lane3_y27", "L3 P27 Y", "", 0, 1, 0, 0, false }, { "lane3_c27", "L3 P27 C", "", -1, 1, 0, 0, false },
-    { "lane3_x28", "L3 P28 X", "", -1, 32, -1, 0, false }, { "lane3_y28", "L3 P28 Y", "", 0, 1, 0, 0, false }, { "lane3_c28", "L3 P28 C", "", -1, 1, 0, 0, false },
-    { "lane3_x29", "L3 P29 X", "", -1, 32, -1, 0, false }, { "lane3_y29", "L3 P29 Y", "", 0, 1, 0, 0, false }, { "lane3_c29", "L3 P29 C", "", -1, 1, 0, 0, false },
-    { "lane3_x30", "L3 P30 X", "", -1, 32, -1, 0, false }, { "lane3_y30", "L3 P30 Y", "", 0, 1, 0, 0, false }, { "lane3_c30", "L3 P30 C", "", -1, 1, 0, 0, false },
-    { "lane3_x31", "L3 P31 X", "", -1, 32, -1, 0, false }, { "lane3_y31", "L3 P31 Y", "", 0, 1, 0, 0, false }, { "lane3_c31", "L3 P31 C", "", -1, 1, 0, 0, false },
-    { "lane3_x32", "L3 P32 X", "", -1, 32, -1, 0, false }, { "lane3_y32", "L3 P32 Y", "", 0, 1, 0, 0, false }, { "lane3_c32", "L3 P32 C", "", -1, 1, 0, 0, false },
     // MOD ENV
     { "menv_attack",  "Mod Attack",        "ms", 0, 2000, 0.5f,  3, false },
     { "menv_decay",   "Mod Decay",         "ms", 1, 10000, 500,  3, false },
@@ -483,32 +377,60 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "menv_d_curve", "Mod D Curve",       "%",  -100, 100, 50,  0, false },
     { "menv_dst",     "Mod Env Dst",       "",   0, kModDstCount - 1, 0, 0, true },
     { "menv_amt",     "Mod Env Amt",       "%",  -100, 100, 50,  0, false },
+    // OSC 2 and OSC 3, in the order of OscField
+    { "o2_wave",      "O2 Wave",      "",    0, 35, 0,           0, true  },
+    { "o2_level",     "O2 Level",     "dB",  -60, 6.0206f, -60, -1, false },   // -60 = off
+    { "o2_phase",     "O2 Phase",     "deg", 0, 360, 0,          0, false },
+    { "o2_tune",      "O2 Tune",      "st",  -24, 24, 0,         0, false },
+    { "o2_vel_sens",  "O2 Vel Sens",  "%",   0, 100, 50,         0, false },
+    { "o2_reset",     "O2 Reset",     "",    0, 1, 0,            0, true  },
+    { "o2_sub_level", "O2 Sub Level", "dB",  -60, 6.0206f, -60, -1, false },
+    { "o2_sub_wave",  "O2 Sub Wave",  "",    0, 1, 1,            0, true  },
+    { "o2_harm",      "O2 Harmonics", "%",   0, 100, 50,         0, false },
+    { "o2_timbre",    "O2 Timbre",    "%",   0, 100, 50,         0, false },
+    { "o2_morph",     "O2 Morph",     "%",   0, 100, 50,         0, false },
+    { "o2_aux",       "O2 Aux",       "%",   0, 100, 0,          0, false },
+    { "o3_wave",      "O3 Wave",      "",    0, 35, 0,           0, true  },
+    { "o3_level",     "O3 Level",     "dB",  -60, 6.0206f, -60, -1, false },   // -60 = off
+    { "o3_phase",     "O3 Phase",     "deg", 0, 360, 0,          0, false },
+    { "o3_tune",      "O3 Tune",      "st",  -24, 24, 0,         0, false },
+    { "o3_vel_sens",  "O3 Vel Sens",  "%",   0, 100, 50,         0, false },
+    { "o3_reset",     "O3 Reset",     "",    0, 1, 0,            0, true  },
+    { "o3_sub_level", "O3 Sub Level", "dB",  -60, 6.0206f, -60, -1, false },
+    { "o3_sub_wave",  "O3 Sub Wave",  "",    0, 1, 1,            0, true  },
+    { "o3_harm",      "O3 Harmonics", "%",   0, 100, 50,         0, false },
+    { "o3_timbre",    "O3 Timbre",    "%",   0, 100, 50,         0, false },
+    { "o3_morph",     "O3 Morph",     "%",   0, 100, 50,         0, false },
+    { "o3_aux",       "O3 Aux",       "%",   0, 100, 0,          0, false },
+    // FILTER 2
+    { "f2_mode",      "F2 Mode",      "",   0, kFiltBypass, kFiltBypass, 0, true },
+    { "f2_cutoff",    "F2 Cutoff",    "Hz", 20, 20000, 1000,    1, false },
+    { "f2_resonance", "F2 Resonance", "%",  0, 100, 0,          0, false },
+    { "f2_drive",     "F2 Drive",     "dB", 0, 24, 0,           0, false },
+    { "f2_env",       "F2 Env",       "st", 0, 96, 0,           0, false },
+    { "f2_vel",       "F2 Vel",       "%",  0, 100, 0,          0, false },
+    { "f2_key",       "F2 Key",       "%",  0, 100, 0,          0, false },
+    { "filter_route", "Filt Route",   "",   0, kFilterRouteCount - 1, 0, 0, true },
+    // LFO 1..8
+    MONO_LFO("1"), MONO_LFO("2"), MONO_LFO("3"), MONO_LFO("4"), MONO_LFO("5"), MONO_LFO("6"), MONO_LFO("7"), MONO_LFO("8")
 };
+#undef MONO_LFO
+#undef MONO_LFO_P
+#undef MONO_LFO_A
+static_assert(sizeof(kParamInfo) / sizeof(kParamInfo[0]) == kParamCount, "a parameter without its row, or the other way round");
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
 static inline bool isPresetParam(int p) { return p != pSaveSlot && p != pSavePreset && p != pVersion; }
 
-// Osc 2 detune: osc 2 runs a fixed number of Hz above osc 1, so the two beat (and the whole combined wave
-// repeats) at that rate on every note. The rate is one cycle per note division at the host tempo:
-// 1/4 = bpm / 60 Hz. While the host plays, the beating is locked to the song position (a beat peak on
-// the grid); stopped, it free-runs at the same rate.
+// Beat Sync (unison): how long the beating takes to come round again. While the host plays it is locked to the song position
 static constexpr int kDetuneCount = 17;
 static const char* const kDetuneNames[kDetuneCount] = {
     "Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
     "1/16", "1/16T", "1/32"
 };
-// length of one beating cycle in quarter notes (0 = off), slowest to fastest
+// in quarter notes, slowest to fastest
 static const double kDetuneQuarters[kDetuneCount] = {
     0, 16, 8, 4, 3, 2, 1.5, 4.0 / 3.0, 1, 0.75, 2.0 / 3.0, 0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125
-};
-
-// Phase sequencer: length of one step. 0 quarters = Per Note (one step for every note played).
-static constexpr int kSeqRateCount = 16;
-static const char* const kSeqRateNames[kSeqRateCount] = {
-    "Per Note", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T", "1/16", "1/16T", "1/32", "1/64"
-};
-static const double kSeqRateQuarters[kSeqRateCount] = {
-    0, 4, 3, 2, 1.5, 4.0 / 3.0, 1, 0.75, 2.0 / 3.0, 0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 0.0625
 };
 
 // Cutoff knob: each filter sweeps the range of the original's panel knob, exponential like the hardware.
@@ -540,17 +462,18 @@ static inline double cutoffKnobHz(int mode, double p)
 
 static const char* const kRouteNames[kRouteCount] = { "Pre Filter", "Post Filter" };
 // every low pass first (the only ones up to 1.0.3), then every band pass, then every high pass
-static const char* const kFilterModeNames[kFilterCount] = {
+static const char* const kFilterModeNames[kFilterCount + 1] = {
     "Moog 12 LP", "Moog 24 LP", "TB-303 LP", "TB-303 JC LP", "Juno-60 12 LP", "Juno-60 24 LP", "Juno-106 LP", "SH-101 LP", "MS-20 LP",
     "Moog 12 BP", "Moog 24 BP", "TB-303 BP", "TB-303 JC BP", "Juno-60 12 BP", "Juno-60 24 BP", "Juno-106 BP", "SH-101 BP", "MS-20 BP",
-    "Moog 12 HP", "Moog 24 HP", "TB-303 HP", "TB-303 JC HP", "Juno-60 12 HP", "Juno-60 24 HP", "Juno-106 HP", "SH-101 HP", "MS-20 HP"
+    "Moog 12 HP", "Moog 24 HP", "TB-303 HP", "TB-303 JC HP", "Juno-60 12 HP", "Juno-60 24 HP", "Juno-106 HP", "SH-101 HP", "MS-20 HP",
+    "Off"
 };
 
 // Fat = ladder-synth style (rounded, a little saturated), Acid = bass-line style (curved ramp,
 // drooping square), Poly = DCO style (clean and exact)
 enum Wave { kWaveFatSaw = 0, kWaveFatSquare, kWaveAcidSaw, kWaveAcidSquare, kWavePolySaw, kWavePolySquare, kWaveSHSaw, kWaveSHSquare, kWaveMSSaw, kWaveMSSquare, kWave808Sine, kWaveSine, kWaveCount };
 static constexpr int kWaveTotal = kWaveCount + kPlaitsCount;   // MONO's own waves, then the Plaits models
-static_assert(kWaveTotal == 36, "update the osc_wave and osc2_wave ranges in kParamInfo");
+static_assert(kWaveTotal == 36, "update the ranges of the three waves in kParamInfo");
 static const char* const kWaveNames[kWaveCount] = {
     "Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
     "MS-20 Saw", "MS-20 Square", "808 Sine", "Sine"
@@ -644,30 +567,31 @@ struct Envelope {
     static constexpr float kMinRelease = 3.0f;
 };
 
-// ---------------------------------------------------------------- lanes (multi-point envelopes)
+// ---------------------------------------------------------------- the LFOs' shapes
 
-// The points of a lane, ready to play. The line that ends at a point bends by the point's curve with the formula of
+// The points of an LFO, ready to play. The line that ends at a point bends by the point's curve with the formula of
 // Max's function object (the device's editor): above 0 it starts flat and ends steep, below 0 the other way round.
-struct LaneShape {
+struct LfoShape {
     int n = 0;
-    double x[kLanePoints], y[kLanePoints], k[kLanePoints], d[kLanePoints];   // k: exponent (0 = straight), d: 1 / (e^|k| - 1)
-    void set(const float* params, int lane, int steps)     // steps: the width of the lane. Points to the right of it are left out
+    double x[kLfoPoints], y[kLfoPoints], k[kLfoPoints], d[kLfoPoints];   // k: exponent (0 = straight), d: 1 / (e^|k| - 1)
+    void set(const float* p)                             // its kLfoPoints parameters
     {
         n = 0;
-        for (int i = 0; i < kLanePoints; ++i)
+        for (int i = 0; i < kLfoPoints; ++i)
         {
-            const float* p = params + lanePoint(lane, i, 0);
-            if (p[0] < -0.001f || p[0] > float(steps) + 0.001f) continue;
-            x[n] = n ? std::max(x[n - 1], p[0] / double(steps)) : p[0] / double(steps);
-            y[n] = p[1];
-            const double c = std::min(std::fabs(double(p[2])), 1.0);
+            const int v = std::clamp(int(p[i] + 0.5f), 0, kLfoPointMax) - 1;
+            if (v < 0) continue;
+            const double at = double(v / 2121) / kLfoXSteps, bend = (v % 21 - 10) * 0.1;
+            x[n] = n ? std::max(x[n - 1], at) : at;
+            y[n] = (v % 2121 / 21) * 0.01;
+            const double c = std::fabs(bend);
             const double h = c < 0.001 ? 0.0 : mm::pow(c * 1.2, 0.41) * 0.91, e = h / (1.0 - h);
-            k[n] = p[2] < 0.0f ? -e : e;
+            k[n] = bend < 0.0 ? -e : e;
             d[n] = e > 0.0 ? 1.0 / (mm::exp(e) - 1.0) : 0.0;
             ++n;
         }
     }
-    double at(double t) const                             // t: 0..1 across the lane; flat before the first and after the last point
+    double at(double t) const                             // t: 0..1 across the shape; flat before the first and after the last point
     {
         if (n == 0) return 0.0;
         int i = 0;
@@ -1289,50 +1213,7 @@ static inline double coefG(double hz, double sr)
     return g / (1.0 + g);
 }
 
-// Hard sync, seen from one sample of the synced oscillator: where in the wave it was cut off and started again, and how
-// far away that is. Everything follows from osc 1's phase, so the jump can be band-limited on both of its sides.
-struct SyncEdge {
-    double since = 0, until = 0;   // since the last and until the next restart, in cycles of the synced oscillator
-    double t = 0, dt = 0;          // osc 1's phase (the restart is at 0) and its step
-    double from = 0, to = 0;       // the wave's phase just before and just after a restart
-};
-
 struct Oscillator {
-    // the ideal wave, edges and all (only its jump at a sync restart is taken from here)
-    double ideal(int wave, double p) const
-    {
-        switch (wave)
-        {
-        case kWaveFatSquare: case kWaveAcidSquare: case kWavePolySquare: case kWaveSHSquare: case kWaveMSSquare: return p < 0.5 ? 1.0 : -1.0;
-        case kWaveAcidSaw: return (2.0 * (1.0 - mm::exp(-kAcidK * wrap1(p + 0.5))) * acidNorm - 1.0 - acidDc) / (1.0 + acidDc);
-        case kWave808Sine: return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8);
-        case kWaveSine:    return mm::sin(2.0 * kPi * p);
-        default:           return 2.0 * wrap1(p + 0.5) - 1.0;
-        }
-    }
-
-    // what sync adds to the wave main() makes at phase p: the restart's own band-limited jump, and minus the corrections
-    // for edges of the wave that are not there, because the restart comes before them
-    double syncFix(const SyncEdge& s, int wave, double p, double dt) const
-    {
-        // an edge right at the restart is part of the restart's jump, so look just before and just after it
-        constexpr double kNear = 1e-9;
-        double y = 0.5 * (ideal(wave, wrap1(s.to + kNear)) - ideal(wave, wrap1(s.from - kNear))) * polyBlep(s.t, s.dt);
-        const auto drop = [&](double edge, double half)          // an edge at this phase, jumping by 2 x half
-        {
-            const double q = wrap1(p - edge);
-            if ((q < dt && q > s.since - kNear) || (1.0 - q < dt && 1.0 - q > s.until - kNear)) y -= half * polyBlep(q, dt);
-        };
-        switch (wave)
-        {
-        case kWave808Sine: case kWaveSine: break;
-        case kWaveFatSquare: case kWaveAcidSquare: case kWavePolySquare: case kWaveSHSquare: case kWaveMSSquare: drop(0.0, 1.0); drop(0.5, -1.0); break;
-        case kWaveAcidSaw: drop(0.5, -1.0 / (1.0 + acidDc)); break;
-        default: drop(0.5, -1.0); break;
-        }
-        return y;
-    }
-
     // exponential "capacitor" ramp of the Acid saw: shape(r) = (1 - e^-kr) / (1 - e^-k), DC removed
     static constexpr double kAcidK = 1.6;
     double acidNorm, acidDc;
@@ -1362,69 +1243,68 @@ struct Oscillator {
 
     // main waveform; hz = current frequency (for the pitch-tracking droop of the Acid square)
     // duty: square width (always 0.5 now; kept for the helper); DC from the width is removed
-    double main(OscState& o, int wave, double dt, double hz, double osSr, double duty = 0.5, const SyncEdge* sync = nullptr) const
+    double main(OscState& o, int wave, double dt, double hz, double osSr, double duty = 0.5) const
     {
         const double p = o.phase;
-        const double fix = sync ? syncFix(*sync, wave, p, dt) : 0.0;
         switch (wave)
         {
         default:
         case kWaveFatSaw:         // slightly rounded and saturated ramp
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt) + fix, gFat);
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gFat);
             return mm::tanh(1.1 * y) / mm::tanh(1.1);
         }
         case kWaveFatSquare:      // soft edges, gently clipped tops
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gFatSq);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gFatSq);
             return mm::tanh(1.3 * y) / mm::tanh(1.3);
         }
         case kWaveAcidSaw:        // curved (capacitor charge) ramp with a sharp reset
         {
             const double r = wrap1(p + 0.5);
             const double y = 2.0 * (1.0 - mm::exp(-kAcidK * r)) * acidNorm - 1.0 - acidDc;
-            return (y - polyBlep(r, dt)) / (1.0 + acidDc) + fix;   // peak back to 1
+            return (y - polyBlep(r, dt)) / (1.0 + acidDc);   // peak back to 1
         }
         case kWaveAcidSquare:     // square made from the saw: rounded edges and tops that sag between edges
         {
-            const double sq = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gAcidRound);
+            const double sq = onePoleTPT(o.lp, pulse(p, dt, duty), gAcidRound);
             const double low = onePoleTPT(o.hp, sq, coefG(std::max(1.0, 0.15 * hz), osSr));
             return (sq - low) * 0.8;
         }
         case kWavePolySaw:        // clean, exact digital-controlled ramp
-            return blepSaw(p, dt) + fix;
+            return blepSaw(p, dt);
         case kWavePolySquare:
-            return pulse(p, dt, duty) + fix;
+            return pulse(p, dt, duty);
         // SH-101 VCO, after the structure of palmereta's at101v Vco101 (AGPL-3.0): one rising ramp core;
         // the pulse is a comparator on that same ramp, and both leave through the VCO's AC coupling.
         // Added here: the integrator's reset is not instant (a ~0.6 us discharge, a one-pole at 14 kHz on
         // the ramp), and the comparator edges slew a little (a one-pole at 20 kHz).
         case kWaveSHSaw:
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt) + fix, gSHReset);
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gSHReset);
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         case kWaveSHSquare:
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gSHEdge);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gSHEdge);
             return y - onePoleTPT(o.hp, y, gSHCouple);
         }
         // MS-20 VCO: a ramp core with a slower reset than the SH-101's, the square from a comparator on it,
         // both leave through a higher AC-coupling corner (25 Hz), which makes the square's tops tilt on low notes.
         case kWaveMSSaw:
         {
-            const double y = onePoleTPT(o.lp, blepSaw(p, dt) + fix, gMSReset);
+            const double y = onePoleTPT(o.lp, blepSaw(p, dt), gMSReset);
             return y - onePoleTPT(o.hp, y, gMSCouple);
         }
         case kWaveMSSquare:
         {
-            const double y = onePoleTPT(o.lp, pulse(p, dt, duty) + fix, gMSEdge);
+            const double y = onePoleTPT(o.lp, pulse(p, dt, duty), gMSEdge);
             return y - onePoleTPT(o.hp, y, gMSCouple);
         }
         case kWave808Sine:        // TR-808 bass drum style: a sine, gently rounded at the peaks (the pitch drop is in render)
-            return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8) + fix;
+            return mm::tanh(0.8 * mm::sin(2.0 * kPi * p)) / mm::tanh(0.8);
         case kWaveSine:           // pure sine at the note's pitch: no harmonics, no pitch drop
-            return mm::sin(2.0 * kPi * p) + fix;
+            return mm::sin(2.0 * kPi * p);
         }
     }
 
@@ -1632,8 +1512,7 @@ struct Decimator {
     }
 };
 
-struct Lfo { double pos = 0; uint32_t seed = 0; float out = 0; };   // pos in cycles; out: value, edges rounded over 1 ms
-struct LaneNow { double pos = 0; float out = 0; };                  // the same for a lane
+struct LfoNow { double pos = 0; float out = 0, depth = 1; };   // for a note. pos in cycles since it started; out: value, smoothed; depth: Delay and Rise, 0..1
 
 struct Voice {
     bool active = false;
@@ -1642,28 +1521,28 @@ struct Voice {
     int channel = 0;           // MIDI channel of the note (0..15): its pitch bend bends this voice (MPE)
     double glideFrom = 0;      // legato glide: pitch moves from glideFrom to note (in semitones)
     double glidePos = 1.0;     // 0..1, 1 = arrived
-    float vel = 1.0f;
+    float vel = 1.0f;          // the loudest oscillator's velocity (each has its Vel Sens)
     float velNorm = 1.0f;      // raw MIDI velocity 0..1
-    OscState osc;
+    OscState osc[kOscs];
+    float oscVel[kOscs] = {1, 0, 0};   // each oscillator's velocity against the loudest's
     OscState uni[kUniMax - 1]; // unison copies: only their shaping filters and current phase
     double uniLead[kUniMax - 1] = {};   // how far each copy has moved away from osc 1, in cycles (Detune and Drift)
     double uniInc[kUniMax - 1] = {};    // and how much further it moves per cycle of osc 1
     double uniOff[kUniMax - 1] = {};    // phase offset now: Uni Phase and, in Beat Sync, the beating
     float uniGain[kUniMax - 1] = {};    // level of each copy now
     float uniNorm = 1.0f;               // takes the level the copies add back out
-    OscState osc2;             // second oscillator: its phase is osc2Pos plus the engine's beat phase
-    double osc2Pos = 0;        // osc 2's place in its cycle without the beating
-    double osc2Ratio = 1.0;    // its pitch against osc 1's now, modulation included
-    PlaitsReader plaits[2];    // osc 1 and osc 2 when they play a Plaits wave
-    bool osc2Snap = true;      // osc 2 is starting: take osc2Pos straight from osc 1
+    PlaitsReader plaits[kOscs]; // for the oscillators that play a Plaits wave
     Envelope amp, fenv, penv, menv;
-    MultiFilter filter;
+    MultiFilter filter[kFilters];
     float choke = 1.0f;        // fades to 0 when stolen
     bool choking = false;
     int silentCount = 0;
     uint64_t age = 0;
     float random = 0.0f;       // mod source Random: -1..1, drawn at note on
     float mod[kModDstCount] = {};   // mod matrix: what is added to each destination now (0 when nothing is routed)
+    LfoNow lfo[kLfos];
+    double lfoMs = 0;          // time since the note started, for the LFOs' Delay and Rise
+    float lfoGain[kOscs] = {1, 1, 1}; // what the LFOs make of the oscillators' levels
     double t808Ms = 0;         // time since the note started, for the 808 Sine pitch drop
     Saturator sat;
     ToneShelf tone;
@@ -1671,8 +1550,6 @@ struct Voice {
     int player = 0;            // its set of Plaits models
     double bendS = 0;          // smoothed bend
     float polyPressure = 0, sWheel = 0, sPressure = 0, sSlide = 0;
-    Lfo lfo[2];                // with Retrig on
-    LaneNow lane[kLanes];      // in Retrig and Once
     float place = 0, pan = 0;  // its place in the chord, -1 (left) .. 1 (right), and where it sounds now
     bool fresh = true;         // no sample made yet
     bool released() const { return amp.stage == Envelope::kRelease; }
@@ -1694,17 +1571,16 @@ public:
 
     void reset()
     {
-        for (auto& v : fVoices) { v.active = false; v.filter.reset(); v.sat.reset(); }
+        for (auto& v : fVoices) { v.active = false; for (MultiFilter& f : v.filter) f.reset(); v.sat.reset(); }
         fDec.reset();
         fBell.reset();
         fWide = false; fSame = 0;
         fSmoothInit = false;
-        for (int o = 0; o < 2; ++o)
+        for (int o = 0; o < kOscs; ++o)
             for (int q = 0; q < kMaxPoly; ++q) { fPlaits[o][q].reset(); fPlaitsOwner[o][q] = nullptr; }
         for (int c = 0; c < 16; ++c) { fBend[c] = 0.0; fBendRaw[c] = 8192; fWheel[c] = fPressure[c] = fSlide[c] = 0.0f; }
         fBendS = 0.0;
-        for (Lfo& l : fLfo) l = Lfo();
-        for (Lane& l : fLane) l = Lane();
+        for (double& p : fLfoPos) p = 0.0;
         fRpnMsb = fRpnLsb = 127;
     }
 
@@ -1771,7 +1647,6 @@ public:
         const bool poly = play == kPlayPoly;
         const bool keyHeld = fHeldCount > 0;
         pushHeld(note, channel);
-        const int seqStep = seqStepForNote();   // every note counts, so a legato note uses up its step too
         if (keyHeld && play == kPlayLegato)
         {
             if (Voice* cur = currentVoice()) { glideTo(*cur, note, channel); return; }
@@ -1840,66 +1715,57 @@ public:
             for (int q = 0; q < kMaxPoly; ++q)
             {
                 int use = 0;
-                for (int o = 0; o < 2; ++o)
+                for (int o = 0; o < kOscs; ++o)
                     if (const Voice* w = fPlaitsOwner[o][q]) if (w != &v && w->active) use = std::max(use, w->sounding() ? 2 : 1);
                 if (best < 0 || use < best) { best = use; v.player = q; }
             }
         }
-        const float sens = params[pVelSens] * 0.01f;
-        v.vel = 1.0f - sens + sens * (velocity / 127.0f);
         v.velNorm = velocity / 127.0f;
+        v.vel = 0.0f;
+        for (int o = 0; o < kOscs; ++o) v.oscVel[o] = oscVelocity(v, o);
+        for (int o = 0; o < kOscs; ++o) if (oscIsOn(o)) v.vel = std::max(v.vel, v.oscVel[o]);
+        if (v.vel <= 0.0f) v.vel = v.oscVel[0];
+        for (float& x : v.oscVel) x = std::min(1.0f, x / v.vel);
         // free running: the note joins the engine's running oscillator wherever it is.
         // phase reset: the note starts from the Osc Phase knob (sub aligned so both rise together at 0 deg).
-        // phase sequencer: like phase reset, plus the phase of the step this note lands on.
-        const bool seqOn = params[pSeqOn] > 0.5f;
-        if (seqOn || params[pPhaseReset] > 0.5f)
+        const bool phaseReset = params[pPhaseReset] > 0.5f;
+        for (int o = 0; o < kOscs; ++o)
         {
-            const double seqDeg = seqOn ? double(params[pSeqPhase1 + seqStep]) : 0.0;
-            v.osc.phase = wrap1((double(params[pOscPhase]) + seqDeg) / 360.0);
-            v.osc.subPhase = 0.5 * v.osc.phase;
-        }
-        else
-        {
-            v.osc.phase = fFree.phase;
-            v.osc.subPhase = fFree.subPhase;
-            if (poly)                      // free running, every voice has an oscillator of its own
+            OscState& osc = v.osc[o];
+            const bool start = params[oscParam(o, kOscReset)] > 0.5f;
+            if (start)
             {
-                v.osc.subPhase = wrap1(0.5 * randomBipolar(fRandomCount + 0x5eed0000u) + 0.5);
-                v.osc.phase = wrap1(2.0 * v.osc.subPhase);
+                osc.phase = wrap1(double(params[oscParam(o, kOscPhase)]) / 360.0);
+                osc.subPhase = 0.5 * osc.phase;
             }
+            else if (poly)                 // free running, every voice has oscillators of its own
+            {
+                osc.subPhase = wrap1(0.5 * randomBipolar(fRandomCount + 0x5eed0000u + 977u * uint32_t(o)) + 0.5);
+                osc.phase = wrap1(2.0 * osc.subPhase);
+            }
+            else { osc.phase = fFree[o].phase; osc.subPhase = fFree[o].subPhase; }
+            if (plaitsModel(o) >= 0) takePlaits(o, v, start ? osc.phase : -1.0);
+            osc.resetFilters();
+            fFreeHz[o] = baseHz(note, o);
         }
-        for (int o = 0; o < 2; ++o)
-            if (plaitsModel(o) >= 0) takePlaits(o, v, seqOn || params[pPhaseReset] > 0.5f ? v.osc.phase : -1.0);
-        v.osc.resetFilters();
-        v.osc2.resetFilters();
-        v.osc2Snap = true;
         // unison: with a set start phase every note's copies start together (plus Uni Phase); running free, Detune and
         // Drift go on from where the last note's copies were
         for (int c = 0; c < kUniMax - 1; ++c)
         {
             v.uni[c].resetFilters();
-            v.uniLead[c] = (seqOn || params[pPhaseReset] > 0.5f || !uniMoves(int(params[pUniMode] + 0.5f))) ? 0.0 : fUniLead[c];
+            v.uniLead[c] = (phaseReset || !uniMoves(int(params[pUniMode] + 0.5f))) ? 0.0 : fUniLead[c];
         }
         fUniSnap = true;
-        fSyncSnap = true;
         if (fTransport) fUniBeat = uniBeatAtNow();
-        else if (alone && (seqOn || params[pPhaseReset] > 0.5f)) fUniBeat = 0.0;
-        // osc 2: while the host plays, the beating restarts from the song position (locked to the grid);
-        // stopped, a phase-reset note starts both oscillators together, a free-running one keeps the beat going
-        if (fTransport) fBeatPhase = beatPhaseAtNow();
-        else if (alone && (seqOn || params[pPhaseReset] > 0.5f)) fBeatPhase = 0.0;
-        fFreeHz = baseHz(note);
+        else if (alone && phaseReset) fUniBeat = 0.0;
         v.random = float(randomBipolar(++fRandomCount));
         for (float& m : v.mod) m = 0.0f;
-        for (int l = 0; l < 2; ++l)      // Retrig: the LFO starts again with every note that isn't legato
-            if (params[l ? pLfo2Retrig : pLfo1Retrig] > 0.5f) { fLfo[l].pos = 0.0; fLfo[l].seed = fRandomCount; }
-        for (int l = 0; l < kLanes; ++l)
-            if (laneMode(l) != kLaneLoop) fLane[l].pos = 0.0;
-        for (Lfo& l : v.lfo) { l = Lfo(); l.seed = fRandomCount; }
-        for (LaneNow& l : v.lane) l = LaneNow();
+        for (LfoNow& l : v.lfo) l = LfoNow();
+        v.lfoMs = 0;
+        for (float& g : v.lfoGain) g = 1.0f;
         v.amp.trigger(); v.fenv.trigger(); v.penv.trigger(); v.menv.trigger();
         v.t808Ms = 0;
-        v.filter.reset();
+        for (MultiFilter& f : v.filter) f.reset();
         v.sat.reset();
         v.tone.reset();
         v.choke = 1.0f; v.choking = false; v.silentCount = 0;
@@ -1923,11 +1789,18 @@ public:
         for (int i = 0; i < count; ++i) chord[i]->place = count > 1 ? 2.0f * i / (count - 1) - 1.0f : 0.0f;
     }
 
+    float oscVelocity(const Voice& v, int o) const
+    {
+        const float sens = params[oscParam(o, kOscVelSens)] * 0.01f;
+        return 1.0f - sens + sens * v.velNorm;
+    }
+    bool oscIsOn(int o) const { return params[oscParam(o, kOscLevel)] > -59.99f || params[oscParam(o, kOscSubLevel)] > -59.99f; }
+
     // ---- Plaits waves. Each oscillator has a set of models (in Poly one for each voice), played by the newest note, as on the module (so strings ring
     // on into the next note and the arpeggio goes on). The note before keeps the samples it needs for its fade.
-    int plaitsModel(int o) const               // chosen for osc 1 (o = 0) or osc 2; below 0 = one of MONO's own waves
+    int plaitsModel(int o) const               // chosen for this oscillator; below 0 = one of MONO's own waves
     {
-        const int w = o && params[pOsc2Wave] > 0.5f ? int(params[pOsc2Wave] + 0.5f) - 1 : int(params[pWave] + 0.5f);
+        const int w = int(params[oscParam(o, kOscWave)] + 0.5f);
         return std::min(w, kWaveTotal - 1) - kWaveCount;
     }
 
@@ -1946,7 +1819,7 @@ public:
         fPlaits[o][q].trigger(startPhase);
     }
 
-    double plaitsSample(int o, Voice& v, int model, double hz, int row, double step)
+    double plaitsSample(int o, Voice& v, int model, double hz, double step)
     {
         PlaitsReader& r = v.plaits[o];
         const int q = v.player;
@@ -1954,45 +1827,15 @@ public:
             while (r.needs())
             {
                 PlaitsParams& p = fPlaitsLast[o][q];
-                const float* const m = &v.mod[row ? kDstO2Harm : kDstO1Harm];
+                const float* const m = &v.mod[kDstHarmOf[o]];
                 p.hz = hz;
-                p.harmonics = sPlaits[row][0] + m[0]; p.timbre = sPlaits[row][1] + m[1]; p.morph = sPlaits[row][2] + m[2];
-                p.aux = std::clamp(sPlaits[row][3] + v.mod[row ? kDstO2Aux : kDstO1Aux], 0.0f, 1.0f);
-                p.accent = 0.8f * v.vel;
+                p.harmonics = sPlaits[o][0] + m[0]; p.timbre = sPlaits[o][1] + m[1]; p.morph = sPlaits[o][2] + m[2];
+                p.aux = std::clamp(sPlaits[o][3] + v.mod[kDstAuxOf[o]], 0.0f, 1.0f);
+                p.accent = 0.8f * v.vel * v.oscVel[o];
                 fPlaitsModel[o][q] = model;
                 fPlaits[o][q].render(model, p, r);
             }
         return r.next(step);
-    }
-
-    // ---- phase sequencer
-    // The step (0-based) for a note played now. With a tempo-synced rate it comes from the song position, so step 1
-    // is on bar 1 and the same place in the song always gets the same step. There is no song position while the host
-    // is stopped: there, and with Per Note, each note takes the next step, from step 1 after every start or stop.
-    int seqStepForNote()
-    {
-        if (params[pSeqOn] < 0.5f) { fSeqNote = 0; return 0; }
-        const int steps = seqSteps();
-        const double q = kSeqRateQuarters[std::clamp(int(params[pSeqRate] + 0.5f), 0, kSeqRateCount - 1)];
-        if (q > 0.0 && fTransport)
-        {
-            // a note up to 10 ms early (at most a quarter of a step) already belongs to the step it was meant for
-            const double lead = std::min(0.010 * fBpm / 60.0, 0.25 * q);
-            const double k = mm::floor((fPpqBlock + fSampInBlock / fSr * fBpm / 60.0 + lead) / q);
-            const double m = k - steps * mm::floor(k / steps);      // the count-in before bar 1 is negative
-            return std::clamp(int(m + 0.5), 0, steps - 1);
-        }
-        const int s = fSeqNote % steps;
-        fSeqNote = (s + 1) % steps;
-        return s;
-    }
-
-    // how long all its steps take, in quarter notes. Per Note has no length of its own: counted as 1/16 for each step
-    int seqSteps() const { return std::clamp(int(params[pSeqSteps] + 0.5f), 1, kSeqMaxSteps); }
-    double seqQuarters() const
-    {
-        const double q = kSeqRateQuarters[std::clamp(int(params[pSeqRate] + 0.5f), 0, kSeqRateCount - 1)];
-        return (q > 0.0 ? q : 0.25) * seqSteps();
     }
 
     // the voice that is sounding now (not fading out after a retrigger), if any
@@ -2017,7 +1860,7 @@ public:
         v.channel = channel;
         fLastNoteCh = channel;
         v.glidePos = 0.0;
-        fFreeHz = baseHz(note);
+        for (int o = 0; o < kOscs; ++o) fFreeHz[o] = baseHz(note, o);
     }
 
     void pushHeld(int note, int channel)
@@ -2035,9 +1878,9 @@ public:
     }
 
     // pitch of a note before the pitch envelope
-    double baseHz(int note) const
+    double baseHz(int note, int o) const
     {
-        return noteHz(note + double(params[pTune]));
+        return noteHz(note + double(params[oscParam(o, kOscTune)]));
     }
 
     void noteOff(int note, int channel = 0)
@@ -2070,21 +1913,16 @@ public:
     void setTransport(bool playing, double ppq, double bpm)
     {
         fBpm = (bpm > 1.0 && bpm < 1000.0) ? bpm : 120.0;
-        if (playing != fTransport) fSeqNote = 0;     // the pattern starts again from step 1
         fTransport = playing;
         fPpqBlock = ppq;
         fSampInBlock = 0;
         if (!playing) return;
-        const double target = beatPhaseAtNow();
-        double err = target - fBeatPhase;
-        err -= mm::floor(err + 0.5);
-        // keep the beat phase on the grid: the rates match, so the error is tiny unless the song position
+        // keep Beat Sync's phase on the grid: the rates match, so the error is tiny unless the song position
         // jumped (loop, locate). A jump is applied now only when no note sounds; otherwise at the next note.
         bool sounding = false;
         for (auto& v : fVoices) if (v.active) sounding = true;
-        if (std::fabs(err) < 0.01 || !sounding) fBeatPhase = target;
-        const double uniTarget = uniBeatAtNow();          // the same for the unison's Beat Sync
-        err = uniTarget - fUniBeat;
+        const double uniTarget = uniBeatAtNow();
+        double err = uniTarget - fUniBeat;
         err -= mm::floor(err + 0.5);
         if (std::fabs(err) < 0.01 || !sounding) fUniBeat = uniTarget;
     }
@@ -2116,15 +1954,6 @@ public:
         v.uniNorm = 1.0f / std::sqrt(power);
     }
 
-    double detuneQuarters() const { return kDetuneQuarters[std::clamp(int(params[pOsc2Detune] + 0.5f), 0, kDetuneCount - 1)]; }
-    double beatHz() const { const double q = detuneQuarters(); return q > 0.0 ? fBpm / 60.0 / q : 0.0; }
-    double beatPhaseAtNow() const
-    {
-        const double q = detuneQuarters();
-        if (q <= 0.0) return 0.0;
-        return wrap1((fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q);
-    }
-
     // ---- mod matrix sources
     static double randomBipolar(uint32_t n)          // the same n always gives the same value, -1..1
     {
@@ -2132,45 +1961,20 @@ public:
         return double(n) * (2.0 / 4294967295.0) - 1.0;
     }
 
-    static double lfoShape(int shape, double pos, uint32_t seed)
+    // what an LFO moves after a note has started: from 0 after Delay, to its full depth over Rise
+    float lfoDepth(int l, double ms) const
     {
-        const double p = wrap1(pos);
-        switch (shape)
-        {
-        default:
-        case kLfoSine:     return mm::sin(2.0 * kPi * p);
-        case kLfoTriangle: return p < 0.25 ? 4.0 * p : p < 0.75 ? 2.0 - 4.0 * p : 4.0 * p - 4.0;
-        case kLfoSawUp:    return 2.0 * p - 1.0;
-        case kLfoSawDown:  return 1.0 - 2.0 * p;
-        case kLfoSquare:   return p < 0.5 ? 1.0 : -1.0;
-        case kLfoRandom:   return randomBipolar(uint32_t(int64_t(mm::floor(pos))) + seed * 7919u + 1u);   // a step per cycle
-        }
+        const double delay = params[lfoParam(l, kLfoDelay)], rise = params[lfoParam(l, kLfoRise)];
+        return ms < delay ? 0.0f : rise < 0.05 ? 1.0f : float(std::min(1.0, (ms - delay) / rise));
     }
-
-    struct Lane { double pos = 0; float out = 0; LaneShape shape; };       // as LaneNow, with the points
-    int laneMode(int l) const { return std::clamp(int(params[laneParam(l, 3)] + 0.5f), 0, kLaneModeCount - 1); }
 
     // a controller for the note on this channel: its own channel's value or the MPE master channel's, whichever is higher
     static float perNote(const float* values, int channel) { return std::max(values[channel & 15], values[0]); }
 
-    // Poly: the mod sources that each note has for itself, one sample further
-    void moveOwnSources(Voice& v, const double* lfoInc, const int* lfoSh, const double* laneInc, const bool* ownLfo, const bool* ownLane,
-                        const bool* laneUsed, float lfoA, float a)
+    // Poly: the controllers that each note has for itself, one sample further
+    void moveOwnSources(Voice& v, float a)
     {
-        const float edge = v.fresh ? 1.0f : lfoA, ease = v.fresh ? 1.0f : a;      // a note starts with the values as they are
-        for (int l = 0; l < 2; ++l)
-        {
-            if (!ownLfo[l]) continue;
-            v.lfo[l].pos += lfoInc[l];
-            v.lfo[l].out += (float(lfoShape(lfoSh[l], v.lfo[l].pos, v.lfo[l].seed)) - v.lfo[l].out) * edge;
-        }
-        for (int l = 0; l < kLanes; ++l)
-        {
-            if (!ownLane[l] || !laneUsed[l]) continue;
-            const double t = laneMode(l) == kLaneOnce ? std::min(v.lane[l].pos, 1.0) : wrap1(v.lane[l].pos);
-            v.lane[l].out += (float(fLane[l].shape.at(t)) - v.lane[l].out) * edge;
-            v.lane[l].pos += laneInc[l];
-        }
+        const float ease = v.fresh ? 1.0f : a;      // a note starts with the values as they are
         if (v.released() && v.channel != 0) return;      // as with the bend
         v.sWheel += (perNote(fWheel, v.channel) - v.sWheel) * ease;
         v.sPressure += (std::max(perNote(fPressure, v.channel), v.polyPressure) - v.sPressure) * ease;
@@ -2189,24 +1993,32 @@ public:
         return i.min + (i.max - i.min) * float(mm::pow(std::clamp(at, 1e-4, 1.0), double(i.taper)));
     }
 
-    struct ModKnobs { float osc, osc2, sub, res, filterDrive, filterEnv, filterDecay, drive, ampDecay, volume;
-                      float ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, key, vel, glide, curve[6], sustain[3], release[3]; };
+    struct ModKnobs { float osc[kOscs], sub[kOscs], res[kFilters], filterDrive[kFilters], filterEnv[kFilters], key[kFilters], vel[kFilters], filterDecay, drive, ampDecay, volume;
+                      float ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, glide, curve[6], sustain[3], release[3]; };
     ModKnobs modulated(const float* m) const
     {
-        const float fEnv = std::max(0.0f, params[pFilterEnvAmt]);
-        ModKnobs k = { sOsc, sOsc2, sSub, sRes, sFDrive, fEnv, params[pFDecay], sDrive, params[pAmpDecay], 1.0f,
+        ModKnobs k = { { sOsc[0], sOsc[1], sOsc[2] }, { sSub[0], sSub[1], sSub[2] }, { sRes[0], sRes[1] }, { sFDrive[0], sFDrive[1] },
+                       { std::max(0.0f, params[pFilterEnvAmt]), params[pF2Env] }, { params[pFilterKeyTrack], params[pF2Key] }, { params[pFilterVel], params[pF2Vel] }, params[pFDecay], sDrive, params[pAmpDecay], 1.0f,
                        params[pAmpAttack], params[pFAttack], params[pPAttack], params[pPDecay], params[pPitchDepth],
-                       params[pFilterKeyTrack], params[pFilterVel], params[pGlide],
+                       params[pGlide],
                        { params[pAmpAttackCurve] * 0.01f, params[pAmpDecayCurve] * 0.01f, params[pFAttackCurve] * 0.01f,
                          params[pFDecayCurve] * 0.01f, params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f },
                        { sSustain[0], sSustain[1], sSustain[2] }, { params[pAmpRelease], params[pFRelease], params[pPRelease] } };
         if (!fModActive) return k;
-        k.osc = std::clamp(sOsc + m[kDstOscLevel], 0.0f, 2.0f);
-        k.osc2 = std::clamp(sOsc2 + m[kDstOsc2Level], 0.0f, 2.0f);
-        k.sub = std::clamp(sSub + m[kDstSubLevel], 0.0f, 2.0f);
-        k.res = std::clamp(sRes + m[kDstResonance], 0.0f, 1.0f);
-        k.filterDrive = std::clamp(sFDrive + m[kDstFilterDrive], 0.0f, 24.0f);
-        k.filterEnv = std::clamp(fEnv + m[kDstFilterEnv], 0.0f, 96.0f);
+        for (int o = 0; o < kOscs; ++o)
+        {
+            k.osc[o] = std::clamp(k.osc[o] + m[kDstLevelOf[o]], 0.0f, 2.0f);
+            k.sub[o] = std::clamp(k.sub[o] + m[kDstSubOf[o]], 0.0f, 2.0f);
+        }
+        for (int f = 0; f < kFilters; ++f)
+        {
+            const int* const to = kDstFilterOf[f];
+            k.res[f] = std::clamp(k.res[f] + m[to[1]], 0.0f, 1.0f);
+            k.filterDrive[f] = std::clamp(k.filterDrive[f] + m[to[2]], 0.0f, 24.0f);
+            k.filterEnv[f] = std::clamp(k.filterEnv[f] + m[to[3]], 0.0f, 96.0f);
+            k.vel[f] = std::clamp(k.vel[f] + m[to[4]], 0.0f, 100.0f);
+            k.key[f] = std::clamp(k.key[f] + m[to[5]], 0.0f, 100.0f);
+        }
         k.drive = std::clamp(sDrive + m[kDstDrive], 0.0f, 36.0f);
         k.volume = std::clamp(1.0f + m[kDstVolume], 0.0f, 2.0f);
         if (m[kDstFilterDecay] != 0.0f) k.filterDecay = std::clamp(k.filterDecay * float(mm::exp2(double(m[kDstFilterDecay]))), 1.0f, 10000.0f);
@@ -2219,8 +2031,6 @@ public:
         k.pitchDecay = turned(pPDecay, m[kDstPitchDecay]);
         k.glide = turned(pGlide, m[kDstGlide]);
         k.pitchDepth = std::clamp(k.pitchDepth + m[kDstPitchDepth], -48.0f, 48.0f);
-        k.key = std::clamp(k.key + m[kDstFilterKey], 0.0f, 100.0f);
-        k.vel = std::clamp(k.vel + m[kDstFilterVel], 0.0f, 100.0f);
         for (int i = 0; i < 6; ++i) k.curve[i] = std::clamp(k.curve[i] + m[kDstAmpACurve + i], -1.0f, 1.0f);
         for (int i = 0; i < 3; ++i)
         {
@@ -2236,34 +2046,22 @@ public:
         const float tSpread = outR ? params[pSpread] * 0.01f : 0.0f;
         const float panA = float(1.0 - mm::exp(-1.0 / (0.010 * fSr)));
         // smoothed targets
-        const float tOsc = dbToGain(params[pOscLevel]);
-        const float tSub = dbToGain(params[pSubLevel]);
-        const float tOsc2 = dbToGain(params[pOsc2Level]);
-        const double osc2Tune = double(params[pOsc2Tune]) + params[pOsc2Semi] + params[pOsc2Cents] * 0.01;
-        const double osc2Cents = (osc2Tune - double(std::lround(osc2Tune))) * 100.0;
-        const int osc2Semi = int(std::lround(osc2Tune)) + (params[pOsc2Octave] > 0.5f ? 12 : 0);
-        const bool osc2Octaves = osc2Semi % 12 == 0 && std::fabs(osc2Cents) < 0.05;   // whole octaves keep an exact ratio to osc 1
-        const double osc2Ratio = osc2Octaves ? std::ldexp(1.0, osc2Semi / 12) : mm::exp2((osc2Semi + osc2Cents * 0.01) / 12.0);
-        // sync: osc 2's pitch glides over 5 ms. Turning sync on or off during a note fades osc 2 out and in again.
-        const double tOsc2St = osc2Semi + osc2Cents * 0.01;
-        const bool wantSync = params[pOsc2Sync] > 0.5f;
-        if (fSyncSnap || !fSmoothInit) { fSyncSnap = false; fSync = wantSync; sSyncOn = 1.0f; sOsc2St = tOsc2St; }
-        bool osc2Moves = false;                                  // the mod matrix moves osc 2's pitch
-        for (int i = 0; i < kModSlots; ++i)
-            osc2Moves = osc2Moves || (params[pMod1Src + 3 * i] > 0.5f && int(params[pMod1Dst + 3 * i] + 0.5f) == kDstOsc2Pitch);
-        osc2Moves = osc2Moves || int(params[pMDst] + 0.5f) == kDstOsc2Pitch;
-        for (int l = 0; l < kLanes; ++l) osc2Moves = osc2Moves || int(params[laneParam(l, 0)] + 0.5f) == kDstOsc2Pitch;
-        const double osc2Ease = 1.0 - mm::exp(-1.0 / (0.030 * fSr * kOversample));
-        const double beatInc = beatHz() / (fSr * kOversample);   // beat phase per oversampled sample
-        if (beatInc == 0.0) fBeatPhase = 0.0;                    // Off: osc 2 doubles osc 1 exactly
-        // Beat: the beating's loudest point (both oscillators in phase) moves this far into each division
-        const float tBeat = beatInc == 0.0 ? 0.0f : params[pOsc2Beat] * 0.01f;
+        float tOsc[kOscs], tSub[kOscs];
+        for (int o = 0; o < kOscs; ++o) { tOsc[o] = dbToGain(params[oscParam(o, kOscLevel)]); tSub[o] = dbToGain(params[oscParam(o, kOscSubLevel)]); }
         const float tOut = dbToGain(params[pOutput]);
-        const int filterMode = std::clamp(int(params[pFilterMode] + 0.5f), 0, int(kFiltBypass));
-        const int mode = filterMode == kFiltBypass ? int(kFiltBypass) : filterMode % kFiltModeCount;
-        const int filterType = filterMode == kFiltBypass ? int(kFiltLP) : filterMode / kFiltModeCount;
-        const float tCut = float(mm::log2(params[pCutoffHz] > kCutoffHzOff + 0.5f ? double(params[pCutoffHz]) : cutoffKnobHz(mode, params[pCutoff] * 0.01)));
-        const float tRes = params[pResonance] * 0.01f;
+        int mode[kFilters], filterType[kFilters];
+        for (int f = 0; f < kFilters; ++f)
+        {
+            const int m = std::clamp(int(params[f ? pF2Mode : pFilterMode] + 0.5f), 0, int(kFiltBypass));
+            mode[f] = m == kFiltBypass ? int(kFiltBypass) : m % kFiltModeCount;
+            filterType[f] = m == kFiltBypass ? int(kFiltLP) : m / kFiltModeCount;
+        }
+        // parallel: each filter at -3 dB. One that is Off is left out, and the other keeps its level
+        const float parGain[kFilters] = { mode[1] == kFiltBypass ? 1.0f : mode[0] == kFiltBypass ? 0.0f : 0.70710678f, mode[1] == kFiltBypass ? 0.0f : mode[0] == kFiltBypass ? 1.0f : 0.70710678f };
+        const float tCut[kFilters] = { float(mm::log2(params[pCutoffHz] > kCutoffHzOff + 0.5f ? double(params[pCutoffHz]) : cutoffKnobHz(mode[0], params[pCutoff] * 0.01))),
+                                       float(mm::log2(double(params[pF2Cutoff]))) };
+        const float tRes[kFilters] = { params[pResonance] * 0.01f, params[pF2Resonance] * 0.01f };
+        const float tPar = params[pFilterRoute] > 0.5f ? 1.0f : 0.0f;
         // unison: each copy fades in and out over 5 ms, so changing Unison or Uni Voices doesn't click
         const int uniMode = std::clamp(int(params[pUniMode] + 0.5f), 0, kUniModeCount - 1);
         const int uniCopies = uniMode == kUniOff ? 0 : std::clamp(int(params[pUniVoices] + 0.5f), 2, kUniMax) - 1;
@@ -2281,14 +2079,16 @@ public:
         }
         const double uniBeatInc = fBpm / 60.0 / uniQuarters() / (fSr * kOversample);
         const float tDrive = params[pDrive];
-        const float tFDrive = params[pFilterDrive];
+        const float tFDrive[kFilters] = { params[pFilterDrive], params[pF2Drive] };
         const float tTone = params[pDriveTone];   // -100 darker .. 0 flat .. +100 brighter
         if (!fSmoothInit)
         {
-            sOsc = tOsc; sSub = tSub; sOsc2 = tOsc2; sBeat = tBeat; sOut = tOut; sCut = tCut; sRes = tRes; sDrive = tDrive; sFDrive = tFDrive; sTone = tTone;
+            for (int o = 0; o < kOscs; ++o) { sOsc[o] = tOsc[o]; sSub[o] = tSub[o]; }
+            for (int f = 0; f < kFilters; ++f) { sCut[f] = tCut[f]; sRes[f] = tRes[f]; sFDrive[f] = tFDrive[f]; }
+            sPar = tPar; sOut = tOut; sDrive = tDrive; sTone = tTone;
             sUniPhase = tUniPhase; sUniDetune = tUniDetune; sUniBlend = tUniBlend;
-            for (int o = 0; o < 2; ++o)
-                for (int k = 0; k < 4; ++k) sPlaits[o][k] = params[pO1Harm + 4 * o + k] * 0.01f;
+            for (int o = 0; o < kOscs; ++o)
+                for (int k = 0; k < 4; ++k) sPlaits[o][k] = params[oscParam(o, kOscHarm + k)] * 0.01f;
             sModSustain = params[pMSustain] * 0.01f;
             for (int i = 0; i < 3; ++i) sSustain[i] = params[pAmpSustain + 2 * i] * 0.01f;
             fSmoothInit = true;
@@ -2296,21 +2096,15 @@ public:
         const float a = 1.0f - mm::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
 
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
-        const int wave = std::clamp(int(params[pWave] + 0.5f), 0, kWaveTotal - 1);
-        const int wave2 = params[pOsc2Wave] > 0.5f ? std::clamp(int(params[pOsc2Wave] + 0.5f), 1, kWaveTotal) - 1 : wave;
-        const int model1 = plaitsModel(0), model2 = plaitsModel(1);   // Plaits model, below 0 = none
-        const int row2 = params[pOsc2Wave] > 0.5f ? 1 : 0;       // a copy of osc 1's wave follows osc 1's Plaits controls
         const double plaitsStep = PlaitsOsc::rate() / (fSr * kOversample);
-        for (int q = 0; q < kMaxPoly; ++q)
+        int wave[kOscs], model[kOscs], subWave[kOscs];           // model: the Plaits model, below 0 = none
+        for (int o = 0; o < kOscs; ++o)
         {
-            if (model1 < 0) fPlaitsOwner[0][q] = nullptr;
-            if (model2 < 0) fPlaitsOwner[1][q] = nullptr;
+            wave[o] = std::clamp(int(params[oscParam(o, kOscWave)] + 0.5f), 0, kWaveTotal - 1);
+            subWave[o] = std::clamp(int(params[oscParam(o, kOscSubWave)] + 0.5f), 0, kSubWaveCount - 1);
+            model[o] = plaitsModel(o);
+            if (model[o] < 0) for (Voice*& owner : fPlaitsOwner[o]) owner = nullptr;
         }
-        // a saw's even harmonics are inverted against its fundamental: octaves up, osc 2 starts half a cycle later
-        // (an octave down, a quarter) so the loudest point of the beating stays where Beat puts it
-        const auto isSaw = [](int w) { return w == kWaveFatSaw || w == kWaveAcidSaw || w == kWavePolySaw || w == kWaveSHSaw || w == kWaveMSSaw; };
-        const double octFlip = !osc2Octaves ? 0.0 : osc2Semi >= 12 && isSaw(wave) ? 0.5 : osc2Semi == -12 && isSaw(wave2) ? 0.25 : 0.0;
-        const int subWave = std::clamp(int(params[pSubWave] + 0.5f), 0, kSubWaveCount - 1);
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
         const double chokeStep = 1.0 / (0.003 * osSr);
@@ -2331,8 +2125,6 @@ public:
                 if (!isPoly) v.place = 0.0f;
                 if (!isPoly) continue;
                 v.bendS = fBendS;
-                for (int l = 0; l < 2; ++l) v.lfo[l] = fLfo[l];
-                for (int l = 0; l < kLanes; ++l) { v.lane[l].pos = fLane[l].pos; v.lane[l].out = fLane[l].out; }
             }
             if (!isPoly && cur) fBendS = cur->bendS;
         }
@@ -2341,80 +2133,69 @@ public:
         const double bendA = 1.0 - mm::exp(-1.0 / (0.002 * fSr));   // 2 ms: smooths stepped bend messages
 
         // mod matrix: the slots in use. Nothing routed = no extra work, and the sound is exactly the one without it.
-        struct { int src, dst; float target; float* amt; bool gate; } slots[kModRoutes];
+        // The LFOs' own amounts come after the slots of the matrix.
+        struct { int src, dst, lfo, level; float target; float* amt; } slots[kModRoutes];
         int slotCount = 0;
-        bool laneUsed[kLanes] = {};
+        bool lfoUsed[kLfos] = {}, lfoBi[kLfos];
+        for (int l = 0; l < kLfos; ++l) lfoBi[l] = params[lfoParam(l, kLfoBipolar)] > 0.5f;
         for (int i = 0; i < kModRoutes; ++i)
         {
-            const bool menv = i == kModRoutes - 1;        // the mod envelope's own destination
-            const int lane = menv ? -1 : i - kModSlots;   // 0 or more: a lane's own destination
-            const int src = menv ? int(kSrcModEnv) : lane >= 0 ? kSrcLane1 + lane : std::clamp(int(params[pMod1Src + 3 * i] + 0.5f), 0, kModSrcCount - 1);
-            const int dst = std::clamp(int(params[menv ? int(pMDst) : lane >= 0 ? laneParam(lane, 0) : pMod1Dst + 3 * i] + 0.5f), 0, kModDstCount - 1);
-            const float amount = params[menv ? int(pMAmt) : lane >= 0 ? laneParam(lane, 1) : pMod1Amt + 3 * i];
-            const float target = (src == kSrcOff || dst == kDstOff) ? 0.0f : amount * 0.01f * kModScale[dst];
+            const bool menv = i == kModSlots;            // the mod envelope's own destination
+            const int own = i - kModSlots - 1;           // 0 or more: an LFO's amount
+            int src, dst, lfo = -1, level = -1; float target;     // level: the oscillator whose level an LFO moves
+            if (own >= 0)
+            {
+                const int t = own % kLfoTargetCount;
+                lfo = own / kLfoTargetCount; src = -1; dst = kLfoTargets[t].dst;
+                target = params[lfoAmount(lfo, t)] * kLfoTargets[t].scale;
+                if (t < kLfoCutoff && t % 6 == kLfoO1Level) level = t / 6;
+            }
+            else
+            {
+                src = menv ? int(kSrcModEnv) : std::clamp(int(params[pMod1Src + 3 * i] + 0.5f), 0, kModSrcCount - 1);
+                dst = std::clamp(int(params[menv ? int(pMDst) : pMod1Dst + 3 * i] + 0.5f), 0, kModDstCount - 1);
+                target = (src == kSrcOff || dst == kDstOff) ? 0.0f : params[menv ? int(pMAmt) : pMod1Amt + 3 * i] * 0.01f * kModScale[dst];
+            }
             // the amount glides like a knob, but not when the slot is switched to something else
             if (src != fModSrc[i] || dst != fModDst[i]) { fModSrc[i] = src; fModDst[i] = dst; fModAmt[i] = target; }
             if (target == 0.0f && std::fabs(fModAmt[i]) < 1e-4f) { fModAmt[i] = 0.0f; continue; }
-            // a lane on Volume works as a gate: at +100 % the note is as loud as the lane is high, at -100 % the lane ducks it
-            const bool fromLane = src >= kSrcLane1 && src <= kSrcLane3;
-            slots[slotCount++] = { src, dst, target, &fModAmt[i], fromLane && dst == kDstVolume };
-            if (fromLane) laneUsed[src - kSrcLane1] = true;
+            slots[slotCount++] = { src, dst, lfo, level, target, &fModAmt[i] };
+            if (lfo >= 0) lfoUsed[lfo] = true;
         }
         if (slotCount == 0 && fModActive)
-            for (auto& v : fVoices) for (float& m : v.mod) m = 0.0f;
+            for (auto& v : fVoices) { for (float& m : v.mod) m = 0.0f; for (float& g : v.lfoGain) g = 1.0f; }
         fModActive = slotCount > 0;
-        double lfoInc[2]; int lfoSh[2];
-        for (int l = 0; l < 2; ++l)
+        double lfoInc[kLfos], lfoPhase[kLfos]; int lfoMode[kLfos]; float lfoEase[kLfos];
+        for (int l = 0; l < kLfos; ++l)
         {
-            const int first = l ? pLfo2Shape : pLfo1Shape;
-            lfoSh[l] = int(params[first] + 0.5f);
-            const int rate = std::clamp(int(params[first + 1] + 0.5f), 0, kLfoRateCount - 1);
+            const int rate = std::clamp(int(params[lfoParam(l, kLfoRate)] + 0.5f), 0, kLfoRateCount - 1);
             const bool sync = rate < kLfoSyncCount;
             const double q = kLfoRateValues[rate];
+            lfoMode[l] = std::clamp(int(params[lfoParam(l, kLfoMode)] + 0.5f), 0, kLfoModeCount - 1);
             lfoInc[l] = (sync ? fBpm / 60.0 / q : q) / fSr;
-            if (sync && fTransport && params[first + 2] < 0.5f)      // locked to the song position
-            {
-                fLfo[l].pos = (fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q;
-                fLfo[l].seed = 0;
-            }
+            lfoPhase[l] = params[lfoParam(l, kLfoPhase)] / 360.0;
+            // the song position decides where it is, so the same place in the song always sounds the same
+            if (sync && fTransport) fLfoPos[l] = (fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q;
+            if (!lfoUsed[l]) continue;
+            fLfoShape[l].set(params + lfoPoint(l, 0));
+            lfoEase[l] = float(1.0 - mm::exp(-1.0 / (0.001 * std::max(1.0, double(params[lfoParam(l, kLfoSmooth)])) * fSr)));   // 1 ms rounds the edges
         }
-        double laneInc[kLanes];
-        for (int l = 0; l < kLanes; ++l)
-        {
-            const int rate = std::clamp(int(params[laneParam(l, 2)] + 0.5f), 0, kLaneRateCount - 1);
-            const bool sync = rate < kLfoSyncCount || rate == kLaneRateSeq;
-            const double q = rate == kLaneRateSeq ? seqQuarters() : kLfoRateValues[rate];
-            laneInc[l] = (sync ? fBpm / 60.0 / q : q) / fSr;
-            if (sync && fTransport && laneMode(l) == kLaneLoop) fLane[l].pos = (fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q;
-            if (laneUsed[l]) fLane[l].shape.set(params, l, seqSteps());
-        }
-        const float lfoA = float(1.0 - mm::exp(-1.0 / (0.001 * fSr)));
         const int modCh = bendVoice ? bendVoice->channel : fLastChannel();
-        bool ownLfo[2], ownLane[kLanes];                  // Poly: every note has its own
-        for (int l = 0; l < 2; ++l) ownLfo[l] = isPoly && params[l ? pLfo2Retrig : pLfo1Retrig] > 0.5f;
-        for (int l = 0; l < kLanes; ++l) ownLane[l] = isPoly && laneMode(l) != kLaneLoop;
         const float tWheel = perNote(fWheel, modCh), tPressure = perNote(fPressure, modCh), tSlide = perNote(fSlide, modCh);
 
         for (uint32_t n = 0; n < frames; ++n)
         {
             float toneNow = 0.0f, mudNow = 0.0f;     // Drive Tone and Mud modulation, from the newest voice
-            for (int l = 0; l < kLanes; ++l)
+            float lfoShared[kLfos];                  // Sync: the same for every note
+            for (int l = 0; l < kLfos; ++l)
             {
-                Lane& lane = fLane[l];
-                if (laneUsed[l])
-                {
-                    const double t = laneMode(l) == kLaneOnce ? std::min(lane.pos, 1.0) : wrap1(lane.pos);
-                    lane.out += (float(lane.shape.at(t)) - lane.out) * lfoA;
-                }
-                lane.pos += laneInc[l];
+                if (lfoUsed[l] && lfoMode[l] == kLfoSync) lfoShared[l] = float(fLfoShape[l].at(wrap1(fLfoPos[l] + lfoPhase[l])));
+                fLfoPos[l] += lfoInc[l];
             }
-            for (int l = 0; l < 2; ++l) fLfo[l].pos += lfoInc[l];
             for (auto& v : fVoices)
                 if (v.active) v.menv.process(fSr, params[pMAttack], params[pMDecay], sModSustain, params[pMRelease], params[pMAttackCurve] * 0.01f, params[pMDecayCurve] * 0.01f, oneShot);
             if (fModActive)
             {
-                for (int l = 0; l < 2; ++l)
-                    fLfo[l].out += (float(lfoShape(lfoSh[l], fLfo[l].pos, fLfo[l].seed)) - fLfo[l].out) * lfoA;
                 sWheel += (tWheel - sWheel) * a; sPressure += (tPressure - sPressure) * a; sSlide += (tSlide - sSlide) * a;
                 for (int i = 0; i < slotCount; ++i) *slots[i].amt += (slots[i].target - *slots[i].amt) * a;
                 uint64_t newest = 0;
@@ -2422,14 +2203,26 @@ public:
                 {
                     if (!v.active) continue;
                     for (float& m : v.mod) m = 0.0f;
-                    if (isPoly) moveOwnSources(v, lfoInc, lfoSh, laneInc, ownLfo, ownLane, laneUsed, lfoA, a);
+                    for (float& g : v.lfoGain) g = 1.0f;
+                    for (int l = 0; l < kLfos; ++l)
+                    {
+                        LfoNow& now = v.lfo[l];
+                        if (lfoUsed[l])
+                        {
+                            float x = lfoMode[l] == kLfoSync ? lfoShared[l]
+                                    : float(fLfoShape[l].at(lfoMode[l] == kLfoEnvelope ? std::min(now.pos + lfoPhase[l], 1.0) : wrap1(now.pos + lfoPhase[l])));
+                            if (lfoBi[l]) x = 2.0f * x - 1.0f;
+                            now.out = v.fresh ? x : now.out + (x - now.out) * lfoEase[l];
+                            now.depth = lfoDepth(l, v.lfoMs);
+                        }
+                        now.pos += lfoInc[l];
+                    }
+                    if (isPoly) moveOwnSources(v, a);
                     for (int i = 0; i < slotCount; ++i)
                     {
                         float x = 0.0f;
                         switch (slots[i].src)
                         {
-                        case kSrcLfo1:      x = ownLfo[0] ? v.lfo[0].out : fLfo[0].out; break;
-                        case kSrcLfo2:      x = ownLfo[1] ? v.lfo[1].out : fLfo[1].out; break;
                         case kSrcAmpEnv:    x = v.amp.value; break;
                         case kSrcFilterEnv: x = v.fenv.value; break;
                         case kSrcPitchEnv:  x = v.penv.value; break;
@@ -2440,22 +2233,23 @@ public:
                         case kSrcWheel:     x = isPoly ? v.sWheel : sWheel; break;
                         case kSrcPressure:  x = isPoly ? v.sPressure : sPressure; break;
                         case kSrcSlide:     x = isPoly ? v.sSlide : sSlide; break;
-                        case kSrcLane1: case kSrcLane2: case kSrcLane3:
-                        {
-                            const int l = slots[i].src - kSrcLane1;
-                            x = ownLane[l] ? v.lane[l].out : fLane[l].out;
-                            break;
-                        }
                         default: break;
                         }
-                        if (slots[i].gate && *slots[i].amt > 0.0f) x -= 1.0f;
-                        v.mod[slots[i].dst] += x * *slots[i].amt;
+                        float amt = *slots[i].amt;
+                        if (slots[i].lfo >= 0) { x = v.lfo[slots[i].lfo].out; amt *= v.lfo[slots[i].lfo].depth; }
+                        // a level is a factor. From 0 to 1 the LFO is a gate: at +100 % the oscillator is as loud as the shape is high,
+                        // at -100 % the shape ducks it. A bipolar one makes it louder and quieter (tremolo)
+                        if (slots[i].level >= 0) v.lfoGain[slots[i].level] *= std::max(0.0f, 1.0f + (amt > 0.0f && !lfoBi[slots[i].lfo] ? x - 1.0f : x) * amt);
+                        else v.mod[slots[i].dst] += x * amt;
                     }
                     if (v.age >= newest) { newest = v.age; if (!isPoly) toneNow = v.mod[kDstDriveTone]; mudNow = v.mod[kDstMud]; }
                 }
             }
-            sOsc += (tOsc - sOsc) * a; sSub += (tSub - sSub) * a; sOsc2 += (tOsc2 - sOsc2) * a; sBeat += (tBeat - sBeat) * a; sOut += (tOut - sOut) * a;
-            sCut += (tCut - sCut) * a; sRes += (tRes - sRes) * a; sDrive += (tDrive - sDrive) * a; sFDrive += (tFDrive - sFDrive) * a; sTone += (tTone - sTone) * a;
+            for (int o = 0; o < kOscs; ++o) { sOsc[o] += (tOsc[o] - sOsc[o]) * a; sSub[o] += (tSub[o] - sSub[o]) * a; }
+            sOut += (tOut - sOut) * a;
+            for (int f = 0; f < kFilters; ++f) { sCut[f] += (tCut[f] - sCut[f]) * a; sRes[f] += (tRes[f] - sRes[f]) * a; sFDrive[f] += (tFDrive[f] - sFDrive[f]) * a; }
+            sPar += (tPar - sPar) * a; if (std::fabs(tPar - sPar) < 1e-5f) sPar = tPar;
+            sDrive += (tDrive - sDrive) * a; sTone += (tTone - sTone) * a;
             const float tone = std::clamp(sTone + toneNow, -100.0f, 100.0f);
             // brighter: shelf +0..+12 dB at 1.5 kHz / darker: low pass 20 kHz .. 400 Hz (exponential)
             struct ToneNow { double boost, lpG; bool dark; };
@@ -2495,18 +2289,11 @@ public:
                 if (!uniMoves(uniMode))                   // back in lock with osc 1 while the copies are silent
                     for (auto& v : fVoices) for (double& lead : v.uniLead) lead = 0.0;
             }
-            for (int o = 0; o < 2; ++o)
-                for (int k = 0; k < 4; ++k) sPlaits[o][k] += (params[pO1Harm + 4 * o + k] * 0.01f - sPlaits[o][k]) * a;
+            for (int o = 0; o < kOscs; ++o)
+                for (int k = 0; k < 4; ++k) sPlaits[o][k] += (params[oscParam(o, kOscHarm + k)] * 0.01f - sPlaits[o][k]) * a;
             sModSustain += (params[pMSustain] * 0.01f - sModSustain) * a;
             for (int i = 0; i < 3; ++i) sSustain[i] += (params[pAmpSustain + 2 * i] * 0.01f - sSustain[i]) * a;
             fUniTime += 1.0 / fSr;
-            sOsc2St += (tOsc2St - sOsc2St) * a;
-            if (fSync == wantSync && sSyncOn > 0.999f) sSyncOn = 1.0f;
-            else
-            {
-                sSyncOn += ((fSync == wantSync ? 1.0f : 0.0f) - sSyncOn) * a;
-                if (fSync != wantSync && sSyncOn < 2e-3f) { fSync = wantSync; for (auto& v : fVoices) v.osc2Snap = true; }
-            }
             if (uniOn)
                 for (auto& v : fVoices) if (v.active) updateUnison(v, fUniMode);
 
@@ -2521,10 +2308,20 @@ public:
                 if (fVoices[vi].active)
                 {
                     knobs[vi] = modulated(fVoices[vi].mod);
-                    knobs[vi].osc2 *= sSyncOn;
                     const float toneMod = isPoly ? fVoices[vi].mod[kDstDriveTone] : 0.0f;
                     tones[vi] = toneMod == 0.0f ? sharedTone : toneAt(std::clamp(sTone + toneMod, -100.0f, 100.0f));
                     Voice& pv = fVoices[vi];
+                    // Vel Sens follows its knobs during the note; the loudest oscillator's share comes after the filters
+                    float loudest = 0.0f, vel[kOscs];
+                    for (int o = 0; o < kOscs; ++o) { vel[o] = oscVelocity(pv, o); if (oscIsOn(o)) loudest = std::max(loudest, vel[o]); }
+                    if (loudest <= 0.0f) loudest = vel[0];
+                    if (loudest != pv.vel) { pv.vel += (loudest - pv.vel) * a; if (std::fabs(loudest - pv.vel) < 1e-6f) pv.vel = loudest; }
+                    for (int o = 0; o < kOscs; ++o)
+                    {
+                        const float to = std::min(1.0f, vel[o] / loudest);
+                        if (to != pv.oscVel[o]) { pv.oscVel[o] += (to - pv.oscVel[o]) * a; if (std::fabs(to - pv.oscVel[o]) < 1e-6f) pv.oscVel[o] = to; }
+                        knobs[vi].osc[o] *= pv.lfoGain[o] * pv.oscVel[o]; knobs[vi].sub[o] *= pv.oscVel[o];
+                    }
                     const float to = outR ? pv.place * std::clamp(sSpread + pv.mod[kDstSpread], 0.0f, 1.0f) : 0.0f;
                     pv.pan = pv.fresh || std::fabs(to - pv.pan) < 1e-5f ? to : pv.pan + (to - pv.pan) * panA;
                     panL[vi] = panR[vi] = 1.0f;
@@ -2535,11 +2332,10 @@ public:
                         panned = true;
                     }
                     pv.fresh = false;
+                    pv.lfoMs += 1000.0 / fSr;
                     if (!fVoices[vi].choking)     // a Plaits wave was chosen during the note
-                        for (int o = 0; o < 2; ++o)
-                            if ((o ? model2 : model1) >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], -1.0);
-                    const double move = fVoices[vi].mod[kDstOsc2Pitch];
-                    fVoices[vi].osc2Ratio = fSync ? mm::exp2((sOsc2St + move) / 12.0) : move != 0.0 ? osc2Ratio * mm::exp2(move / 12.0) : osc2Ratio;
+                        for (int o = 0; o < kOscs; ++o)
+                            if (model[o] >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], -1.0);
                 }
 
             // the right side has its own Mud and decimator only while it differs from the left
@@ -2547,9 +2343,8 @@ public:
             if (fWide && bellOn) { fBellR.b0 = fBell.b0; fBellR.b1 = fBell.b1; fBellR.b2 = fBell.b2; fBellR.a1 = fBell.a1; fBellR.a2 = fBell.a2; }
             for (int os = 0; os < kOversample; ++os)
             {
-            // the free-running oscillator keeps turning between notes, at the last note's pitch
-            Oscillator::advance(fFree, std::min(fFreeHz / osSr, 0.5));
-            fBeatPhase += beatInc; if (fBeatPhase >= 1.0) fBeatPhase -= 1.0;
+            // the free-running oscillators keep turning between notes, at the last note's pitch
+            for (int o = 0; o < kOscs; ++o) Oscillator::advance(fFree[o], std::min(fFreeHz[o] / osSr, 0.5));
             fUniBeat += uniBeatInc; if (fUniBeat >= 1.0) fUniBeat -= 1.0;
             float mix = 0.0f, mixR = 0.0f;
             for (int vi = 0; vi < kMaxVoices; ++vi)
@@ -2570,70 +2365,48 @@ public:
                     // pitch bend follows the sounding note; a voice fading out after a retrigger keeps its pitch
                     const double bend = v.choking ? v.lastBend : isPoly ? v.bendS : fBendS;
                     v.lastBend = bend;
-                    double note = gliding(v) + bend
-                                + params[pTune] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]);
-                    if (wave == kWave808Sine) { note += drop808(v.t808Ms); v.t808Ms += msPerOs; }
-                    const double hz = noteHz(note);
-                    const double dt = std::min(hz / osSr, 0.5);
-                    double o = 0.0;
-                    if (model1 < 0) o = fOsc.main(v.osc, wave, dt, hz, osSr) * k.osc;
-                    else if (k.osc > 0.00001f) o = plaitsSample(0, v, model1, hz, 0, plaitsStep) * k.osc;
-                    if (uniOn && model1 < 0)      // the Plaits models have no unison copies
+                    double drop = 0.0;
+                    bool dropped = false;          // the 808 Sine's pitch drop, for the oscillators that play it
+                    for (int o = 0; o < kOscs; ++o) if (wave[o] == kWave808Sine) dropped = true;
+                    if (dropped) { drop = drop808(v.t808Ms); v.t808Ms += msPerOs; }
+                    double sum = 0.0;
+                    for (int o = 0; o < kOscs; ++o)
                     {
-                        double sum = 0.0;
-                        for (int c = 0; c < kUniMax - 1; ++c)
+                        OscState& st = v.osc[o];
+                        double note = gliding(v) + bend
+                                    + params[oscParam(o, kOscTune)] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]) + double(v.mod[kDstPitchOf[o]]);
+                        if (wave[o] == kWave808Sine) note += drop;
+                        const double hz = noteHz(note);
+                        const double dt = std::min(hz / osSr, 0.5);
+                        const bool on = k.osc[o] > 0.00001f;
+                        if (o && !on && k.sub[o] <= 0.0f) { Oscillator::advance(st, dt); continue; }
+                        const double turning = st.phase, subTurning = st.subPhase;    // Osc Phase modulation shifts the wave, not the pitch
+                        const double shift = v.mod[kDstPhaseOf[o]];
+                        if (shift != 0.0) { st.subPhase = wrap1(subTurning + 0.5 * shift); st.phase = wrap1(turning + shift); }
+                        double x = 0.0;
+                        if (model[o] < 0) x = fOsc.main(st, wave[o], dt, hz, osSr) * k.osc[o];
+                        else if (on) x = plaitsSample(o, v, model[o], hz, plaitsStep) * k.osc[o];
+                        if (o == 0 && uniOn && model[0] < 0)      // the Plaits models have no unison copies
                         {
-                            if (v.uniGain[c] <= 0.0f) continue;
-                            const double r = uniRatio(fUniMode, c), rate = r + v.uniInc[c];
-                            // whole ratios follow osc 1's cycle, the halves its double cycle (the sub's phase)
-                            const double base = r == mm::floor(r) ? r * v.osc.phase : 2.0 * r * v.osc.subPhase;
-                            v.uniLead[c] += dt * v.uniInc[c];
-                            v.uni[c].phase = wrap1(base + v.uniLead[c] + v.uniOff[c]);
-                            sum += fOsc.main(v.uni[c], wave, std::min(rate * dt, 0.5), rate * hz, osSr) * v.uniGain[c];
+                            double copies = 0.0;
+                            for (int c = 0; c < kUniMax - 1; ++c)
+                            {
+                                if (v.uniGain[c] <= 0.0f) continue;
+                                const double r = uniRatio(fUniMode, c), rate = r + v.uniInc[c];
+                                // whole ratios follow osc 1's cycle, the halves its double cycle (the sub's phase)
+                                const double base = r == mm::floor(r) ? r * st.phase : 2.0 * r * st.subPhase;
+                                v.uniLead[c] += dt * v.uniInc[c];
+                                v.uni[c].phase = wrap1(base + v.uniLead[c] + v.uniOff[c]);
+                                copies += fOsc.main(v.uni[c], wave[0], std::min(rate * dt, 0.5), rate * hz, osSr) * v.uniGain[c];
+                            }
+                            x = (x + copies * k.osc[0]) * v.uniNorm;
                         }
-                        o = (o + sum * k.osc) * v.uniNorm;
+                        if (k.sub[o] > 0.0f) x += Oscillator::sub(st, subWave[o], 0.5 * dt) * k.sub[o];
+                        if (shift != 0.0) { st.phase = turning; st.subPhase = subTurning; }
+                        sum += x;
+                        Oscillator::advance(st, dt);
                     }
-                    // osc 2: the same wave, beatHz above osc 1's pitch + Osc 2 Tune (follows glide, pitch envelope and
-                    // the 808 drop). One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at
-                    // the same rate. In unison and at -12, +12, +24 and +36 its cycle is locked to osc 1's; at the other
-                    // intervals there is no common cycle, so it starts with osc 1 and runs on at its own pitch.
-                    // Hard sync: its cycle starts again with osc 1's. The beating then moves the point it starts from, so the
-                    // sound changes once per division.
-                    if (model2 >= 0)
-                    {
-                        if (k.osc2 > 0.00001f)    // no sync either: they can't be started again in the middle of a cycle
-                            o += plaitsSample(1, v, model2, v.osc2Ratio * hz + beatInc * osSr, row2, plaitsStep) * k.osc2;
-                        v.osc2Snap = true;
-                    }
-                    else if (k.osc2 > 0.00001f && fSync)
-                    {
-                        const double r = v.osc2Ratio, start = fBeatPhase - double(sBeat) + double(v.mod[kDstOsc2Phase]), t = v.osc.phase;
-                        const double hz2 = r * hz + beatInc * osSr, dt2 = std::min(hz2 / osSr, 0.5);
-                        const SyncEdge edge = { r * t, r * (1.0 - t), t, dt, wrap1(r + start), wrap1(start) };
-                        v.osc2.phase = wrap1(r * t + start);
-                        o += fOsc.main(v.osc2, wave2, dt2, hz2, osSr, 0.5, &edge) * k.osc2;
-                    }
-                    else if (k.osc2 > 0.00001f)
-                    {
-                        const bool locked = osc2Octaves && osc2Semi >= -12 && !osc2Moves;
-                        if (locked || v.osc2Snap)
-                        {
-                            const double at = (osc2Semi == -12 ? v.osc.subPhase : osc2Ratio * v.osc.phase) + octFlip;
-                            double off = at - v.osc2Pos; off -= mm::floor(off + 0.5);
-                            // the interval was changed during the note: slide into lock in about 0.1 s, without a click
-                            if (v.osc2Snap || std::fabs(off) < 1e-6) v.osc2Pos = at;
-                            else v.osc2Pos += off * osc2Ease;
-                            v.osc2Snap = false;
-                        }
-                        v.osc2.phase = wrap1(v.osc2Pos + fBeatPhase - double(sBeat) + double(v.mod[kDstOsc2Phase]));
-                        const double hz2 = v.osc2Ratio * hz + beatInc * osSr;
-                        o += fOsc.main(v.osc2, wave2, std::min(hz2 / osSr, 0.5), hz2, osSr) * k.osc2;
-                        v.osc2Pos = wrap1(v.osc2Pos + v.osc2Ratio * dt);
-                    }
-                    else v.osc2Snap = true;
-                    if (k.sub > 0.0f) o += Oscillator::sub(v.osc, subWave, 0.5 * dt) * k.sub;
-                    osc = float(o);
-                    Oscillator::advance(v.osc, dt);
+                    osc = float(sum);
                 }
 
                 float s = osc;
@@ -2641,13 +2414,21 @@ public:
 
                 if (driveRoute == kRoutePreFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, tn.boost, tn.lpG, tn.dark));
 
-                const double keyOct = k.key * 0.01
-                                    * (gliding(v) + v.lastBend - kRootNote) / 12.0;
-                const double envOct = double(filE) * k.filterEnv / 12.0;
-                // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
-                const double velOct = (double(v.velNorm) - 1.0) * k.vel * 0.01 * 4.0;
-                const double cutoff = mm::exp2(double(sCut) + keyOct + envOct + velOct + double(v.mod[kDstCutoff]));
-                s = float(v.filter.process(s, mode, cutoff, k.res, osSr, k.filterDrive, filterType));
+                // serial: filter 2 after filter 1. Parallel: both get the oscillators, and their outputs are added
+                float dry = s, first = s;
+                for (int f = 0; f < kFilters; ++f)
+                {
+                    if (f == 1 && mode[1] == kFiltBypass && sPar == 0.0f) break;       // not in use
+                    const double keyOct = k.key[f] * 0.01
+                                        * (gliding(v) + v.lastBend - kRootNote) / 12.0;
+                    const double envOct = double(filE) * k.filterEnv[f] / 12.0;
+                    // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
+                    const double velOct = (double(v.velNorm) - 1.0) * k.vel[f] * 0.01 * 4.0;
+                    const double cutoff = mm::exp2(double(sCut[f]) + keyOct + envOct + velOct + double(v.mod[kDstFilterOf[f][0]]));
+                    s = float(v.filter[f].process(s, mode[f], cutoff, k.res[f], osSr, k.filterDrive[f], filterType[f]));
+                    if (f == 0) { first = s; if (sPar > 0.0f) s += (dry - s) * sPar; }
+                    else if (sPar > 0.0f) s += (parGain[0] * first + parGain[1] * s - s) * sPar;
+                }
 
                 if (driveRoute == kRoutePostFilter) s = float(v.tone.process(v.sat.process(s, k.drive, driveType, osSr), toneG, tn.boost, tn.lpG, tn.dark));
 
@@ -2690,29 +2471,26 @@ private:
     double fSr = 48000.0;
     Voice fVoices[kMaxVoices];
     Oscillator fOsc;
-    OscState fFree;                 // free-running oscillator phase (used when Phase Reset is off)
-    double fFreeHz = noteHz(kRootNote);
+    OscState fFree[kOscs];          // free-running oscillator phases (used when Phase Reset is off)
+    double fFreeHz[kOscs] = { noteHz(kRootNote), noteHz(kRootNote), noteHz(kRootNote) };
     int fHeld[128];                 // keys held down, oldest first (for legato)
     int fHeldCh[128];               // their MIDI channels (MPE: each note has its own)
     double fBend[16] = {};          // pitch bend per MIDI channel, semitones
     int fBendRaw[16] = {8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192};
     float fWheel[16] = {}, fPressure[16] = {}, fSlide[16] = {};   // mod sources per MIDI channel, 0..1
     float sWheel = 0, sPressure = 0, sSlide = 0;                    // smoothed, for the sounding note
-    Lfo fLfo[2];
-    Lane fLane[kLanes];
+    double fLfoPos[kLfos] = {};     // where they are when they don't start with the notes, in cycles
+    LfoShape fLfoShape[kLfos];
     uint32_t fRandomCount = 0;
     int fModSrc[kModRoutes] = {}, fModDst[kModRoutes] = {};
     float fModAmt[kModRoutes] = {};  // smoothed amounts, in the destination's unit
     double fUniLead[kUniMax - 1] = {};                    // unison: the last note's leads
     double fUniBeat = 0, fUniTime = 0;                      // Beat Sync's phase in cycles, Drift's clock in seconds
-    PlaitsOsc fPlaits[2][kMaxPoly];                         // osc 1 and osc 2; the mono modes use the first
-    Voice* fPlaitsOwner[2][kMaxPoly] = {};                  // the voice each one plays for
-    int fPlaitsModel[2][kMaxPoly] = {};
-    PlaitsParams fPlaitsLast[2][kMaxPoly];
-    float sPlaits[2][4] = {};                               // harmonics, timbre, morph and aux, smoothed
-    bool fSyncSnap = true, fSync = false;                   // a note has just started; sync as it sounds now
-    float sSyncOn = 1.0f;                                   // osc 2's fade while sync changes
-    double sOsc2St = 0;                                     // osc 2's pitch in semitones, smoothed (for sync)
+    PlaitsOsc fPlaits[kOscs][kMaxPoly];                         // for each oscillator; the mono modes use the first
+    Voice* fPlaitsOwner[kOscs][kMaxPoly] = {};                  // the voice each one plays for
+    int fPlaitsModel[kOscs][kMaxPoly] = {};
+    PlaitsParams fPlaitsLast[kOscs][kMaxPoly];
+    float sPlaits[kOscs][4] = {};                               // harmonics, timbre, morph and aux, smoothed
     bool fUniSnap = false;                                  // a note has just started
     int fUniMode = kUniOff, fUniPlaces = 1;                 // the mode sounding now; copies on the fuller side of the spread
     float sUniOn[kUniMax - 1] = {}, sUniPhase = 0, sUniDetune = 0, sUniBlend = 1;   // smoothed
@@ -2737,13 +2515,11 @@ private:
     float sBellF = 300, sBellG = 0, sBellQ = 1;
     uint64_t fAgeCounter = 0;
     bool fSmoothInit = false;
-    double fBeatPhase = 0;          // osc 2's phase lead over osc 1, in cycles (the beating)
     double fBpm = 120.0, fPpqBlock = 0;
     bool fTransport = false;
-    int fSeqNote = 0;               // phase sequencer: the next note's step when it counts notes
     uint64_t fSampInBlock = 0;
-    float sOsc2 = 0, sBeat = 0;
-    float sOsc = 1, sSub = 0, sOut = 1, sCut = 14, sRes = 0, sDrive = 0, sFDrive = 0, sTone = 0;
+    float sOsc[kOscs] = {1, 0, 0}, sSub[kOscs] = {}, sCut[kFilters] = {14, 14}, sRes[kFilters] = {}, sFDrive[kFilters] = {};   // smoothed knobs
+    float sPar = 0, sOut = 1, sDrive = 0, sTone = 0;
 };
 
 } // namespace mono

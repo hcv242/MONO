@@ -1,45 +1,32 @@
 #!/usr/bin/env python3
-"""Approximate PNG preview of the device's presentation view (for checking layout without Max).
-Usage: preview.py MONO.amxd out.png [all] [shapes] [plaits] [tab2|tab3|tab4] [steps32]   (all = with the ENV / MOD / SEQ panels open;
-shapes = example shapes in the lanes; plaits = the OSC module with a Plaits wave)"""
-import json, struct, sys, math, re
+"""Approximate PNG preview of the device's presentation view (for checking layout without Max). The device runs in tools/maxsim.py first,
+so everything stands where the patch puts it.
+Usage: preview.py MONO.amxd out.png [all] ["Control=value" ...]   (all = with the ENV / MOD / LFO panels open;
+"Osc Tab=1" = the second tab, "Wave=20" = a Plaits wave, "Shape=12" = the 12th shape in the LFO editor)"""
+import os, sys, math
 from PIL import Image, ImageDraw, ImageFont
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from maxsim import Device, LIVE, load
 src, out = sys.argv[1], sys.argv[2]
-d = open(src, 'rb').read(); n = struct.unpack('<I', d[28:32])[0]
-P = json.loads(d[32:32 + n].rstrip(b'\x00'))['patcher']
-bx = [b['box'] for b in reversed(P['boxes'])]  # first listed = drawn on top
-W, H, S = int(P['devicewidth']), 169, 2
-if 'all' in sys.argv[3:]: W = int(max(sum(b['presentation_rect'][::2]) for b in bx if b.get('presentation') and b['presentation_rect'][0] < 5000))
-for k in (2, 3, 4):                             # tab2 .. tab4: another tab of ENVELOPES
-    if 'tab%d' % k in sys.argv[3:]:
-        name = {b['varname']: b for b in bx if b.get('varname')}
-        for q in [b['text'] for b in bx if b.get('text', '').startswith('script sendbox') and re.search(r'"%s Attack" presentation_rect \d{3} ' % ('Filter', 'Pitch', 'Mod')[k - 2], b['text'])]:
-            for n_, r4 in re.findall(r'sendbox "([^"]+)" presentation_rect ([^,]+)', q): name[n_]['presentation_rect'] = [float(v) for v in r4.split()]
-        name['Envelope Tab']['saved_attribute_attributes']['valueof']['parameter_initial'] = [k - 1]
-if 'plaits' in sys.argv[3:]:                   # what the device does when a Plaits wave is chosen
-    name = {b['varname']: b for b in bx if b.get('varname')}
-    name['Wave']['saved_attribute_attributes']['valueof']['parameter_initial'] = [22]
-    name['Osc 2 Wave']['saved_attribute_attributes']['valueof']['parameter_initial'] = [26]
-    for q in [b['text'] for b in bx if b.get('text', '').startswith('script sendbox "swap_') or re.search(r'sendbox "O[12] Harmonics"', b.get('text', ''))]:
-        if re.search(r'"O[12] Harmonics" presentation_rect 1\d{4}', q): continue
-        for n, r4 in re.findall(r'sendbox "([^"]+)" presentation_rect ([^,]+)', q): name[n]['presentation_rect'] = [float(v) for v in r4.split()]
+P = load(src); D = Device(P).start()
+for a in sys.argv[3:]:
+    if a == "all":
+        for n in list(D.name):
+            if n.endswith(" Open"): D.set(n, 1)
+    elif a.startswith("Shape="): D.out([i for i, b in D.box.items() if (b.get("items") or [""])[0] == "SHAPES"][0], 0, [int(a[6:])])
+    else: n, v = a.split("="); D.set(n, float(v) if "." in v else int(v))
+    D.flush()
+for n, r in D.at.items(): D.box[D.name[n]]["presentation_rect"] = r
+for i, b in D.box.items():
+    if b["maxclass"] in LIVE and "v" in D.S.get(i, {}): b["saved_attribute_attributes"]["valueof"]["parameter_initial"] = [D.S[i]["v"]]
+bx = [b["box"] for b in reversed(P["boxes"])]  # first listed = drawn on top
+W, H, S = int(D.width), 169, 2
 im = Image.new('RGB', (W * S, H * S), 'white'); dr = ImageDraw.Draw(im)
 col = lambda c: tuple(int(v * 255) for v in c[:3])
 F = lambda sz: ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', int(sz * S))
 def ptext(t, x, y, w, size, color, just=1):
     f = F(size); tw = dr.textlength(t, font=f)
     dr.text((x + (w - tw) / 2 if just == 1 else x, y), t, fill=color, font=f)
-SHAPES = []
-if 'shapes' in sys.argv[3:]:                   # example shapes in the lanes: hits, a pump, a gate
-    hit = lambda ts: [max([0] + [math.exp(-1.6 * (i * .08 - t)) for t in [max([q for q in ts if q <= i * .08] or [-99])]]) for i in range(201)]
-    SHAPES = [[((i * .08) % 4 / 4) ** .6 for i in range(201)], hit([0, 3, 6, 10, 12]), [float((i * .08) % 4 < 2) for i in range(201)]][::-1]
-    SHAPES = SHAPES[::-1]
-STEPS = 16
-if 'steps32' in sys.argv[3:]:                  # as with STEPS at 32: twice the example shapes
-    STEPS = 32; SHAPES = [[s_[min(2 * i, 2 * i % 201 if i < 101 else (2 * i - 200))] for i in range(201)] for s_ in SHAPES]
-    for b in bx:
-        if b.get('varname') == 'Seq Steps': b['saved_attribute_attributes']['valueof']['parameter_initial'] = [32]
-        if b['maxclass'] == 'multislider': b['size'] = 32
 nums = {b['varname']: b for b in bx if b.get('maxclass') == 'live.numbox' and b.get('presentation')}
 for b in bx:
     if not b.get('presentation') or b.get('hidden'): continue
@@ -74,16 +61,15 @@ for b in bx:
         t = b.get('text', '') if mc == 'textedit' else (' '.join(b['items'][:(b['items'] + [',']).index(',')]) if b.get('items') else '01 Init')
         ptext(t, x + 3 * S, y + 2 * S, w, 8.5, col(b['textcolor']), 0)
         if mc == 'umenu': dr.polygon([x + w - 9 * S, y + 6 * S, x + w - 3 * S, y + 6 * S, x + w - 6 * S, y + 10 * S], fill=(30, 30, 30))
-    elif mc == 'multislider':
+    elif mc == 'function':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
-        bw = w / b['size']
-        for i in range(b['size']):            # every value is at its default (0): mark the slots
-            dr.rectangle([x + i * bw, y + h - 2 * S, x + (i + 1) * bw - S, y + h], fill=col(b['candicane2'] if i % b.get('candycane', 1) else b['slidercolor']))
-    elif mc == 'function':                     # empty in the file: the device draws the points on load. Here: the default shape
-        dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
-        for i in range(1, STEPS): dr.line([x + w * i / STEPS, y, x + w * i / STEPS, y + h], fill=col(b['gridcolor']), width=S if i % 4 == 0 else 1)
-        shape = SHAPES.pop(0) if SHAPES else [1 - i / 200 for i in range(201)]
-        dr.line([(x + w * i / 200, y + (3 + (1 - v_) * (h / S - 6)) * S) for i, v_ in enumerate(shape)], fill=col(b['linecolor']), width=3)
+        for i in range(1, 16): dr.line([x + w * i / 16, y, x + w * i / 16, y + h], fill=col(b['gridcolor']), width=S if i % 4 == 0 else 1)
+        at = lambda p, v_: (x + w * p / 16, y + (3 + (1 - v_) * (h / S - 6)) * S); p = D.S[D.name[b['varname']]]['p']
+        for a_, z in zip(p, p[1:]):
+            c = z[2]; e = 1 / max(1e-3, 1 - abs(c)) ** 2 if c else 1      # roughly
+            f = lambda t: t if not c else t ** e if c > 0 else 1 - (1 - t) ** e
+            dr.line([at(a_[0] + (z[0] - a_[0]) * t / 20, a_[1] + (z[1] - a_[1]) * f(t / 20)) for t in range(21)], fill=col(b['linecolor']), width=3)
+        for a_ in p: q = at(a_[0], a_[1]); dr.ellipse([q[0] - 4, q[1] - 4, q[0] + 4, q[1] + 4], fill=col(b['linecolor']))
     elif mc == 'lcd':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
     elif mc == 'live.menu':
@@ -106,7 +92,9 @@ lcds = [b for b in bx if b.get('maxclass') == 'lcd']
 for b in lcds:
     x, y, w, h = b['presentation_rect']
     # matching numbox sits right under the lcd
-    nb = [m for m in nums.values() if abs(m['presentation_rect'][0] - (x - 3)) < 1 and abs(m['presentation_rect'][1] - (y + h + 3)) < 1][0]
+    nb = [m for m in nums.values() if abs(m['presentation_rect'][0] - (x - 3)) < 1 and abs(m['presentation_rect'][1] - (y + h + 3)) < 1]
+    if not nb: continue
+    nb = nb[0]
     c = nb['saved_attribute_attributes']['valueof']['parameter_initial'][0]
     decay = 'Decay' in nb['varname']
     k = c * 0.09 + 0.002 * ((c >= 0) * 2 - 1)

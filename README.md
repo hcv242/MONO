@@ -1,13 +1,13 @@
 # MONO
 
-Sintetizador de baixo (basslines), monofónico ou com até 8 vozes: um oscilador com seis formas de onda e um sub-oscilador. Não usa samples nem ficheiros externos.
+Sintetizador de baixo (basslines), monofónico ou com até 8 vozes: três osciladores iguais (doze formas de onda e os 24 modelos Plaits), cada um com o seu sub-oscilador, dois filtros e oito LFOs desenhados à mão. Não usa samples nem ficheiros externos.
 Feito com o [DPF](https://github.com/DISTRHO/DPF), por isso é leve: um único `.cpp` de invólucro + um header de DSP.
 Formato gerado: **VST3** (só VST3; se tiver instalado um `MONO.vst`, `.clap` ou `.lv2` antigo, apague-o, porque o Max pode carregar o VST2 em vez do VST3).
 
 ## Fluxo do sinal
 
 ```
-Osc + Sub ─► [Amp Env] ─(D1)─► [Filtro] ─(D2)─► Velocity ─► Output
+Osc 1 + 2 + 3 (com Subs) ─► [Amp Env] ─(D1)─► [Filtro 1 ► Filtro 2, ou 1 + 2] ─(D2)─► Velocity ─► Output
 
 Drive actua em D1 / D2   ("Drive Position")
 ```
@@ -16,7 +16,11 @@ Drive actua em D1 / D2   ("Drive Position")
 Todo o processamento (oscilador, envelopes, filtros e drive) corre a **4x** a taxa do projecto
 e é decimado com um FIR de 127 coeficientes (Kaiser). Latência: ~15 samples (0,3 ms a 44,1 kHz).
 
-## Oscilador
+## Osciladores
+Três osciladores com os mesmos controlos, um em cada separador do módulo OSC (1, 2, 3): onda, LEVEL, TUNE, VEL, SUB, PHASE, a onda do sub e RESET.
+O 2 e o 3 vêm desligados (LEVEL a −60 dB). Glide, bend, envelope de pitch e 1-SHOT são comuns aos três; o Unison faz cópias só do osc 1.
+Até à 1.5.1 o osc 2 era outro (com desafino em Hz, BEAT, +1 OCT e SYNC): esses controlos já não existem.
+
 Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), por isso não há aliasing audível mesmo com o envelope de pitch a subir muito:
 
 | Onda | Carácter |
@@ -29,36 +33,18 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
 | 808 Sine | Seno ao estilo do bombo da TR-808: cada nota começa uma oitava acima e cai até à nota (exponencial, constante de tempo de 20 ms, chega à nota aos 160 ms). Picos ligeiramente arredondados. As notas legato não reiniciam a queda. Escrito para o MONO |
 | Sine | Seno puro à altura da nota, sem harmónicos e sem a queda de pitch do 808 Sine. Com o filtro aberto não há nada para o filtro cortar: o Drive é que lhe dá harmónicos |
 
-* **Plaits** (as ondas `P …`): os 24 modelos de síntese do módulo Plaits de Emilie Gillet, sem alterações, no osc 1 (`Wave`) e no osc 2 (`Osc 2 Wave`).
-  Com uma destas ondas no osc 1, os knobs TUNE, VEL, PHASE e SUB do módulo OSC passam a HARM, TIMBRE, MORPH e AUX (da saída principal do modelo
-  para a segunda). Os quatro valores escondidos mantêm-se e continuam a actuar. No OSC 2, com uma onda Plaits própria, TUNE e BEAT passam a HARM e TIMBRE e aparecem AUX e MORPH ao lado do DETUNE; as origens da mod matrix
-  chegam aos três primeiros. Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
-  As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). RESET, Osc Phase e o PHASE SEQ funcionam nos modelos contínuos.
-  O Unison e o SYNC não actuam nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
+* **Plaits** (as ondas `P …`): os 24 modelos de síntese do módulo Plaits de Emilie Gillet, sem alterações, em qualquer dos três osciladores.
+  Com uma destas ondas os knobs TUNE, VEL, PHASE e SUB desse oscilador passam a HARM, TIMBRE, MORPH e AUX (da saída principal do modelo
+  para a segunda). Os quatro valores escondidos mantêm-se e continuam a actuar.
+  Os modelos correm à taxa do módulo (48 kHz) e são convertidos para a taxa do motor. O envelope de amplitude do MONO faz o papel do low pass gate.
+  As cordas, percussões, 6-Op FM, Speech e Chiptune são tocados por cada nota nova (as legato não). RESET e PHASE funcionam nos modelos contínuos.
+  O Unison não actua nas ondas Plaits. Código com licença MIT em `plugins/MONO/eurorack`; o MONO não é feito nem apoiado pela Mutable Instruments.
 * **Sub**: quadrado ou seno uma oitava abaixo do oscilador (`Sub Wave`, botão que alterna SQR / SINE), com o seu próprio nível (`Sub Level`, desligado por defeito).
   Está sempre em fase com o oscilador principal.
-* **Osc 2 (Reese)**: uma cópia da forma de onda escolhida, no módulo OSC 2, ao lado do OSC: o knob LEVEL (`Osc 2 Level`, −60 dB = desligado, por defeito),
-  o menu de desafino (`Osc 2 Detune`), o knob BEAT (`Osc 2 Beat`) e o botão +1 OCT (`Osc 2 Octave`). O desafino não é em cents: o osc 2 fica um número fixo de Hz acima do osc 1, por isso os dois batem
-  (e a onda combinada repete-se) sempre ao mesmo ritmo, em qualquer nota. Esse ritmo é uma divisão do tempo do projecto
-  (4 Bars … 1/32, com pontuadas D e tercinas T; 1/4 = bpm / 60 Hz), lido do host (no Live, através do vst~, que segue o transporte do Live).
-  Com o transporte a tocar, o batimento fica preso à posição da música: os dois osciladores estão em fase (o ponto mais forte) em cada divisão da grelha.
-  Parado, corre livre ao mesmo ritmo; com RESET ligado cada nota começa com os dois em fase. `Off` = sem desafino (o osc 2 só reforça o osc 1).
-  `Osc 2 Beat` (0–100 % da divisão) move o ponto mais forte do batimento dentro de cada divisão: 0 % = em cima da linha da grelha,
-  50 % = a meio (com RESET e o transporte parado, conta a partir do início da nota). Com `Off` não faz nada.
-  `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
-  (nas ondas sem 2.º harmónico, os quadrados e os senos, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
-  `Osc 2 Tune` (o knob TUNE, −24 … +24 semitons, com os cents nas casas decimais: 7,25 = 7 semitons e 25 cents) muda a altura do osc 2 em relação ao osc 1; o +1 OCT soma-lhe 12.
-  Até à 1.2.0 eram dois parâmetros, Osc 2 Semi e Osc 2 Cents, que os sets antigos convertem ao abrir. Sem cents, em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
-  4.º harmónico). Nos outros intervalos os dois não têm um ciclo comum: o desafino só soma esses Hz à altura do osc 2, sem pulsar com o tempo.
-  Com RESET ligado, todas as notas começam iguais.
-  `Osc 2 Sync` (botão SYNC) é hard sync: o osc 2 recomeça o ciclo sempre que o osc 1 completa o seu. A nota ouvida passa a ser a do osc 1, e SEMI / CENTS
-  mudam o timbre em vez da altura. Para o sweep clássico, liga um envelope ou LFO ao destino `Osc 2 Pitch` da mod matrix. Com sync, o desafino move o ponto
-  onde o osc 2 recomeça, e o timbre dá uma volta por divisão do tempo.
-  O osc 2 segue o glide, o envelope de pitch e a queda do 808 Sine (o batimento mantém-se durante o glide e a queda); o sub segue só o osc 1.
 * **Unison** (módulo UNISON): até 7 cópias do osc 1 (a mesma onda e o mesmo nível), 8 vozes no total. A fase de cada cópia é calculada a partir da fase
   do osc 1, por isso segue o glide, o bend e o envelope de pitch sem se soltar. PHASE é o ângulo de cada cópia para a seguinte; BLEND o nível das cópias.
   O nível total é compensado. Com `Off` o som é exactamente o de antes.
-  * `Phase Lock`: todas na mesma altura, presas ao osc 1. PHASE muda o timbre (2 saws a 180° = uma oitava acima); com um LFO em `Uni Phase` na mod matrix soa a PWM. Com vozes e fase que se cancelam (2 a 180° num seno, 3 a 120°) o som desaparece ou fica fino.
+  * `Phase Lock`: todas na mesma altura, presas ao osc 1. PHASE muda o timbre (2 saws a 180° = uma oitava acima); com um envelope em `Uni Phase` na mod matrix soa a PWM. Com vozes e fase que se cancelam (2 a 180° num seno, 3 a 120°) o som desaparece ou fica fino.
   * `Detune`: cópias espalhadas até ±DETUNE cents. PHASE é a fase com que começam. Com RESET desligado continuam de nota para nota.
   * `Drift`: cada cópia vagueia devagar até ±DETUNE cents, como VCOs antigos.
   * `Beat Sync`: cópias a um número fixo de Hz umas das outras: o som repete-se uma vez por RATE, em qualquer nota, preso à posição da música.
@@ -67,17 +53,10 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Com `Phase Reset` ligado (botão RESET), cada nota recomeça na fase do knob `Osc Phase` (0–360°): todas as notas começam iguais.
   Para automatizar a fase nota a nota: no plugin VST3, uma mudança de parâmetro no mesmo bloco de áudio da nota (ou antes) é sempre aplicada antes da nota. No device Max for Live, as notas esperam 3 ms antes de chegar ao plugin, para que a automação enviada pelo Live ao mesmo tempo chegue primeiro (0 ms falhava, e buffers de áudio maiores precisavam de mais de 1 ms); o device declara esse atraso ao Live como latência (Defined Latency, em amostras), por isso a Delay Compensation do Live alinha o MONO com as outras pistas automaticamente.
   0° = passagem por zero a subir.
-* **Phase Seq** (módulo PHASE SEQ do device, aberto pelo botão SEQ): 1 a 32 passos (16 por defeito), cada um com a sua fase de arranque (0–360°). Com ON ligado,
-  cada nota começa na fase do passo em que cai, mesmo com RESET desligado; o knob PHASE soma-se a todos os passos.
-  LENGTH (`Seq Rate`, 1 Bar … 1/64, com D e T) é a duração de cada passo e STEPS (`Seq Steps`, 1–32) o número de passos antes de repetir.
-  O passo vem da posição da música: o passo 1 cai no início do compasso 1. Uma nota até 10 ms adiantada (no máximo 1/4 do passo) já conta para o passo seguinte.
-  Em `Per Note` cada nota tocada avança um passo, a partir do passo 1 quando o transporte arranca. Parado não há posição da música, por isso avança também um passo por nota.
-  As notas legato não reiniciam o oscilador, por isso não mudam de fase (mas em `Per Note` gastam o seu passo).
-  No device, desenha as barras com o rato (saltos de 5°) ou escolhe um passo em STEP e escreve a fase exacta em PHASE. O menu PRESETS preenche os passos com um padrão (rampas, 0 180, Tresillo, Son Clave, Random…).
 * **Play Mode** (menu do módulo PLAY): `Legato` (por defeito) e `Retrig` tocam uma nota de cada vez; `Poly` toca acordes.
   * `Retrig`: cada nota recomeça os envelopes e o oscilador, mesmo com teclas sobrepostas, e desliza a partir do pitch que se ouve. Ao largar a última tecla com outras em baixo, volta à anterior sem recomeçar.
   * `Poly`: até `Poly Voices` (2 a 8) notas. Cada tecla acaba a sua nota, com o seu release. Quando faltam vozes, sai primeiro a mais antiga das que já foram largadas, depois a mais antiga. A mesma tecla outra vez substitui a sua nota.
-    Cada voz tem os seus envelopes, filtro, drive, osciladores (Plaits também), bend, pressão, slide e, com Retrig, LFOs e lanes. O nível não é compensado: um acorde soa mais alto do que uma nota. O CPU sobe com as vozes.
+    Cada voz tem os seus envelopes, filtro, drive, osciladores (Plaits também), bend, pressão, slide e, com Retrig ou Envelope, LFOs. O nível não é compensado: um acorde soa mais alto do que uma nota. O CPU sobe com as vozes.
   * `Spread` (knob SPREAD, 0 … 100 %, só em `Poly`): espalha as notas do acorde no estéreo, por ordem de altura: a mais grave à esquerda, a do meio ao centro, a mais aguda à direita, as outras entre elas em passos iguais. A 100 % as pontas ficam só num lado. Uma nota sozinha fica ao centro.
     Contam as teclas em baixo. Uma nota nova reposiciona as outras (em cerca de 30 ms); largar uma tecla não mexe em nada.
   * Botão GLIDE ALL (`Glide Mode`): desligado, só deslizam as notas sobrepostas; ligado (`Always`), todas deslizam a partir da última nota, no tempo do knob GLIDE, no mesmo módulo.
@@ -89,11 +68,11 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   do Live (Note Expression > Pitch Bend nos clips) e os controladores MPE dobram a nota que está a tocar.
   Os canais MIDI 2–16 (um por nota) dobram ±48 meios-tons (o padrão MPE); o canal 1 (canal mestre) dobra
   ±2 meios-tons e mexe em todas as notas. O RPN 0 muda estas gamas. O bend segue o glide (uma nota legato
-  desliza a partir do pitch que se ouve, com o bend da nota anterior), o osc 2 (o batimento mantém-se) e o
+  desliza a partir do pitch que se ouve, com o bend da nota anterior) e o
   key tracking do filtro, e passa pelo mesmo atraso de 3 ms das notas, por isso fica alinhado com elas.
   No plugin VST3 sozinho, liga "MPE" no menu de contexto do plugin no Live.
 * **Monofónico** (`Legato` e `Retrig`): só soa uma nota de cada vez (a última tocada). Ao largar a última tecla começa o release dos três envelopes; com Amp Release a 0 a nota acaba logo (fade de 3 ms para não dar clique).
-* **Envelopes** (botão ENV): AMP, FILTER, PITCH e MOD são ADSR, um em cada separador. O MOD tem o seu próprio destino e quantidade no separador (qualquer destino da mod matrix, como HARM, TIMBRE, MORPH e AUX dos dois osciladores) e é também a origem `Mod Env` da mod matrix, para chegar a mais destinos. Cada voz tem o seu. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
+* **Envelopes** (botão ENV): AMP, FILTER, PITCH e MOD são ADSR, um em cada separador. O MOD tem o seu próprio destino e quantidade no separador (qualquer destino da mod matrix, como HARM, TIMBRE, MORPH e AUX dos três osciladores) e é também a origem `Mod Env` da mod matrix, para chegar a mais destinos. Cada voz tem o seu. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
 * **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Com Sustain acima de 0, o release começa sozinho no fim do decay. Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas. Com o Amp Decay em **inf**, a nota fica a soar até à próxima nota.
 
 `Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
@@ -105,49 +84,46 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 
 | Origem | Valor |
 |---|---|
-| LFO 1, LFO 2 | −1…1 |
 | Amp Env, Filter Env, Pitch Env | 0…1, o envelope da nota |
 | Velocity | 0…1 |
 | Key | meios-tons acima do G1 / 60 (com glide e bend): Key → Cutoff a 100 % segue o teclado 1:1 |
 | Random | −1…1, um valor novo em cada nota |
 | Mod Wheel, Pressure, Slide | 0…1: CC 1, aftertouch (de canal ou polifónico) e CC 74; por nota com MPE |
-| Lane 1, Lane 2, Lane 3 | 0…1, os envelopes multiponto (ver Lanes) |
 | Mod Env | 0…1, o quarto envelope (ver Envelopes) |
 
 | Destino | O que faz uma origem a 1 com 100 % |
 |---|---|
 | Pitch | +12 meios-tons |
-| Osc Level, Osc 2 Level, Sub Level | +1 de ganho (0 dB), entre silêncio e +6 dB |
-| Cutoff | +5 oitavas |
-| Resonance, Filter Drive, Drive, Filter Env | a gama inteira do knob (100 %, 24 dB, 36 dB, 96 st) |
+| Osc 1 / 2 / 3 Level, Sub 1 / 2 / 3 Level | +1 de ganho (0 dB), entre silêncio e +6 dB |
+| Cutoff, Cutoff 2 | +5 oitavas |
+| Resonance, Filter Drive, Filter Env (e Resonance 2, Flt 2 Drive, Flt 2 Env), Drive | a gama inteira do knob (100 %, 24 dB, 36 dB, 96 st) |
 | Drive Tone | +100 |
 | Filter Decay, Amp Decay | 16 vezes mais longo (negativo: mais curto); um Amp Decay em **inf** fica em inf |
 | Volume | o dobro (+6 dB); −1 = silêncio |
 | Uni Phase, Uni Detune, Uni Blend | +180°, +50 cents, +100 % |
-| Osc 2 Pitch | +24 meios-tons, só no osc 2 |
-| O1 / O2 Harmonics, Timbre, Morph, Aux | a gama inteira do knob (só nas ondas Plaits) |
-| Osc 2 Phase | +360° entre o osc 2 e o osc 1 |
+| Osc 1 / 2 / 3 Pitch | +24 meios-tons, só nesse oscilador |
+| O1 / O2 / O3 Harmonics, Timbre, Morph, Aux | a gama inteira do knob (só nas ondas Plaits) |
+| Osc 1 / 2 / 3 Phase | +360° |
 | Glide, Amp / Flt / Pit Attack, Sustain e Release, Pit Decay | o knob do princípio ao fim |
-| Filter Key, Filter Vel | +100 % |
+| Filter Key, Filter Vel, Flt 2 Key, Flt 2 Vel | +100 % |
 | Mud | +24 dB (negativo: mais corte) |
 | Pitch Depth | +48 meios-tons |
 | Spread | +100 % |
 | Amp / Flt / Pit A Curve e D Curve | do meio ao fim do knob |
 
-**LFOs**: Sine, Triangle, Saw Up, Saw Down, Square ou Random (um valor novo em cada ciclo). O ritmo é uma divisão do tempo (8 Bars … 1/32) ou fixo
-(0,1 … 10 Hz). As divisões ficam presas à posição da música com o transporte a tocar. Com RETRIG ligado, o LFO recomeça em cada nota nova (não nas legato).
+Os LFOs não são origens da matriz: têm um painel e destinos próprios (ver LFOs).
 
-## Lanes: três envelopes multiponto
-Por baixo dos passos do PHASE SEQ (botão SEQ), alinhadas com eles, há três lanes, cada uma um envelope desenhado à mão com até 32 pontos, com o seu destino e quantidade
-(−100…+100 %). O destino pode ser qualquer um da mod matrix, e as lanes também são origens da matriz. Tudo corre dentro do plugin.
-* **Desenhar**: clicar junta um ponto e arrastar move-o, shift-clique apaga, alt-arrastar (option no Mac) uma linha dobra-a. SNAP prende os pontos à grelha (um passo, 1/4 da altura).
-* **Largura**: cada lane tem tantos passos como STEPS (até 32), alinhados com as barras. Com menos passos, os pontos à direita ficam guardados sem se verem nem ouvirem, e voltam ao subir STEPS; desenhar numa lane apaga os que estão fora da vista.
-* **Duração** (`Lane Length`): `Seq` (por defeito) dura o mesmo que os passos do PHASE SEQ (LENGTH × STEPS; em `Per Note`, 1/16 por passo), por isso cada nota do padrão cai por cima do seu passo. Ou 8 Bars … 1/32 ou 0,1 … 10 Hz.
-* **Modo**: `Loop` repete, preso à posição da música; `Retrig` recomeça em cada nota nova; `Once` toca uma vez por nota e fica no último ponto (as legato não recomeçam).
-* **RHYTHM**: 25 formas prontas (4 on the Floor, Offbeats, Tresillo, claves, Gallop, Acid, Pump, Gate, Stairs, rampas…), pensadas para 16 passos de 1/16. Os ritmos repetem-se nos passos 17 a 32; Stairs, Ramp, Triangle e Swell ocupam a largura toda.
-* No destino `Volume` a lane é um gate: a +100 % a nota soa tão alto como a linha, a −100 % a linha baixa-a (ducking).
+## LFOs
+Oito LFOs, um em cada separador do painel LFO (botão LFO). Tudo corre dentro do plugin.
+* **Desenhar**: a forma tem até 32 pontos. Clicar junta um ponto e arrastar move-o, shift-clique apaga, alt-arrastar (option no Mac) uma linha dobra-a. SNAP prende os pontos à grelha; GRID escolhe as divisões (4 … 32).
+* **SHAPES + RHYTHMS**: 27 ritmos para um ciclo de um compasso (4 on the Floor, Offbeats, 8ths, 16ths, Tresillo, claves, Gallop, Acid, Pump, Gate, Trance Gate, Wobble, Stairs…) e 7 formas simples (Sine, Triangle, Saw, Square, Swell, Pluck). Só mudam a forma, não o RATE nem as quantidades.
+* **RATE**: 8 Bars … 1/32 (com D e T) ou 0,1 … 10 Hz.
+* **MODE**: `Sync` prende a fase à posição da música (o ciclo de 1 Bar começa sempre no início do compasso); com o transporte parado corre livre. `Retrig` recomeça em cada nota nova (as legato não). `Envelope` toca uma vez por nota e fica no último ponto.
+* **PHASE** desloca o ponto de partida (0–360°). **DELAY** e **RISE** (ms, por nota) atrasam a entrada e fazem-na crescer. **SMOOTH** (ms) arredonda os saltos. **BIPOLAR**: desligado, a forma vai de 0 até à quantidade; ligado, metade para baixo e metade para cima.
+* **Destinos fixos**: cada LFO tem uma quantidade para cada um dos seus 30 destinos: Pitch (±24 st), Level, Harm, Timbre, Morph e Aux (±100 %) dos três osciladores, e Cutoff (±96 st), Res, Drive (±24 dB), Env (±96 st), Vel e Key Track dos dois filtros. Harm, Timbre, Morph e Aux só actuam nas ondas Plaits. Vários LFOs no mesmo destino somam-se.
+* As quantidades e as definições são parâmetros do Live (automatizáveis). As formas ficam guardadas com o set e com os presets.
 
-As fases de início de nota (Osc Phase) e o Vel Sens só contam no começo de cada nota, por isso não são destinos.
+O Vel Sens só conta no começo de cada nota, por isso não é um destino.
 
 ## Bell (EQ)
 Um filtro de pico (RBJ) no fim da cadeia, depois do filtro e do drive: `Bell Freq` (20 Hz–20 kHz),
@@ -166,14 +142,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | Osc | Wave | Moog / TB-303 / Juno-60 / SH-101 / MS-20, Saw / Square; 808 Sine; Sine | |
 | | Osc Level | −60 … +6 dB | |
 | | Sub Level | −60 … +6 dB | −60 = desligado (por defeito) |
-| | Osc 2 Level | −60 … +6 dB | cópia da onda do osc; −60 = desligado (por defeito) |
-| | Osc 2 Detune | Off, 4 Bars … 1/32 | batimento osc 1 / osc 2 sincronizado com o tempo do host |
-| | Osc 2 Beat | 0 … 100 % | onde cai o ponto mais forte do batimento dentro da divisão |
-| | Osc 2 Octave | on/off | on = osc 2 uma oitava acima |
-| | Osc 2 Tune | −24 … +24 st | altura do osc 2 em relação ao osc 1, em semitons e cents (casas decimais) |
-| | Osc 2 Wave | As Osc 1, as 12 ondas do MONO, os 24 modelos Plaits | As Osc 1 = cópia do osc 1, com os mesmos controlos Plaits |
-| | O1 / O2 Harmonics, Timbre, Morph, Aux | 0 … 100 % | controlos das ondas Plaits de cada oscilador |
-| | Osc 2 Sync | on/off | hard sync do osc 2 ao osc 1 |
+| | O1 Harmonics, Timbre, Morph, Aux | 0 … 100 % | controlos das ondas Plaits |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |
@@ -181,11 +150,12 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Glide | 0 … 2000 **ms** | só nas notas sobrepostas; em todas com `Glide Mode` em Always |
 | | Tune | ±24 st | |
 | | Velocity Sens | 0 … 100 % | |
+| Osc 2, Osc 3 | O2 / O3 Wave, Level, Phase, Tune, Vel Sens, Reset, Sub Level, Sub Wave, Harmonics, Timbre, Morph, Aux | como no osc 1 | Level por defeito −60 = desligado |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
 | | Amp Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 0 |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
-| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP) | ver "Filtros"; por defeito Moog 12 LP |
+| Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP), e Off | ver "Filtros"; por defeito Moog 12 LP |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12). Só conta com `Cutoff Hz` em Off |
 | | Cutoff Hz | Off, 5 Hz … 20 kHz | o cutoff em Hz, igual em todos os filtros. É o que o knob CUTOFF do device usa desde a 1.0.8, para a automação do Live mostrar Hz |
 | | Resonance | 0 … 100 % | por defeito 50 % |
@@ -193,6 +163,8 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Drive Position | Pre Filter / Post Filter | por defeito Post Filter |
 | | Filter Key Track | 0 … 100 % | 100 % = o cutoff segue a nota (referência G1) |
 | | Filter Env Amount | 0 … 96 st | quanto o envelope abre o cutoff acima do valor do knob (por defeito 48 st = 4 oitavas); com o cutoff no máximo não há nada para abrir |
+| Filtro 2 | F2 Mode, Cutoff, Resonance, Drive, Env, Vel, Key | como no filtro 1 (Cutoff 20 Hz … 20 kHz) | por defeito Off; usa o mesmo envelope |
+| | Filt Route | Serial / Parallel | em série o filtro 1 entra no 2; em paralelo somam-se. Um filtro em Off não muda nada |
 | Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |
 | | Filter Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 200 ms; o release só se ouve com Amp Release acima de 3 ms |
 | | Filter Attack Curve / Decay Curve | ±100 % | |
@@ -204,10 +176,6 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Mod A Curve / D Curve | ±100 % | |
 | | Mod Env Dst, Mod Env Amt | destino, ±100 % | por defeito Off e 50 % |
 | Saída | Output | −24 … +12 dB | |
-| Phase Seq | Phase Seq | on/off | o sequenciador dá a fase de arranque de cada nota |
-| | Seq Rate | Per Note, 1 Bar … 1/64 | duração de um passo; por defeito 1/16 |
-| | Seq Steps | 1 … 32 | número de passos; por defeito 16. Também a largura das lanes |
-| | Seq 01 … Seq 32 | 0 … 360° | fase de cada passo (no device guardadas com o set e os presets, sem automação) |
 | Unison | Unison | Off, Phase Lock, Detune, Drift, Beat Sync, Octaves, Fifths, Harmonics | por defeito Off |
 | | Uni Voices | 2 … 8 | com o osc 1 incluído |
 | | Uni Phase | 0 … 360° | ângulo de cada cópia para a seguinte |
@@ -218,10 +186,10 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Poly Voices | 2 … 8 | só em Poly; por defeito 8 |
 | | Spread | 0 … 100 % | acorde espalhado no estéreo; por defeito 0 |
 | | Glide Mode | Legato, Always | Always = todas as notas deslizam |
-| Mod matrix | LFO1/2 Shape, Rate, Retrig | | ver Mod matrix |
-| | Mod1 … Mod6 Src, Dst, Amt | origem, destino, ±100 % | por defeito Off |
-| Lanes | Lane1 … Lane3 Dst, Amt, Rate, Mode | destino, ±100 %, duração, Loop / Retrig / Once | por defeito Off |
-| | L1 … L3 P01 … P32 X, Y, C | −1 (sem ponto), 0 … 32 passos; 0 … 1; −1 … 1 | posição, altura e curva de cada ponto |
+| Mod matrix | Mod1 … Mod6 Src, Dst, Amt | origem, destino, ±100 % | por defeito Off |
+| LFO 1 … 8 (`L1` … `L8`) | Rate, Mode, Phase, Rise, Delay, Smooth, Bipolar | ver LFOs | por defeito 1 Bar, Sync, tudo o resto a 0 |
+| | O1 / O2 / O3 Pitch, Level, Harm, Timbre, Morph, Aux; F1 / F2 Cutoff, Reso, Drive, Env, Vel, Key | ±24 st, ±100 %, ±96 st, ±24 dB | quantidade para cada destino; por defeito 0 |
+| | P01 … P32 | número inteiro | os pontos da forma: 0 = sem ponto, senão 1 + x·2121 + y·21 + curva + 10 (x em 1/768 do ciclo, y em %, curva −10 … 10) |
 | Presets (plugin) | Save Slot | 1 … 32 | slot onde o Save Preset grava (não faz parte dos presets) |
 | | Save Preset | botão | guarda o som actual no Save Slot |
 
@@ -326,7 +294,7 @@ O VST3 passou os 47 testes do validador oficial da Steinberg (Linux).
 ## Knob do cutoff
 
 Desde a 1.0.8 o knob CUTOFF do device vai de 5 Hz a 20 kHz em todos os filtros, e a automação do Live mostra Hz (`Cutoff Hz`). As gamas abaixo são as do
-parâmetro `Cutoff` do plugin, que o device usava até à 1.0.7; os sons guardados são convertidos para os mesmos Hz.
+parâmetro `Cutoff` do plugin, que o device usava até à 1.0.7.
 Cada filtro usa a gama e a curva exponencial do knob/slider do original, por isso o centro do knob cai onde cai no hardware:
 
 | Filtro | 0 % | 50 % (centro) | 100 % | Fonte |
