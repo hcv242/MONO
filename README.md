@@ -74,16 +74,16 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   Em `Per Note` cada nota tocada avança um passo, a partir do passo 1 quando o transporte arranca. Parado não há posição da música, por isso avança também um passo por nota.
   As notas legato não reiniciam o oscilador, por isso não mudam de fase (mas em `Per Note` gastam o seu passo).
   No device, desenha as barras com o rato (saltos de 5°) ou escolhe um passo em STEP e escreve a fase exacta em PHASE. O menu PRESETS preenche os passos com um padrão (rampas, 0 180, Tresillo, Son Clave, Random…).
-* **Play Mode** (menu em baixo no módulo UNISON / PLAY): `Legato` (por defeito) e `Retrig` tocam uma nota de cada vez; `Poly` toca acordes.
+* **Play Mode** (menu do módulo PLAY): `Legato` (por defeito) e `Retrig` tocam uma nota de cada vez; `Poly` toca acordes.
   * `Retrig`: cada nota recomeça os envelopes e o oscilador, mesmo com teclas sobrepostas, e desliza a partir do pitch que se ouve. Ao largar a última tecla com outras em baixo, volta à anterior sem recomeçar.
   * `Poly`: até `Poly Voices` (2 a 8) notas. Cada tecla acaba a sua nota, com o seu release. Quando faltam vozes, sai primeiro a mais antiga das que já foram largadas, depois a mais antiga. A mesma tecla outra vez substitui a sua nota.
     Cada voz tem os seus envelopes, filtro, drive, osciladores (Plaits também), bend, pressão, slide e, com Retrig, LFOs e lanes. O nível não é compensado: um acorde soa mais alto do que uma nota. O CPU sobe com as vozes.
   * `Spread` (knob SPREAD, 0 … 100 %, só em `Poly`): espalha as notas do acorde no estéreo, por ordem de altura: a mais grave à esquerda, a do meio ao centro, a mais aguda à direita, as outras entre elas em passos iguais. A 100 % as pontas ficam só num lado. Uma nota sozinha fica ao centro.
     Contam as teclas em baixo. Uma nota nova reposiciona as outras (em cerca de 30 ms); largar uma tecla não mexe em nada.
-  * Botão GLIDE (`Glide Mode`): desligado, só deslizam as notas sobrepostas; ligado (`Always`), todas deslizam a partir da última nota, no tempo do knob GLIDE do OSC.
+  * Botão GLIDE ALL (`Glide Mode`): desligado, só deslizam as notas sobrepostas; ligado (`Always`), todas deslizam a partir da última nota, no tempo do knob GLIDE, no mesmo módulo.
 * **Legato e glide** (Play Mode `Legato`): uma nota tocada enquanto outra tecla ainda está em baixo
   não reinicia os envelopes nem o oscilador: o pitch desliza até à nova nota no tempo do knob `Glide` (0 = salto imediato).
-  Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide (com GLIDE ligado, deslizam).
+  Notas separadas (sem sobreposição) disparam sempre uma nota nova, sem glide (com GLIDE ALL ligado, deslizam).
   Ao largar a última tecla com outras ainda em baixo, volta (com glide) à anterior.
 * **MPE e pitch bend**: o device Max for Live vem com MPE ligado, por isso os envelopes de pitch por nota
   do Live (Note Expression > Pitch Bend nos clips) e os controladores MPE dobram a nota que está a tocar.

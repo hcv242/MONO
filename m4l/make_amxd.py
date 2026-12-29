@@ -37,7 +37,7 @@ NOFOCUS  = [0.0, 0.0, 0.0, 0.0]     # no focus frame when a control is clicked
 FONT = "Ableton Sans Bold"
 
 # ------------------------------------------------------------------ MONO parameters
-DX = 220           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
+DX = 315           # offset of the modules after OSC against the original layout (wider OSC, no TRANS module, OSC 2 and UNISON added)
 # name (must match the VST3 parameter name), min, max, default, taper (0 lin, 1 log, >1 pow), kind, extra
 WAVES = ["Moog Saw", "Moog Sqr", "TB-303 Saw", "TB-303 Sqr", "Juno-60 Saw", "Juno-60 Sqr", "SH-101 Saw", "SH-101 Sqr", "MS-20 Saw", "MS-20 Sqr", "808 Sine", "Sine"]   # plugin: Moog / TB-303 / Juno-60 Saw / Square
 # the Plaits models, same order as kPlaitsNames in the plugin
@@ -550,7 +550,7 @@ CAP2 = ROW2_Y + K - 5           # y of the second-row captions (same as knob cap
 NOT_IN_PRESETS = ["Note Delay", "Preset Slot"]   # device controls, not part of the sound (fold_module adds its buttons)
 BGPANEL = panel([0, 0, 100, H], BG)            # widened below, once all fold modules are known
 
-# 1 ── OSC: wave menu, LEVEL / TUNE / VEL over SUB / PHASE / GLIDE, toggles along the bottom
+# 1 ── OSC: wave menu, LEVEL / TUNE / VEL over SUB / PHASE, toggles along the bottom
 x = 4; w = 132
 O0, O1, O2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP
 section("OSC", x, w)
@@ -595,7 +595,6 @@ def swap_knobs(menu_id, first, own, plaits, moved=()):
         connect(sl, on, ms, 0); connect(ms, 0, tp, 0)
     for b in plaits: b["presentation_rect"] = [b["presentation_rect"][0] + SWAP_PARK] + list(b["presentation_rect"][1:])
 swap_knobs(km, len(WAVES) - 24, _shown(OWN_FIRST, PLAITS_FIRST), _shown(PLAITS_FIRST, len(boxes)))
-knob_at(O2, ROW2_Y, "Glide",         "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)                    # overlapping notes slide; with GLIDE on, all do
 # bottom row: sub wave (SQR / SINE), RESET (orange = restart at PHASE on every note, off = free running)
 KEY_Y = CAP2 + 12
 def _restyle(bid, **kw):
@@ -691,7 +690,7 @@ toggle("Osc 2 Sync", "Osc2 Sync", "SYNC", 0, [x + 68, KEY_Y, 58, 12], size=8.0, 
 # 1c ── UNISON: up to 7 copies of osc 1. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
 x = 276; w = 132
-section("UNISON / PLAY", x, w)
+section("UNISON", x, w)
 UNI_MODES = ["Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"]
 um = menu("Unison", "Unison", UNI_MODES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(um, len(UNI_MODES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
@@ -700,16 +699,21 @@ VST_NAMES.update({"Unison Voices": "Uni Voices", "Unison Phase": "Uni Phase", "U
 knob_at(x + 6,            ROW1_Y, "Unison Phase",  "Uni Phase", 0, 360, 60, 0, "PHASE", 9, "%.0f deg")
 knob_at(x + 6 + STEP,     ROW1_Y, "Unison Detune", "Uni Det", 0, 50, 12, 0, "DETUNE", 9, "%.0f ct")
 knob_at(x + 6 + 2 * STEP, ROW1_Y, "Unison Blend",  "Uni Blend", 0, 100, 100, 0, "BLEND", 5)
-label("VOICES", [x + 4, 110, 42, 13], size=8.5)
-menu("Unison Voices", "Uni Voices", [str(_n) for _n in range(2, 9)], 1, [x + 6, 123, 38, 17], fontsize=9.0)
-label("RATE", [x + 47, 110, 38, 13], size=8.5)
-menu("Unison Rate", "Uni Rate", DETUNES[1:], 2, [x + 47, 123, 38, 17], fontsize=9.0)
-# PLAY, along the bottom: how overlapping notes are played (same order as kPlayModeNames), the voices of Poly, and GLIDE:
-# off = only notes that overlap glide, on = every note does
-menu("Play Mode", "Play", ["Legato", "Retrig", "Poly"], 0, [x + 6, KEY_Y, 40, 12], fontsize=8.0)
-menu("Poly Voices", "Poly", ["%d Voices" % _n for _n in range(2, 9)], 6, [x + 48, KEY_Y, 44, 12], fontsize=8.0)
-knob_at(x + 6 + 2 * STEP, ROW2_Y, "Spread", "Spread", 0, 100, 0, 0, "SPREAD", 5)      # Poly: lowest note left, highest right
-toggle("Glide Mode", "Glide All", "GLIDE", 0, [x + 94, KEY_Y, 32, 12], size=8.0, offcolor=SLATE)
+label("VOICES", [x + 6, 110, 48, 13], size=8.5)
+menu("Unison Voices", "Uni Voices", [str(_n) for _n in range(2, 9)], 1, [x + 6, 123, 48, 17], fontsize=9.0)
+label("BEAT RATE", [x + 60, 110, 66, 13], size=8.5)
+menu("Unison Rate", "Uni Rate", DETUNES[1:], 2, [x + 60, 123, 66, 17], fontsize=9.0)
+
+# 1d ── PLAY: how overlapping notes are played (same order as kPlayModeNames), the voices of Poly, SPREAD (Poly: lowest note left,
+# highest right) and GLIDE. GLIDE ALL: off = only notes that overlap glide, on = every note does
+x = 412; w = 91
+section("PLAY", x, w)
+menu("Play Mode", "Play", ["Legato", "Retrig", "Poly"], 0, [x + 6, 29, w - 12, 17], fontsize=9.0)
+knob_at(x + 5,        ROW1_Y, "Glide",  "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)
+knob_at(x + 5 + STEP, ROW1_Y, "Spread", "Spread", 0, 100, 0, 0, "SPREAD", 5)
+label("POLY VOICES", [x + 6, 110, w - 12, 13], size=8.5)
+menu("Poly Voices", "Poly", ["%d Voices" % _n for _n in range(2, 9)], 6, [x + 6, 123, w - 12, 17], fontsize=9.0)
+toggle("Glide Mode", "Glide All", "GLIDE ALL", 0, [x + 6, KEY_Y, w - 12, 12], size=8.0, offcolor=SLATE)
 
 # 2 ── FILTER: model, slope and LP / BP / HP in one menu
 x = 192 + DX; w = 132
