@@ -237,7 +237,7 @@ DISC = 29          # black knob disc drawn behind the (transparent) live.dial ar
 # @defer 1 moves its output to the main thread).
 # Live sends automation up to about once per ms; without this, every step also computed, formatted and redrew the text. The value sent to the plugin is not limited.
 LABEL_MS = 50
-BAND = 3.5                                     # px, the coloured band of a modulated knob
+BAND = 5.5                                     # px, the coloured band of a modulated knob
 
 # the knobs that the matrix, the LFOs and the envelopes can move, in the order of kMeters in the plugin
 METER_KNOBS = ["Tune", "Osc Level dB", "O2 Level dB", "O2 Semi", "Sub Level dB", "O1 Harmonics", "O1 Timbre", "O1 Morph", "O1 Aux", "Osc Phase",
@@ -245,7 +245,7 @@ METER_KNOBS = ["Tune", "Osc Level dB", "O2 Level dB", "O2 Semi", "Sub Level dB",
                "Cutoff Hz", "Resonance", "Filter Drive", "Filter Env Amount", "Filter Key Track", "Filter Velocity",
                "F2 Cutoff", "F2 Resonance", "F2 Drive", "F2 Env", "F2 Key", "F2 Vel", "Drive", "Drive Tone", "Output", "Bell Gain"] + [
                "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch") for _n in ("Attack", "Decay", "Sustain", "Release")] + ["Pitch Env Depth", "O2 FM", "O2 X-Mod", "O2 AM"]
-METERS = {}                                    # name of the knob -> its orange needle and the band along the knob's edge
+METERS = {}                                    # name of the knob -> its band along the knob's edge (two slices), its orange needle, the knob, and its least, most and exponent
 
 def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None, whole=False):
     rx, ry, rw, rh = rect
@@ -257,12 +257,13 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
          "rounded": int(dsz), "border": 2, "bordercolor": KNOBRING,
          "bgcolor": KNOB, "bgfillcolor_type": "color", "bgfillcolor_color": KNOB})
     x, y = pslot()
-    if vst_name in METER_KNOBS:                # a band along the edge, from the start of the knob's travel to where the modulation has it: Max's own dial as a slice, its middle covered
+    if vst_name in METER_KNOBS:                # a band along the edge, from the knob's setting to where the modulation has it: Max's own dial, as
+        # a slice from the start of the travel to the higher of the two, a black one over it to the lower, and a black middle
         psz = dsz - 4                          # inside the disc's outline
-        pie = add({"maxclass": "dial", "varname": "Pie " + vst_name, "patching_rect": [x, y + 160, 40, 40], "presentation": 1,
-             "presentation_rect": [round(cx - psz / 2, 1), round(cy - psz / 2, 1), round(psz, 1), round(psz, 1)], "ignoreclick": 1,
+        pie, cover = [add({"maxclass": "dial", "varname": _q + vst_name, "patching_rect": [x, y + 160, 40, 40], "presentation": 1,
+             "presentation_rect": [round(cx - _z / 2, 1), round(cy - _z / 2, 1), round(_z, 1), round(_z, 1)], "ignoreclick": 1,
              "numinlets": 1, "numoutlets": 1, "outlettype": ["float"], "parameter_enable": 0, "mode": 2, "thickness": 100.0, "degrees": 270, "size": 100.0,
-             "bgcolor": NOFOCUS, "outlinecolor": NOFOCUS, "needlecolor": NOFOCUS})
+             "bgcolor": NOFOCUS, "outlinecolor": NOFOCUS, "needlecolor": _c}) for _q, _z, _c in (("Pie ", psz, NOFOCUS), ("Cover ", psz + 1, KNOB))]
         psz -= 2 * BAND
         panel([round(cx - psz / 2, 1), round(cy - psz / 2, 1), round(psz, 1), round(psz, 1)], KNOB); boxes[-1]["box"].update(background=0, shape=1, rounded=int(psz) + 1)
     d = add({"maxclass": "live.dial", "varname": vst_name,
@@ -284,7 +285,7 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
         connect(d, 0, src, 0)
     value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
     if vst_name in METER_KNOBS:                # a second needle over the first, orange: where the modulation has the knob (see METERS below)
-        METERS[vst_name] = (pie,) + (add({"maxclass": "live.dial", "varname": "Meter " + vst_name, "patching_rect": [x, y + 100, 44, 48], "presentation": 1,
+        METERS[vst_name] = (pie, cover, d, mn, mx, exponent) + (add({"maxclass": "live.dial", "varname": "Meter " + vst_name, "patching_rect": [x, y + 100, 44, 48], "presentation": 1,
              "presentation_rect": list(rect), "ignoreclick": 1, "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 0,
              "showname": 0, "shownumber": 0, "appearance": 0, "fontname": FONT, "fontsize": 9.0, "triangle": 0, "needlemode": 1,
              "activedialcolor": NOFOCUS, "dialcolor": NOFOCUS, "activefgdialcolor": NOFOCUS, "fgdialcolor": NOFOCUS,
@@ -1979,13 +1980,13 @@ for k in range(MHUES):
     for h, _t in enumerate(("expr $i1 / 169", "expr ($i1 / 13) % 13", "expr $i1 % 13")):
         _e = mobj(_t, -2500 + (k % 4) * 420 + h * 130, 290 + (k // 4) * 80, 120, outtype=["int"]); connect(_c, 0, _e, 0); MHD.append(_e)
 for g in range(MPAIRS):
-    _x, _y = (g % 12) * 420, 260 + (g // 12) * 500
+    _x, _y = (g % 12) * 420, 260 + (g // 12) * 520
     _e = mobj("expr ($i1 >> %d) & 1" % (g % 8), _x, _y, 100, outtype=["int"]); _s = mobj("sel 1", _x, _y + 25, 40, outs=2, outtype=["bang", ""]); _m = mmsg('get "Meter %02d"' % (g + 1), _x, _y + 50, 95)
     connect(MOUT, MPAIRS + g // 8, _e, 0); connect(_e, 0, _s, 0); connect(_s, 0, _m, 0); connect(_m, 0, VST, 0)
     _c = mobj("change %d" % (MROOM - 1), _x, _y + 80, 90, outs=3, outtype=["", "int", "int"]); connect(MOUT, g, _c, 0)
     for h in range(2):
         if 2 * g + h >= len(METER_KNOBS): continue
-        _pie, _n = METERS[METER_KNOBS[2 * g + h]]; _px = _x + h * 210
+        _pie, _cover, _knob, _mn, _mx, _ex, _n = METERS[METER_KNOBS[2 * g + h]]; _px = _x + h * 210
         _a = mobj("expr $i1 % 101" if h else "expr $i1 / 101", _px, _y + 110, 90, outtype=["int"]); _d = mobj("change 100", _px, _y + 135, 80, outs=3, outtype=["", "int", "int"]); _q = mobj("sel 100", _px, _y + 160, 50, outs=2, outtype=["bang", ""])
         _off = mmsg("0", _px, _y + 190, 30); _t = mobj("t i b", _px + 60, _y + 190, 50, outs=2, outtype=["int", "bang"]); _on = mmsg("1", _px + 120, _y + 215, 30)
         _f = mobj("change 0", _px, _y + 240, 60, outs=3, outtype=["", "int", "int"]); _w = mobj("sel 0 1", _px, _y + 265, 60, outs=3, outtype=["bang", "bang", ""])
@@ -1999,9 +2000,12 @@ for g in range(MPAIRS):
         connect(_c, 0, _a, 0); connect(_a, 0, _d, 0); connect(_d, 0, _q, 0); connect(_q, 0, _off, 0); connect(_q, 1, _t, 0); connect(_off, 0, _f, 0)
         connect(_t, 1, _on, 0); connect(_on, 0, _f, 0); connect(_f, 0, _w, 0); connect(_w, 0, _hide, 0); connect(_w, 1, _hi, 0); connect(_f, 0, _hv, 0); connect(_hide, 0, _n, 0); connect(_show, 0, _n, 0)
         _s0 = mmsg("needlecolor 0. 0. 0. 0.", _px, _y + 425, 90); _s1 = mmsg("needlecolor $1 $2 $3 0.9", _px + 100, _y + 425, 95)
-        _sp = mobj("prepend set", _px + 150, _y + 345, 50)
+       
+        for _k, (_o, _b) in enumerate((("max", _pie), ("min", _cover))):          # the setting is only kept here until the needle moves
+            _e = mobj("expr %s($i1\\, int(pow(max(0.\\, ($f2 - (%g)) / %g)\\, %g) * 99. + 0.5))" % (_o, _mn, _mx - _mn, 1.0 / _ex), _px + _k * 100, _y + 450, 95, ins=2, outtype=["int"]); _sp = mobj("prepend set", _px + _k * 100, _y + 475, 90)
+            connect(_t, 0, _e, 0); connect(_knob, 0, _e, 1); connect(_e, 0, _sp, 0); connect(_sp, 0, _b, 0)
         connect(_w, 0, _s0, 0); connect(_s0, 0, _pie, 0); connect(MHG, 2 * g + h, _s1, 0); connect(_s1, 0, _pie, 0)
-        connect(_t, 0, _sp, 0); connect(_sp, 0, _pie, 0)
+
         connect(_t, 0, _p, 0); connect(_p, 0, _r, 0); connect(_r, 0, _n, 0)
 
 # how the loading went: the plugin says it in its parameter "SFZ State" (SfzState), which is asked for while the wave is SFZ, first half a

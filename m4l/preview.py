@@ -38,8 +38,8 @@ for b in bx:
     if mc == 'panel' and b.get('shape') == 1:                                   # a knob's disc
         dr.ellipse([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
     elif mc == 'dial':
-        if "Meter " + b["varname"][4:] in METER_AT:
-            at, hue = METER_AT["Meter " + b["varname"][4:]]; dr.pieslice([x, y, x + w, y + h], 135, 135 + 270 * at, fill=tuple(int(.9 * p + .1 * q) for p, q in zip(hue, col(KN))))
+        if b["varname"].startswith("Pie ") and "Meter " + b["varname"][4:] in METER_AT:
+            at, hue = METER_AT["Meter " + b["varname"][4:]]; q = next(q for q in bx if q.get('varname') == b['varname'][4:])['saved_attribute_attributes']['valueof']; own = max(0, (q['parameter_initial'][0] - q['parameter_mmin']) / (q['parameter_mmax'] - q['parameter_mmin'])) ** (1 / q.get('parameter_exponent', 1)); dr.pieslice([x, y, x + w, y + h], 135 + 270 * min(own, at), 135 + 270 * max(own, at), fill=tuple(int(.9 * p + .1 * q) for p, q in zip(hue, col(KN))))
     elif mc == 'panel':
         dr.rounded_rectangle([x, y, x + w, y + h], radius=b.get('rounded', 0) * S, fill=col(b['bgcolor']),
                              outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
