@@ -100,6 +100,10 @@ struct PresetBank {
                 pos = next;
             }
             if (slots[s][pFilterMode] < float(kFiltModeCount)) slots[s][pFilterMode] += float(oldType * kFiltModeCount);
+            // up to 1.2.0 osc 2 had its semitones and cents apart
+            float& tune = slots[s][pOsc2Tune];
+            tune = std::max(-24.0f, std::min(24.0f, tune + slots[s][pOsc2Semi] + slots[s][pOsc2Cents] * 0.01f));
+            slots[s][pOsc2Semi] = slots[s][pOsc2Cents] = 0.0f;
             saved[s] = true;
         }
     }

@@ -154,6 +154,10 @@ int main()
     bool same = true; for (int i = 0; i < kParamCount; ++i) same = same && std::fabs(b2.slots[3][i] - (isPresetParam(i) ? e.params[i] : b2.slots[3][i])) < 1e-6f;
     report("preset_round_trip", same);
     b2.deserialize("1 seq_steps=32 seq_phase_20=90\n");
+    PresetBank b3; b3.deserialize("1 osc2_semi=7 osc2_cents=-25\n2 osc2_tune=3.5\n");
+    report("old_preset_semi_and_cents", b3.slots[0][pOsc2Tune] == 6.75f && b3.slots[0][pOsc2Semi] == 0 && b3.slots[1][pOsc2Tune] == 3.5f);
+    auto tuned = [&](float semi, float cents, float tune) { return play([&](Engine& e) { e.params[pOscLevel] = -60; e.params[pOsc2Level] = 0; e.params[pOsc2Semi] = semi; e.params[pOsc2Cents] = cents; e.params[pOsc2Tune] = tune; }); };
+    report("osc2_tune_same_as_before", diff(tuned(7, 0, 0), tuned(0, 0, 7)) == 0 && diff(tuned(-12, 25, 0), tuned(0, 0, -11.75f)) < 1e-3 && diff(tuned(0, 0, 0), tuned(0, 0, 0.5f)) > 0.1);
     report("old_preset_with_32_steps", b2.slots[0][pSeqSteps] == 16 && b2.slots[0][lanePoint(0, 1, 0)] == 16);
     printf(failures ? "%d FAILED\n" : "lanes: all tests passed\n", failures);
     return failures != 0;

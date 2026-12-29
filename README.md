@@ -47,8 +47,8 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   50 % = a meio (com RESET e o transporte parado, conta a partir do início da nota). Com `Off` não faz nada.
   `Osc 2 Octave` sobe o osc 2 uma oitava: corre a 2 × a frequência + o desafino, e bate contra o 2.º harmónico do osc 1 ao mesmo ritmo
   (nas ondas sem 2.º harmónico, os quadrados e os senos, o volume quase não pulsa: muda o timbre ao mesmo ritmo).
-  `Osc 2 Semi` (o knob SEMI, ao lado do LEVEL, −24 … +24 semitons, 0 por defeito) muda a altura do osc 2 em relação ao osc 1; o +1 OCT soma-lhe 12.
-  `Osc 2 Cents` (knob CENTS, −100 … +100) soma-lhe uma afinação fina. Com CENTS a 0, em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
+  `Osc 2 Tune` (o knob TUNE, −24 … +24 semitons, com os cents nas casas decimais: 7,25 = 7 semitons e 25 cents) muda a altura do osc 2 em relação ao osc 1; o +1 OCT soma-lhe 12.
+  Os botões +1 ST e -1 ST sobem e descem um semitom, 0 CT tira os cents. Até à 1.2.0 eram dois parâmetros, Osc 2 Semi e Osc 2 Cents, que os sets antigos convertem ao abrir. Sem cents, em 0, −12, +12 e +24 o osc 2 fica preso em fase ao osc 1 e o batimento segue o tempo (em −12 bate duas vezes por divisão, em +24 bate contra o
   4.º harmónico). Nos outros intervalos os dois não têm um ciclo comum: o desafino só soma esses Hz à altura do osc 2, sem pulsar com o tempo.
   Com RESET ligado, todas as notas começam iguais.
   `Osc 2 Sync` (botão SYNC) é hard sync: o osc 2 recomeça o ciclo sempre que o osc 1 completa o seu. A nota ouvida passa a ser a do osc 1, e SEMI / CENTS
@@ -160,11 +160,10 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Osc 2 Detune | Off, 4 Bars … 1/32 | batimento osc 1 / osc 2 sincronizado com o tempo do host |
 | | Osc 2 Beat | 0 … 100 % | onde cai o ponto mais forte do batimento dentro da divisão |
 | | Osc 2 Octave | on/off | on = osc 2 uma oitava acima |
-| | Osc 2 Semi | −24 … +24 st | altura do osc 2 em relação ao osc 1, em semitons |
+| | Osc 2 Tune | −24 … +24 st | altura do osc 2 em relação ao osc 1, em semitons e cents (casas decimais) |
 | | Osc 2 Wave | As Osc 1, as 12 ondas do MONO, os 24 modelos Plaits | As Osc 1 = cópia do osc 1, com os mesmos controlos Plaits |
 | | O1 / O2 Harmonics, Timbre, Morph, Aux | 0 … 100 % | controlos das ondas Plaits de cada oscilador |
 | | Osc 2 Sync | on/off | hard sync do osc 2 ao osc 1 |
-| | Osc 2 Cents | −100 … +100 ct | afinação fina do osc 2, somada ao Osc 2 Semi |
 | | Sub Wave | Square / Sine | uma oitava abaixo do oscilador; por defeito Sine |
 | | Phase Reset | on/off | off = corre livre (por defeito) |
 | | Ignore Note Off | on/off | botão 1-SHOT; on = o decay do amp acaba as notas (no plugin: `Ignore Off`, o último parâmetro) |

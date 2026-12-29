@@ -278,16 +278,17 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
         connect(ti, 1, frac, 0); connect(frac, 0, sp, 1)
         connect(ti, 0, whole, 0); connect(whole, 0, sp, 0)
         connect(sp, 0, lab, 0)
-    def dec1_signed(src, suffix):              # -x.y / x.y
+    def dec1_signed(src, suffix, n=10):        # -x.y / x.y; n = 100: two decimals
+        f = "%d.%d " if n == 10 else "%d.%02d "
         tf = o("t f f", outs=2)
-        A = o("expr int(abs($f1) * 10. + 0.5)")
-        S = o("expr ($f1 < 0.) && (int(abs($f1) * 10. + 0.5) > 0)")
+        A = o("expr int(abs($f1) * %d. + 0.5)" % n)
+        S = o("expr ($f1 < 0.) && (int(abs($f1) * %d. + 0.5) > 0)" % n)
         pk = o("pack 0 0", ins=2)              # A S
         tl = o("t l l l", outs=3)
-        ws = o("expr $i1 / 10 + 0 * $i2", ins=2); fr = o("expr $i1 % 10 + 0 * $i2", ins=2); sg = o("expr $i2 + 0 * $i1", ins=2)
+        ws = o("expr $i1 / %d + 0 * $i2" % n, ins=2); fr = o("expr $i1 %% %d + 0 * $i2" % n, ins=2); sg = o("expr $i2 + 0 * $i1", ins=2)
         p3 = o("pack 0 0 0", ins=3)            # S whole frac
         rt = o("route 0 1", outs=3, ins=2)
-        spp = o("sprintf set %d.%d " + suffix, ins=2); spn = o("sprintf set -%d.%d " + suffix, ins=2)
+        spp = o("sprintf set " + f + suffix, ins=2); spn = o("sprintf set -" + f + suffix, ins=2)
         connect(src, 0, tf, 0)
         connect(tf, 1, S, 0); connect(S, 0, pk, 1)
         connect(tf, 0, A, 0); connect(A, 0, pk, 0)
@@ -335,6 +336,8 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
         dec1_signed(dial, "dB")
     elif unitstyle == 5:
         integer(dial, "", appendsym="%")
+    elif unitstyle == 97:                      # semitones and cents
+        dec1_signed(dial, "st", 100)
     elif unitstyle == 7:
         integer(dial, "st")
     elif units and "ms" in units:              # < 10 ms: 0.5 ms / < 1 s: 335 ms / from 1 s: 3.7 s
@@ -514,8 +517,9 @@ def section(title, x, w):
     label(title, [x + 6, TOP + 1, w - 10, HEAD_H + 2], size=15.0, color=TITLE, just=0)
 
 def knob_at(x, y, name, short, mn, mx, init, taper, caption, unitstyle, units=None, exponent=1.0, size=K, vrange=None, capsize=8.5, **kw):
-    knob(name, short, mn, mx, init, taper, [x, y, size, size + 13], unitstyle, units, exponent, vrange=vrange, **kw)   # value text ~4 px under the disc   # taller box: value text sits below the disc
+    d = knob(name, short, mn, mx, init, taper, [x, y, size, size + 13], unitstyle, units, exponent, vrange=vrange, **kw)   # value text ~4 px under the disc   # taller box: value text sits below the disc
     label(caption, [x - 10, y + size - 5, size + 20, 13], size=capsize)   # just under the value text
+    return d
 
 MS = "%.1f ms"
 LEVEL_EXP = 0.13790          # -60..+6 dB level knob with 0 dB at the centre
@@ -662,8 +666,24 @@ stepper(wm2, len(WAVES) + 1, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
            "1/16", "1/16T", "1/32"]   # same order as kDetuneNames in the plugin
 level_knob(x + 6, ROW1_Y, "Osc 2 Level dB", "Osc2 Lvl", -60, "LEVEL")   # off by default
-knob_at(x + 6 + STEP, ROW1_Y, "Osc 2 Semi", "Osc2 Semi", -24, 24, 0, 0, "SEMI", 7, whole=True)   # whole semitones against osc 1
-knob_at(x + 6 + 2 * STEP, ROW1_Y, "Osc 2 Cents", "Osc2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
+# semitones against osc 1, the decimals are cents; the buttons go up or down a semitone and take the cents off
+O2TUNE = knob_at(x + 6 + STEP, ROW1_Y, "Osc 2 Tune", "Osc2 Tune", -24, 24, 0, 0, "TUNE", 97, saved_style=7)
+O2T = newobj("f 0.", 3000, 300, 40, ins=2, outtype=["float"])
+connect(O2TUNE, 0, O2T, 1)
+_o2g = newobj("gate 3", 3000, 360, 60, ins=2, outs=3)
+connect(O2T, 0, _o2g, 1)
+for _k, (_t, _e) in enumerate((("+1 ST", "expr min(24.\\, $f1 + 1.)"), ("-1 ST", "expr max(-24.\\, $f1 - 1.)"),
+                               ("0 CT", "expr int($f1 + 0.5 * (($f1 >= 0.) * 2 - 1)) * 1."))):
+    _b = add({"maxclass": "live.text", "mode": 0, "text": _t, "texton": _t, "patching_rect": [3000 + _k * 90, 200, 40, 18],
+              "presentation": 1, "presentation_rect": [x + 6 + 2 * STEP, ROW1_Y + 1 + _k * 15, 39, 13],
+              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0, "fontname": FONT, "fontsize": 8.0,
+              "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE, "textcolor": INK, "textoffcolor": INK,
+              "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})
+    _tb = newobj("t b b", 3000 + _k * 90, 230, 40, outs=2, outtype=["bang", "bang"])
+    _mg = message(str(_k + 1), 3040 + _k * 90, 260, 30)
+    _ex = newobj(_e, 3000 + _k * 200, 400, 190, outtype=["float"])
+    connect(_b, 0, _tb, 0); connect(_tb, 1, _mg, 0); connect(_mg, 0, _o2g, 0); connect(_tb, 0, O2T, 0)
+    connect(_o2g, _k, _ex, 0); connect(_ex, 0, O2TUNE, 0)
 knob_at(x + 6 + 3 * STEP, ROW1_Y, "Osc 2 Beat", "Beat", 0, 100, 0, 0, "BEAT", 5)
 for _q, (_n, _s, _d) in enumerate((("Harmonics", "HARM", 50), ("Timbre", "TIMBRE", 50), ("Morph", "MORPH", 50), ("Aux", "AUX", 0))):
     knob_at(x + 6 + _q * STEP, ROW2_Y, "O2 " + _n, "O2 " + _n[:5], 0, 100, _d, 0, _s, 5)
@@ -768,6 +788,32 @@ for _n, _none in OLD_NONE.items():
         connect(ft, 0, _md, 1); connect(_go, 2, _md, 0); connect(_md, 0, _cv, 1)
     connect(_go, 1, _cv, 0); connect(_cv, 0, _new, 0)
     connect(_go, 0, _no, 0); connect(_no, 0, _old, 0)
+
+# Up to 1.2.0 osc 2 had a control for its semitones and one for its cents. They live on in the same way; what an old set has
+# in them is added to Osc 2 Tune, which starts at 0 in such a set.
+OLD_TUNE = {"Osc 2 Semi": 0.01234567, "Osc 2 Cents": 0.01234567}
+for _n, _none in OLD_TUNE.items():
+    _ox, _oy = pslot()
+    _old = add({"maxclass": "live.numbox", "varname": _n, "patching_rect": [_ox, _oy, 44, 15],
+                "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
+                "saved_attribute_attributes": saved(_n, "Old " + _n, 0, -24 if _n == "Osc 2 Semi" else -100, 24 if _n == "Osc 2 Semi" else 100, _none, 1)})
+    boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
+    _tt = newobj("t f f", _ox, _oy + 20, 40, outs=2, outtype=["float", "float"])
+    _is = newobj("expr " + OLD_IS_SET % _none, _ox + 60, _oy + 40, 180)
+    _gt = newobj("gate", _ox, _oy + 60, 40, ins=2, outs=1)
+    _dl = newobj("deferlow", _ox, _oy + 80, 60)
+    _go = newobj("t b b f", _ox, _oy + 100, 50, outs=3, outtype=["bang", "bang", "float"])
+    _now = newobj("f 0.", _ox + 180, _oy + 100, 40, ins=2, outtype=["float"])
+    _cv = newobj("expr max(-24.\\, min(24.\\, $f1 + $f2 * %g))" % (1 if _n == "Osc 2 Semi" else 0.01), _ox + 60, _oy + 120, 200, ins=2, outtype=["float"])
+    _no = message(repr(_none), _ox, _oy + 120, 50)
+    connect(_old, 0, _tt, 0); connect(_tt, 1, _is, 0); connect(_is, 0, _gt, 0); connect(_tt, 0, _gt, 1)
+    connect(_gt, 0, _dl, 0); connect(_dl, 0, _go, 0)
+    connect(O2TUNE, 0, _now, 1)
+    connect(_go, 2, _cv, 1); connect(_go, 1, _now, 0); connect(_now, 0, _cv, 0); connect(_cv, 0, O2TUNE, 0)
+    connect(_go, 0, _no, 0); connect(_no, 0, _old, 0)
+# the plugin's own two are always 0 with this device
+_oz = message('"Osc 2 Semi" 0.5, "Osc 2 Cents" 0.5', 3000, 500, 200)
+connect(TRIG, 1, _oz, 0); connect(_oz, 0, VST, 0)
 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
 x = 328 + DX; w = 86
@@ -1400,7 +1446,9 @@ PRESET_ORDER = [
     # 1.1.0: Seq 17..32 above are unused since then
     "Lane %d %s" % (_l, _n) for _l in (1, 2, 3) for _n in ["Dest", "Amount", "Length", "Mode"] + ["P%02d" % _k for _k in range(1, 17)]] + [
     # 1.2.0
-    "Amp Sustain", "Amp Release", "Filter Sustain", "Filter Release", "Pitch Sustain", "Pitch Release"]
+    "Amp Sustain", "Amp Release", "Filter Sustain", "Filter Release", "Pitch Sustain", "Pitch Release",
+    # 1.2.1; "Osc 2 Semi" and "Osc 2 Cents" above are always OLD_TUNE since then
+    "Osc 2 Tune"]
 PRESET_FIRST = 41                              # number of values in the oldest saved presets
 _found = dict(VIRTUAL)
 for _b in boxes:
@@ -1610,14 +1658,14 @@ connect(RSITER, 0, RSPAD, 0); connect(RSPAD, 0, RSCUT, 0)
 RSNAME = pobj("zl slice 1", 230, 660, 70, ins=2, outs=2)
 RSVALS = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 230, 710, 600, ins=1, outs=NV)
 RSMERGE = pobj("expr $i1 + 9 * $i2 * ($i1 < 9)", 330, 735, 190, ins=2)
-RSBACK = pobj("pack " + " ".join(repr(OLD_NONE[_n]) if _n in OLD_NONE else "0" if i else "0." for _n, (_, _, i) in zip(PRESET_ORDER, _ctrls)), 230, 760, 600, ins=NV)
+RSBACK = pobj("pack " + " ".join(repr({**OLD_NONE, **OLD_TUNE}[_n]) if _n in OLD_NONE or _n in OLD_TUNE else "0" if i else "0." for _n, (_, _, i) in zip(PRESET_ORDER, _ctrls)), 230, 760, 600, ins=NV)
 RSWHOLE = pobj("zl join", 230, 785, 60, ins=2, outs=2)
 connect(RSCUT, 0, RSNAME, 0); connect(RSNAME, 1, RSVALS, 0); connect(RSNAME, 0, RSWHOLE, 0)
 _fm, _ot = PRESET_ORDER.index("Filter Mode"), PRESET_ORDER.index("Filter Type")
 for k in range(NV):                            # unpack goes from right to left: Filter Type arrives before Filter Mode
     if k == _ot: connect(RSVALS, k, RSMERGE, 1)
     elif k == _fm: connect(RSVALS, k, RSMERGE, 0); connect(RSMERGE, 0, RSBACK, k)
-    elif PRESET_ORDER[k] in OLD_NONE or PRESET_ORDER[k] in OLD_NEW.values(): pass
+    elif PRESET_ORDER[k] in OLD_NONE or PRESET_ORDER[k] in OLD_NEW.values() or PRESET_ORDER[k] in OLD_TUNE or PRESET_ORDER[k] == "Osc 2 Tune": pass
     elif PRESET_ORDER[k] == "Seq Steps":       # up to 32 before 1.1.0
         _st = pobj("expr min($i1\\, %d)" % SEQ_STEPS, 560, 735, 120, outtype=["int"])
         connect(RSVALS, k, _st, 0); connect(_st, 0, RSBACK, k)
@@ -1641,6 +1689,11 @@ for _k, (_n, _none) in enumerate(OLD_NONE.items()):
         _cv = pobj(GAIN_DB, _cx + 60, 760, 250)
         connect(RSVALS, _io, _t2, 0)
     connect(_t2, 1, _cv, 0); connect(_cv, 0, _pick, 1); connect(_t2, 0, _pick, 0)
+# semitones and cents up to 1.2.0: into Osc 2 Tune (from right to left: the tune, the cents, then the semitones, which set it off)
+_s, _c = OLD_IS_SET % OLD_TUNE["Osc 2 Semi"], (OLD_IS_SET % OLD_TUNE["Osc 2 Cents"]).replace("$f1", "$f2")
+_pick = pobj("expr max(-24.\\, min(24.\\, (%s) * $f1 + (%s) * $f2 * 0.01 + (1 - (%s)) * (1 - (%s)) * $f3))" % (_s, _c, _s, _c), 2220, 785, 500, ins=3, outtype=["float"])
+for _q, _n in enumerate(("Osc 2 Semi", "Osc 2 Cents", "Osc 2 Tune")): connect(RSVALS, PRESET_ORDER.index(_n), _pick, _q)
+connect(_pick, 0, RSBACK, PRESET_ORDER.index("Osc 2 Tune"))
 connect(RSBACK, 0, RSWHOLE, 1); connect(RSWHOLE, 0, RSCH, 0)
 connect(RSCH, 1, RSJOIN, 1)
 connect(RSCH, 0, RSACC, 0); connect(RSACC, 0, RSINC, 0); connect(RSINC, 0, RSACC, 1); connect(RSINC, 0, RSJOIN, 0)

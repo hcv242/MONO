@@ -60,8 +60,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pMod4Src, pMod4Dst, pMod4Amt, pMod5Src, pMod5Dst, pMod5Amt, pMod6Src, pMod6Dst, pMod6Amt,
     // UNISON, with pUniMode above
     pUniVoices, pUniPhase, pUniDetune, pUniRate, pUniBlend,
-    pOsc2Semi,         // OSC 2: osc 2's pitch against osc 1 in semitones (Osc 2 Octave adds 12)
-    pOsc2Cents,        // OSC 2: and this many cents
+    pOsc2Semi,         // up to 1.2.0 osc 2's pitch was a parameter for semitones and one for cents. Both are hidden and only
+    pOsc2Cents,        // keep old songs in tune: they add to pOsc2Tune until that is set
     pOsc2Sync,         // OSC 2: hard sync, osc 2 starts its cycle again with every cycle of osc 1
     pCutoffHz,         // FILTER: the cutoff in Hz, the same range for every filter (what the device sends since 1.0.8).
                        // At its minimum (Off) Cutoff sets it, a position on the panel knob of the chosen filter's original
@@ -72,6 +72,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pLane1Dst, pLaneSettingsLast = pLane1Dst + 4 * 3 - 1,
     pLanePoint1, pLanePointLast = pLanePoint1 + 3 * 16 * 3 - 1,
     pAmpSustain, pAmpRelease, pFSustain, pFRelease, pPSustain, pPRelease,   // ENVELOPES, with pAmpAttack above
+    pOsc2Tune,         // OSC 2: osc 2's pitch against osc 1 in semitones, with decimals for the cents (Osc 2 Octave adds 12)
     kParamCount
 };
 static constexpr int kSeqMaxSteps = 16;
@@ -395,6 +396,7 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "fenv_release", "Flt Release",       "ms", 0, 10000, 200,  3, false },
     { "penv_sustain", "Pit Sustain",       "%",  0, 100, 0,      0, false },
     { "penv_release", "Pit Release",       "ms", 0, 5000, 60,    3, false },
+    { "osc2_tune",    "Osc 2 Tune",        "st", -24, 24, 0,     0, false },   // OSC 2
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -2020,8 +2022,9 @@ public:
         const float tOsc = dbToGain(params[pOscLevel]);
         const float tSub = dbToGain(params[pSubLevel]);
         const float tOsc2 = dbToGain(params[pOsc2Level]);
-        const int osc2Semi = std::clamp(int(std::lround(params[pOsc2Semi])), -24, 24) + (params[pOsc2Octave] > 0.5f ? 12 : 0);
-        const double osc2Cents = params[pOsc2Cents];
+        const double osc2Tune = double(params[pOsc2Tune]) + params[pOsc2Semi] + params[pOsc2Cents] * 0.01;
+        const double osc2Cents = (osc2Tune - double(std::lround(osc2Tune))) * 100.0;
+        const int osc2Semi = int(std::lround(osc2Tune)) + (params[pOsc2Octave] > 0.5f ? 12 : 0);
         const bool osc2Octaves = osc2Semi % 12 == 0 && std::fabs(osc2Cents) < 0.05;   // whole octaves keep an exact ratio to osc 1
         const double osc2Ratio = osc2Octaves ? std::ldexp(1.0, osc2Semi / 12) : mm::exp2((osc2Semi + osc2Cents * 0.01) / 12.0);
         // sync: osc 2's pitch glides over 5 ms. Turning sync on or off during a note fades osc 2 out and in again.
@@ -2308,7 +2311,7 @@ public:
                         }
                         o = (o + sum * k.osc) * v.uniNorm;
                     }
-                    // osc 2: the same wave, beatHz above osc 1's pitch + Osc 2 Semi and Osc 2 Cents (follows glide, pitch envelope and
+                    // osc 2: the same wave, beatHz above osc 1's pitch + Osc 2 Tune (follows glide, pitch envelope and
                     // the 808 drop). One octave up it runs at 2 x hz + beatHz and beats against osc 1's 2nd harmonic at
                     // the same rate. In unison and at -12, +12, +24 and +36 its cycle is locked to osc 1's; at the other
                     // intervals there is no common cycle, so it starts with osc 1 and runs on at its own pitch.

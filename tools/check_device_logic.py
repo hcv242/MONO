@@ -57,7 +57,7 @@ class Sim:
                 out(k, "bang" if kinds[k] == "b" else [int(m[0])] if kinds[k] == "i" else m)
         elif op == "gate":
             if inlet == 0: st["open"] = num()
-            elif st.get("open", a[1] if len(a) > 1 else 0): out(0, m)
+            elif st.get("open", a[1] if len(a) > 1 else 0): out(st.get("open", 1) - 1, m)
         elif op == "expr":
             v = st.setdefault("v", [0] * 9)
             if m != "bang": v[inlet:inlet + len(m)] = m
@@ -76,7 +76,8 @@ class Sim:
         elif op == "pack":
             v = st.setdefault("v", list(a)); v[inlet] = num()
             if inlet == 0: out(0, list(v))
-        elif op == "deferlow": out(0, m)
+        elif op in ("deferlow", "qlim"): out(0, m)
+        elif op in ("sprintf", "route", "split"): pass      # the text under a knob
         elif op in ("uzi", "-", "coll"): pass               # rebuilds the menus: not looked at here
         elif op == "prepend": out(0, a + m)
         elif op == "+": out(0, [num() + a[0]])
@@ -126,8 +127,9 @@ def knob_hz(mode, p):                                       # cutoffKnobHz in Mo
 gain_db = lambda g: max(-60.0, 20 * math.log10(max(g, 1e-6)))
 def near(a, b): return len(a) == len(b) and all(x == y if isinstance(x, str) or isinstance(y, str) else abs(x - y) <= 1e-6 * max(1, abs(y)) for x, y in zip(a, b))
 sim = Sim(set(coll))
-# every length released so far (1.0.1, 1.0.3 .. 1.0.9, 1.1.0), and this one
-lengths = [len(defaults), 183, 123, 114, 108, 107, 101, 77, 76, FIRST]
+# every length released so far (1.0.1, 1.0.3 .. 1.0.9, 1.1.0, 1.2.0), and this one
+lengths = [len(defaults), 189, 183, 123, 114, 108, 107, 101, 77, 76, FIRST]
+SEMI, CENTS, TUNE, NO_TUNE = 107, 108, 189, 0.01234567   # osc 2's semitones and cents, one value since 1.2.1
 STEPS = 43                                                 # Seq Steps: up to 32 before 1.1.0, 16 since
 for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer and back
     data = [["P%d" % s] + [s * 1000 + k for k in range(nv)] for s in range(32)]
@@ -135,6 +137,10 @@ for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer
         d[1 + MODE] = s % 9 if s < 27 else s - 5
         if nv > TYPE: d[1 + TYPE] = s // 9 if s < 27 else 0
         for k in OLD: d[1 + k] = OLD[k] if nv >= UNITS_NV else s * 100 / 31 if k == 15 else s * 2 / 31
+        if nv > TUNE: d[1 + SEMI] = d[1 + CENTS] = NO_TUNE; d[1 + TUNE] = s - 10.25
+        else:
+            if nv > SEMI: d[1 + SEMI] = s % 25 - 12
+            if nv > CENTS: d[1 + CENTS] = 3 * s - 40
     sim.got = []
     sim.out(pattr, 0, sum(data, []))
     got = {m[0]: m[1:] for _, _, m in sim.got if len(m) > 1}
@@ -143,6 +149,9 @@ for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer
         if w[1 + MODE] < 9: w[1 + MODE] += 9 * w[1 + TYPE]
         w[1 + TYPE] = 0
         w[1 + STEPS] = min(w[1 + STEPS], 16)
+        if SEMI < nv <= TUNE:
+            w[1 + TUNE] = w[1 + SEMI] + (w[1 + CENTS] * 0.01 if nv > CENTS else 0)
+            w[1 + SEMI] = w[1 + CENTS] = NO_TUNE
         if nv < UNITS_NV:
             for k, n in NEW.items():
                 w[1 + n] = knob_hz(w[1 + MODE], w[1 + k] * 0.01) if k == 15 else gain_db(w[1 + k])
@@ -182,6 +191,25 @@ for name, new, olds in (("Cutoff", "Cutoff Hz", (0.0, 25.0, 61.5, 100.0)), ("Osc
             if [g[0] for g in got] != [w[0] for w in want] or not all(near(g[1], w[1]) for g, w in zip(got, want)):
                 bad.append("old %s %g with filter %d gives %s" % (name, v, mode, got))
 print("old Cutoff and level values convert to Hz and dB")
+
+# ---- a set from 1.0.7 .. 1.2.0: semitones and cents, in either order, become Osc 2 Tune; a new set's say nothing
+semi, cents, tune = named("Osc 2 Semi"), named("Osc 2 Cents"), named("Osc 2 Tune")
+for s, c, want in ((7, 25, 7.25), (-12, 0, -12), (0, -30, -0.3), (5, None, 5), (None, None, 0), (24, 100, 24)):
+    for order in ((semi, cents), (cents, semi)):
+        sim = Sim({semi, cents, tune, find(is_text("vst~"))}); now = 0
+        for o in order:
+            v = s if o == semi else c
+            sim.got = []; sim.out(o, 0, [NO_TUNE if v is None else v])
+            for i, _, m in list(sim.got):
+                if i == tune: now = m[0]; sim.out(tune, 0, [now])
+            if v is not None and (o, 0, [NO_TUNE]) not in sim.got: bad.append("old osc 2 pitch isn't taken away")
+        if abs(now - want) > 1e-6: bad.append("old semitones %s and cents %s give %g" % (s, c, now))
+# ---- the buttons beside Osc 2 Tune
+sim = Sim({tune, find(is_text("vst~"))}); now = -3.4
+for text, want in (("+1 ST", -2.4), ("0 CT", -2), ("-1 ST", -3), ("0 CT", -3)):
+    sim.out(tune, 0, [now]); sim.got = []; sim.out(find(lambda b: b.get("text") == text and b["maxclass"] == "live.text"), 0, "bang")
+    now = [m[0] for i, _, m in sim.got if i == tune][0]
+    if abs(now - want) > 1e-6: bad.append("%s gives %g, not %g" % (text, now, want))
 
 # ---- every control shows its own unit in Live's automation: nothing but these may be a bare number
 for b in box.values():

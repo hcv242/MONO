@@ -45,7 +45,7 @@ protected:
         p.ranges.taper = info.taper;   // knob taper (see tools/patch_dpf.py)
         if (info.taper == 1.0f) p.hints |= kParameterIsLogarithmic;
         // bell freq / Q are fixed (300 Hz, Q 1) in the device: hide them from hosts too
-        if (index == pBellFreq || index == pBellQ) p.hints |= kParameterIsHidden;
+        if (index == pBellFreq || index == pBellQ || index == pOsc2Semi || index == pOsc2Cents) p.hints |= kParameterIsHidden;
 
         auto setEnum = [&](int count, auto labelFn) {
             ParameterEnumerationValue* const v = new ParameterEnumerationValue[count];
@@ -123,6 +123,8 @@ protected:
     float getParameterValue(uint32_t index) const override { return fEngine.params[index]; }
     void setParameterValue(uint32_t index, float value) override
     {
+        // the first change of Osc 2 Tune takes over from the two parameters it replaced
+        if (index == pOsc2Tune && value != fEngine.params[index]) fEngine.params[pOsc2Semi] = fEngine.params[pOsc2Cents] = 0.0f;
         fEngine.params[index] = value;
         if (index == pSavePreset && value > 0.5f)
             fPresets.store(int(fEngine.params[pSaveSlot] + 0.5f) - 1, fEngine.params);
