@@ -551,10 +551,11 @@ TOP, PANEL_H, HEAD_H = 3, 163, 21
 K = 39            # knob box size
 STEP = 41
 
-def section(title, x, w):
+def section(title, x, w, bar=None):
+    """bar: the colour of the title bar, with dark letters on it; without one it is the dark bar with light letters"""
     panel([x, TOP, w, PANEL_H], BODY, border=2, bordercolor=BORDER, rounded=4)
-    panel([x + 2, TOP + 2, w - 4, HEAD_H], HEADER)
-    label(title, [x + 6, TOP + 1, w - 10, HEAD_H + 2], size=15.0, color=TITLE, just=0)
+    panel([x + 2, TOP + 2, w - 4, HEAD_H], bar or HEADER)
+    label(title, [x + 6, TOP + 1, w - 10, HEAD_H + 2], size=15.0, color=INK if bar else TITLE, just=0)
 
 def knob_at(x, y, name, short, mn, mx, init, taper, caption, unitstyle, units=None, exponent=1.0, size=K, vrange=None, capsize=8.5, **kw):
     d = knob(name, short, mn, mx, init, taper, [x, y, size, size + 13], unitstyle, units, exponent, vrange=vrange, **kw)   # value text ~4 px under the disc   # taller box: value text sits below the disc
@@ -688,7 +689,7 @@ def at_home(bs): return [(b, list(b["presentation_rect"])) for b in bs]
 x = 4; w = 132
 O0, O1, O2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP
 KEY_Y = CAP2 + 12
-section("", x, w)
+section("", x, w, ENV_HUES[2])
 OTAB = page_tab("Osc Tab", "Osc Tab", ["OSC1", "OSC2"], [x + 5, 7, 66, 16])
 _a = len(boxes)
 WAVEM = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
@@ -714,7 +715,7 @@ SFBTN = add({"maxclass": "live.text", "varname": "SFZ Load", "mode": 0, "text": 
              "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})
 SFSTAT = label("NO FILE", [O2 - 5, ROW2_Y + K - 14, 50, 13], size=8.0)
 _e = len(boxes)
-SFNAME = label("", [x + 73, TOP + 5, w - 77, 13], size=8.0, color=hexc("B9B5A6"), just=2)
+SFNAME = label("", [x + 73, TOP + 5, w - 77, 13], size=8.0, color=INK, just=2)
 _own, _pl, _sf = at_home(shown(_b, _c)), at_home(shown(_c, _d)), at_home(shown(_d, _e))
 _g = len(boxes)
 # 1-SHOT (orange = key releases are ignored: the amp envelope's decay ends each note)
@@ -765,7 +766,7 @@ DETUNES = ["Off", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1
 # 1c ── UNISON: up to 7 copies of osc 1, and as many of osc 2. PHASE is the angle from each copy to the next; DETUNE works in the Detune and
 # Drift modes, RATE in Beat Sync. The menu has the same order as kUniModeNames in the plugin.
 x = 140; w = 132
-section("UNISON", x, w)
+section("UNISON", x, w, ENV_HUES[0])
 UNI_MODES = ["Off", "Phase Lock", "Detune", "Drift", "Beat Sync", "Octaves", "Fifths", "Harmonics"]
 um = menu("Unison", "Unison", UNI_MODES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(um, len(UNI_MODES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
@@ -782,7 +783,7 @@ menu("Unison Rate", "Uni Rate", DETUNES[1:], 2, [x + 60, 123, 66, 17], fontsize=
 # 1d ── PLAY: how overlapping notes are played (same order as kPlayModeNames), the voices of Poly, SPREAD (Poly: lowest note left,
 # highest right) and GLIDE. GLIDE ALL: off = only notes that overlap glide, on = every note does
 x = 276; w = 91
-section("PLAY", x, w)
+section("PLAY", x, w, ENV_HUES[3])
 menu("Play Mode", "Play", ["Legato", "Retrig", "Poly"], 0, [x + 6, 29, w - 12, 17], fontsize=9.0)
 knob_at(x + 5,        ROW1_Y, "Glide",  "Glide", 0, 2000, 0, 3, "GLIDE", 9, MS, 3.0)
 knob_at(x + 5 + STEP, ROW1_Y, "Spread", "Spread", 0, 100, 0, 0, "SPREAD", 5)
@@ -793,7 +794,7 @@ toggle("Glide Mode", "Glide All", "GLIDE ALL", 0, [x + 6, KEY_Y, w - 12, 12], si
 # 2 ── FILTER: two filters with the same controls, one tab each; model, slope and LP / BP / HP in one menu
 x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
-section("FILTER", x, w)
+section("FILTER", x, w, ENV_HUES[1])
 FMODELS = ["Moog 12", "Moog 24", "TB-303", "TB-303 JC", "Juno-60 12", "Juno-60 24", "Juno-106", "SH-101", "MS-20"]   # grouped by machine
 FTYPES = ["Off"] + [m + " " + t for t in ("LP", "BP", "HP") for m in FMODELS] + [
          "Flanger +", "Flanger -", "Phaser 4", "Phaser 8", "Comb +", "Comb -", "Vowel Low", "Vowel High", "Notch", "Peak", "Ring Mod", "Bitcrush", "Disperser"]
@@ -822,7 +823,7 @@ cycle_box("Filter Route", "Flt Route", ["Serial", "Parallel"], ["SERIAL: 1 INTO 
 # 3 ── DRIVE (own module): knob on top, type and position menus below
 section("PRESET", PRESET_X, PW)                 # what is in it comes further down, with the preset code
 x = 328 + DX; w = DRIVE_W
-section("DRIVE", x, w)
+section("DRIVE", x, w, ENV_HUES[0])
 dt = menu("Drive Type", "DrvType", ["Tanh", "Diode", "Tube", "Tape", "Fuzz", "Scream", "Trafo", "Hard", "Fold", "Rect", "Decapitator"], 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(dt, 11, [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 knob_at(x + (w - K) / 2.0, ROW1_Y, "Drive", "Drive", 0, 36, 0, 0, "DRIVE", 4)
@@ -857,7 +858,7 @@ for opt in range(2):
 # 5 ── OUT module: VOL over REMOVE MUD, phase in the header
 x = OUT_X; w = 68
 OK_ = x + (w - K) / 2.0
-section("OUT", x, w)
+section("OUT", x, w, ENV_HUES[2])
 knob_at(OK_, ROW1_Y, "Output", "Vol", -24, 12, 0, 0, "VOL", 4)
 phase_button("Output Phase", "OPhase", x + 45, 9.5)
 # bell fixed at the plugin defaults (300 Hz, Q 1); only the cut depth is exposed
