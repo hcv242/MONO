@@ -62,7 +62,7 @@ class Device:
         pos = lambda i: self.box[i]["patching_rect"]
         for c in self.W.values(): c.sort(key=lambda t: (-pos(t[0])[0], -pos(t[0])[1], -t[1]))     # Max: right to left, then bottom to top
         self.S = {}; self.Q = []; self.now = 0; self.vst = []; self.coll = {}; self.depth = 0; self.width = self.P["devicewidth"]; self.menu = {}
-        self.reply = {}; self.dialog = None                  # what the plugin answers to "get", by name (0..1); the file chosen in the dialog
+        self.asked = 0; self.reply = {}; self.dialog = None                  # what the plugin answers to "get", by name (0..1); the file chosen in the dialog
         self.at = {n: list(self.box[i]["presentation_rect"]) for n, i in self.name.items() if self.box[i].get("presentation")}
         self.T = {}; stored = stored or {}
         for i, b in self.box.items():
@@ -101,7 +101,9 @@ class Device:
         b = self.box[i]; mc = b["maxclass"]; s = self.S.setdefault(i, {}); out = lambda o, v: self.out(i, o, v)
         first = lambda: m[0]
         if mc in LIVE:
-            if "valueof" not in b.get("saved_attribute_attributes", {}): return
+            if "valueof" not in b.get("saved_attribute_attributes", {}):
+                if m != "bang": s[m[0]] = m[1:]; s["n"] = s.get("n", 0) + 1            # an orange needle
+                return
             v = b["saved_attribute_attributes"]["valueof"]; quiet = m != "bang" and m[0] == "set"
             x = (1 - s["v"] if mc == "live.text" and b.get("mode") == 1 else s["v"]) if m == "bang" else m[1] if quiet else m[0]
             if "parameter_enum" in v: lo, hi = 0, len(v["parameter_enum"]) - 1
@@ -131,7 +133,7 @@ class Device:
         if mc != "newobj": return
         t = self.T[i]; op = t[0]
         if op == "vst~":
-            if m[0] == "get": m[1] in self.reply and out(3, [77, self.reply[m[1]]])
+            if m[0] == "get": self.asked += 1; m[1] in self.reply and out(3, [77, self.reply[m[1]]])
             else: self.vst.append(m)
         elif op == "t":
             for k in range(len(t) - 2, -1, -1):
@@ -250,7 +252,7 @@ class Device:
             elif k == "iter":
                 for q in range(0, len(m), a): out(0, m[q:q + a])
             else: raise SystemExit("not simulated: " + b["text"])
-        elif op in ("append", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
+        elif op in ("qmetro", "append", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
         else: raise SystemExit("not simulated: " + b["text"])
 
 class Plugin:

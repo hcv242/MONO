@@ -200,6 +200,48 @@ longs = [b["saved_attribute_attributes"]["valueof"]["parameter_longname"] for b 
 if len(set(longs)) != len(longs): bad.append("a Live name is used twice")
 if len(new.name) != sum("varname" in b for b in box.values()): bad.append("a scripting name is used twice")
 
+# ---- the orange needles: the plugin's own numbers, its list against the device's, and nothing but the drawing changes
+import os, tempfile
+with tempfile.TemporaryDirectory() as t:
+    open(t + "/m.cpp", "w").write('#include "%s"\n#include <cstdio>\nusing namespace mono; int main() { for (int i = 0; i < kMeterCount; ++i) { const ParamInfo& q = kParamInfo[kMeters[i].param]; const float x = kMeters[i].param == pF2Cutoff || kMeters[i].param == pCutoffHz ? 900.0f : q.min + 0.3f * (q.max - q.min); std::printf("%%s\\t%%.9g\\t%%.9g\\n", q.name, x, meterPlace(i, x)); } }' % os.path.abspath("plugins/MONO/MonoDSP.hpp"))
+    subprocess.check_call([os.environ.get("CXX", "g++"), "-std=c++17", "-O0", "-w", "-c", "-o", t + "/m.o", t + "/m.cpp"]); subprocess.check_call([os.environ.get("CXX", "g++"), "-std=c++17", "-O0", "-w", "-c", "-o", t + "/d.o", "plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp"])
+    pl_o = "build/pl.o" if os.path.exists("build/pl.o") else t + "/pl.o"
+    if pl_o != "build/pl.o": subprocess.check_call([os.environ.get("CXX", "g++"), "-std=c++17", "-O1", "-w", "-Iplugins/MONO/eurorack", "-c", "-o", pl_o, "plugins/MONO/MonoPlaits.cpp"])
+    subprocess.check_call([os.environ.get("CXX", "g++"), "-o", t + "/m", t + "/m.o", t + "/d.o", pl_o]); rows = [l.split("\t") for l in subprocess.check_output([t + "/m"], text=True).splitlines()]
+s_ = src[src.index("METER_KNOBS = ["):]; exec(s_[:s_.index("METERS = {}")], env); MK = env["METER_KNOBS"]; env2 = {}
+exec(src[src.index("VST_NAMES = {"):src.index("def wire_param")], env2)
+for q in re.findall(r"VST_NAMES\.update\((\{[^%]*?\})\)", src): env2["VST_NAMES"].update(eval(q))
+if len(MK) != len(rows): bad.append("%d needles, %d in the plugin" % (len(MK), len(rows)))
+d = Device(P).start(); d.flush()
+for n, (p, x, at) in zip(MK, rows):
+    v = box[d.name[n]]["saved_attribute_attributes"]["valueof"]
+    if env2["VST_NAMES"].get(n, n) != p: bad.append("the needle of %s is the plugin's %s" % (n, p))
+    here = (float(x) - v["parameter_mmin"]) / (v["parameter_mmax"] - v["parameter_mmin"])
+    if abs(max(0, here) ** (1 / v.get("parameter_exponent", 1)) - float(at)) > 1e-3: bad.append("%s is drawn at %.4f, its needle at %s" % (n, max(0, here) ** (1 / v.get("parameter_exponent", 1)), at))
+METRO = d.find("qmetro 40")[0]; R = 101 * 101; TOP = 27 * R - 1
+def meters(d, at):
+    """at: needle -> 0..99. What the plugin would answer, then one round of asking"""
+    bits = [0] * 3
+    for g in range(24):
+        a, b = at.get(2 * g, 100), at.get(2 * g + 1, 100); d.reply["Meter %02d" % (g + 1)] = (g * R + a * 101 + b) / TOP
+        if a < 100 or b < 100 or g in lately: bits[g // 8] |= 1 << g % 8
+    for k in range(3): d.reply["Meters %d" % (k + 1)] = ((24 + k) * R + bits[k]) / TOP
+    lately.clear(); lately.update(k // 2 for k in at); d.asked = 0; d.out(METRO, 0, "bang")
+lately = set(); d.take(); before = {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}
+needle = lambda n: d.S.get(d.name["Meter " + MK[n]], {})
+def lit(n): return needle(n).get("activeneedlecolor", [0] * 4)[3] == 1
+meters(d, {}); asks = [d.asked]
+for at in ({k: (k * 13) % 100 for k in range(len(MK))}, {0: 0, 15: 99}, {15: 50, 16: 7}, {}, {43: 1}):
+    meters(d, at); asks.append(d.asked)
+    for n in range(len(MK)):
+        if lit(n) != (n in at) or (n in at and abs(needle(n)["rawfloat"][0] - at[n] / 99) > 1e-6): bad.append("needles %s: %s reads %s" % (at, MK[n], needle(n)))
+if asks[0] != 3 or asks[2] > 27 or asks[3] > 8: bad.append("asks the plugin %s times" % asks)
+n0 = needle(43).get("n"); meters(d, {43: 1})
+if needle(43).get("n") != n0: bad.append("a needle that stands still is drawn again")
+d.flush()
+if d.take() or before != {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {})}: bad.append("the needles change a control or send something")
+print("orange needles: %d, %s questions a round" % (len(MK), asks))
+
 # ---- what is in view, in every combination of open panels and in turn every tab
 width0 = P["devicewidth"]; d = Device(P).start()
 btn = sorted((n for n in d.name if n.endswith(" Open")), key=lambda n: box[d.name[n]]["presentation_rect"][0])
@@ -218,7 +260,11 @@ def view():
     r = dict(fixed); r.update({d.name[n]: v for n, v in d.at.items()})
     return {i: v for i, v in r.items() if v[0] < d.width}
 def look(what):
-    v = view(); c = [(i, q) for i, q in v.items() if box[i]["maxclass"] in KINDS]
+    v = view()
+    for n, i in d.name.items():                                              # every orange needle is where its knob is
+        if n.startswith("Meter ") and v.get(i) != v.get(d.name[n[6:]]): bad.append("%s: %s is at %s, the knob at %s" % (what, n, v.get(i), v.get(d.name[n[6:]])))
+    v = {i: q for i, q in v.items() if not box[i].get("varname", "").startswith("Meter ")}
+    c = [(i, q) for i, q in v.items() if box[i]["maxclass"] in KINDS]
     for i, q in v.items():
         if box[i]["maxclass"] in ("live.comment", "panel"): continue          # a caption's box is wider than its text
         if q[0] < 0 or q[0] + q[2] > d.width + .01 or q[1] < 0 or q[1] + q[3] > 169.01: bad.append("%s: %s sticks out at %s" % (what, box[i].get("varname", box[i].get("text")), q))
@@ -244,7 +290,7 @@ def expect(st, wave, flt, env, lfo, osc=0):
         for n in names:
             if (n in v) != bool(yes): bad.append("%s: %s is %s view" % (what, n, "not in" if yes else "in"))
     one = osc == 0; must(["Wave", "Osc Level dB", "Tune", "Ignore Note Off"], one); must(OWN, one and not 12 <= wave < 36); must(["O1 " + n for n in ("Harmonics", "Timbre", "Morph", "Aux")], one and 12 <= wave < 36); must(["SFZ Load"], one and wave == 36)
-    must(["O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync"], not one)
+    must(["O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync", "O2 FM", "O2 X-Mod", "O2 AM"], not one)
     must(F1, flt == 0); must(F2, flt == 1); must(["Filter Tab", "Osc Tab"], True)
     for k, e in enumerate(ENVS): must([e + " Attack", e + " Release"], st[0] and k == env)
     must(["Mod %d Amount" % k for k in range(1, 7)], st[1])

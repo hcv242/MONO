@@ -137,6 +137,17 @@ else:
     v.write_text(t)
     print("commands: patched", v)
 
+# ---- MONO_OUTPUT_PATCH (VST3): a host that asks for an output parameter (SFZ State, the meters) gets its value as it is now, not the one of
+# the last report, which a host may not have taken
+t = v.read_text()
+if "MONO_OUTPUT_PATCH" in t:
+    print("outputs: already patched")
+else:
+    old = "        return _getNormalizedParameterValue(index, fCachedParameterValues[kVst3InternalParameterBaseCount + index]);\n"
+    if t.count(old) != 1: sys.exit("patch_dpf: DPF changed, can't find getParameterNormalized")
+    v.write_text(t.replace(old, "        if (fPlugin.isParameterOutput(index))      // MONO_OUTPUT_PATCH\n            return _getNormalizedParameterValue(index, fPlugin.getParameterValue(index));\n\n" + old))
+    print("outputs: patched", v)
+
 p = pathlib.Path(sys.argv[1]) / "distrho" / "DistrhoDetails.hpp"
 s = p.read_text()
 if "MONO_TAPER_PATCH" in s:

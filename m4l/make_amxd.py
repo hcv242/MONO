@@ -27,8 +27,6 @@ INK      = hexc("1C1C1C")
 SLATE    = hexc("8FA3B6")
 SLATE_HI = hexc("A9BACA")
 ORANGE   = hexc("F4A24C")
-YELLOW   = hexc("FFE135")
-MUSTARD  = hexc("C2A83E")   # the same yellow, dimmed: a closed panel's button
 DARKBTN  = hexc("454545")
 KNOB     = hexc("151515")
 KNOBRING = hexc("5C5C58")   # grey outline of the knob disc
@@ -237,6 +235,14 @@ DISC = 29          # black knob disc drawn behind the (transparent) live.dial ar
 # Live sends automation up to about once per ms; without this, every step also computed, formatted and redrew the text. The value sent to the plugin is not limited.
 LABEL_MS = 50
 
+# the knobs that the matrix, the LFOs and the envelopes can move, in the order of kMeters in the plugin
+METER_KNOBS = ["Tune", "Osc Level dB", "O2 Level dB", "O2 Semi", "Sub Level dB", "O1 Harmonics", "O1 Timbre", "O1 Morph", "O1 Aux", "Osc Phase",
+               "Unison Phase", "Unison Detune", "Unison Blend", "Glide", "Spread",
+               "Cutoff Hz", "Resonance", "Filter Drive", "Filter Env Amount", "Filter Key Track", "Filter Velocity",
+               "F2 Cutoff", "F2 Resonance", "F2 Drive", "F2 Env", "F2 Key", "F2 Vel", "Drive", "Drive Tone", "Output", "Bell Gain"] + [
+               "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch") for _n in ("Attack", "Decay", "Sustain", "Release")] + ["Pitch Env Depth", "O2 FM", "O2 X-Mod", "O2 AM"]
+METERS = {}                                    # name of the knob -> its orange needle
+
 def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None, whole=False):
     rx, ry, rw, rh = rect
     cx, cy = rx + rw / 2.0, ry + 12.5 * rw / 39.0
@@ -265,6 +271,12 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
         src = newobj("qlim %d @defer 1" % LABEL_MS, x + 130, y, 60, ins=2, outs=1)
         connect(d, 0, src, 0)
     value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
+    if vst_name in METER_KNOBS:                # a second needle over the first, orange: where the modulation has the knob (see METERS below)
+        METERS[vst_name] = add({"maxclass": "live.dial", "varname": "Meter " + vst_name, "patching_rect": [x, y + 100, 44, 48], "presentation": 1,
+             "presentation_rect": list(rect), "ignoreclick": 1, "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 0,
+             "showname": 0, "shownumber": 0, "appearance": 0, "fontname": FONT, "fontsize": 9.0, "triangle": 0, "needlemode": 1,
+             "activedialcolor": NOFOCUS, "dialcolor": NOFOCUS, "activefgdialcolor": NOFOCUS, "fgdialcolor": NOFOCUS,
+             "activeneedlecolor": NOFOCUS, "needlecolor": NOFOCUS, "textcolor": NOFOCUS, "focusbordercolor": NOFOCUS})
     return d
 
 def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
@@ -643,7 +655,7 @@ def page_tab(longname, short, items, rect, size=9.5):
 def at_home(bs): return [(b, list(b["presentation_rect"])) for b in bs]
 
 # 1 ── OSC1 and OSC2, one tab each; the tabs are the title. OSC2 plays what OSC1 plays (shape, knobs, unison) and has only a level, a
-# tuning above OSC1's and hard sync to OSC1. OSC1: wave menu, LEVEL / TUNE / VEL over SUB / PHASE, toggles along the bottom. While the wave is one of the Plaits models
+# tuning above OSC1's, hard sync to OSC1, FM, X-MOD and AM. OSC1: wave menu, LEVEL / TUNE / VEL over SUB / PHASE, toggles along the bottom. While the wave is one of the Plaits models
 # ("P ..."), its four controls take the places of three knobs and the empty one: HARM for VEL, TIMBRE for SUB, MORPH for PHASE, and
 # AUX. The three keep their values and go on working out of sight. While it is SFZ, the empty place has the button that loads a
 # file, the title bar shows the file's name, and PHASE (where in the samples a note starts) is called START.
@@ -686,9 +698,11 @@ _f = len(boxes)
 level_knob(O0, ROW1_Y, "O2 Level dB", "O2 Level", -60, "LEVEL")
 knob_at(O1, ROW1_Y, "O2 Semi", "O2 Semi", -12, 12, 0, 0, "SEMI", 9, "%.0f st", whole=True)
 knob_at(O2, ROW1_Y, "O2 Cents", "O2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
-toggle("O2 Sync", "O2 Sync", "SYNC TO OSC1", 0, [x + 6, ROW2_Y + 5, w - 12, 18], size=9.0, offcolor=SLATE)
-label("SHAPE, KNOBS AND UNISON", [x + 4, ROW2_Y + 31, w - 8, 12], size=7.5, color=hexc("5A5A56"))
-label("ARE THE ONES OF OSC1", [x + 4, ROW2_Y + 41, w - 8, 12], size=7.5, color=hexc("5A5A56"))
+label("SHAPE, KNOBS AND UNISON OF OSC1", [x + 2, 31, w - 4, 12], size=7.0, color=hexc("5A5A56"))
+knob_at(O0, ROW2_Y, "O2 FM", "O2 FM", 0, 100, 0, 0, "FM", 5)                 # osc 1 moves osc 2's frequency
+knob_at(O1, ROW2_Y, "O2 X-Mod", "O2 XMod", 0, 100, 0, 0, "X-MOD", 5)         # osc 2 moves osc 1's, also with LEVEL at -inf
+knob_at(O2, ROW2_Y, "O2 AM", "O2 AM", 0, 100, 0, 0, "AM", 5)                 # osc 1 moves osc 2's level
+toggle("O2 Sync", "O2 Sync", "SYNC TO OSC1", 0, [x + 6, KEY_Y, w - 12, 12], size=8.0, offcolor=SLATE)
 _two = at_home(shown(_f))
 WAVE_SFZ = WAVES.index("SFZ")
 chooser([OTAB, WAVEM], "($i1 == 0) * (1 + ($i2 >= %d) + ($i2 == %d))" % (WAVES.index("P VA + Filter"), WAVE_SFZ),
@@ -843,7 +857,7 @@ def fold_module(text, longname, shortname, width):
              "patching_rect": [20 + k * 160, 700, 30, 40], "presentation": 1, "presentation_rect": [bx, by, bw, bh],
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1,
              "fontname": FONT, "fontsize": 9.5,
-             "bgcolor": MUSTARD, "activebgcolor": MUSTARD, "bgoncolor": YELLOW, "activebgoncolor": YELLOW,   # yellow; bright = open
+             "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,   # orange = open, as every button that is on
              "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
              "bordercolor": BORDER, "focusbordercolor": NOFOCUS, "rounded": 0,
              "saved_attribute_attributes": {"valueof": {"parameter_longname": longname, "parameter_shortname": shortname,
@@ -906,7 +920,7 @@ MOD_DESTS = ["Off", "Pitch", "Osc Level", "Sub Level", "Cutoff", "Resonance", "F
              "Filter Key", "Filter Vel", "Mud", "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
              "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve", "Amp Sustain", "Amp Release", "Flt Sustain",
              "Flt Release", "Pit Sustain", "Pit Release", "Spread", "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel", "Wave",
-             "Osc 2 Level", "Osc 2 Tune"]
+             "Osc 2 Level", "Osc 2 Tune", "Osc 2 FM", "Osc X-Mod", "Osc 2 AM"]
 
 # 4 ── ENVELOPES (amp / filter / pitch / mod), one tab each
 w = 176
@@ -1421,7 +1435,8 @@ V3_ORDER = [                                   # 1.9.0, kept in the pattr "prese
     "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch", "Mod") for _n in ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve")] + [
     "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")]
 PRESET_ORDER = [_n for _n in V3_ORDER if _n != "Phase Reset"] + [     # since 1.10.0 a part of Osc Phase
-    "O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync"]           # 1.16.0
+    "O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync",           # 1.16.0
+    "O2 FM", "O2 X-Mod", "O2 AM"]                              # 1.17.0
 PRESET_FIRST = 90                              # number of values in the oldest presets of this kind
 # The list of 1.6.0 to 1.8.0 (kept in the pattr "presetdata2"): it had two more oscillators, which are left out, and other lists of
 # filters and destinations.
@@ -1894,6 +1909,43 @@ connect(SFBYTES, 0, SFPAD, 0); connect(SFPAD, 0, SFCUT, 0); connect(SFCUT, 0, SF
 for k in range(SFZ_BYTES // 2):
     _p = sobj('prepend "SFZ %03d"' % k, 160 + (k % 10) * 120, 565 + (k // 10) * 25, 110)
     connect(SFU, k, _p, 0); connect(_p, 0, VST, 0)
+# ---- METERS: the orange needles. 25 times a second the device asks the plugin which knobs are being moved ("Meters 1..3", bits), and then only for
+# those ("Meter 01..24": two needles each, 0..99 for the knob's travel, 100 = not to be seen). Every answer has its own number in its higher
+# digits. Only what is drawn changes: no control gets a value, so nothing reaches Live's parameters, automation or undo history.
+MROOM, MPAIRS, MMASKS = 101 * 101, 24, 3
+MN = MPAIRS + MMASKS
+if set(METERS) != set(METER_KNOBS): sys.exit("a meter has no knob: %s" % sorted(set(METER_KNOBS) ^ set(METERS)))
+MX, MY = 30000, 700
+def mobj(text, dx, dy, w=110, ins=1, outs=1, outtype=None): return newobj(text, MX + dx, MY + dy, w, ins=ins, outs=outs, outtype=outtype)
+def mmsg(text, dx, dy, w=110): return message(text, MX + dx, MY + dy, w)
+MDEL = mobj("delay 2000", 0, 0, 70, ins=2, outtype=["bang"]); MONE = mmsg("1", 0, 25, 30); MMET = mobj("qmetro 40", 0, 50, 70, ins=2, outtype=["bang"])
+connect(THIS, 0, MDEL, 0); connect(MDEL, 0, MONE, 0); connect(MONE, 0, MMET, 0)
+MGATE = mobj("gate 1 1", 400, 50, 60, ins=2)      # closed while SFZ State is asked for, which answers from the same outlet
+MREV = mobj("zl rev", 400, 75, 50, ins=2, outs=2); MNTH = mobj("zl nth 1", 400, 100, 60, ins=2, outs=2)
+MINT = mobj("expr int($f1 * %d. + 0.5)" % (MN * MROOM - 1), 400, 125, 180, outtype=["int"]); MTT = mobj("t i i", 400, 150, 50, outs=2, outtype=["int", "int"])
+MWHO = mobj("expr $i1 / %d + 1" % MROOM, 520, 175, 120, outtype=["int"]); MVAL = mobj("expr $i1 %% %d" % MROOM, 400, 175, 120, outtype=["int"])
+MOUT = mobj("gate %d 0" % MN, 400, 200, 600, ins=2, outs=MN)
+connect(VST, 3, MGATE, 1); connect(MGATE, 0, MREV, 0); connect(MREV, 0, MNTH, 0); connect(MNTH, 0, MINT, 0); connect(MINT, 0, MTT, 0)
+connect(MTT, 1, MWHO, 0); connect(MWHO, 0, MOUT, 0); connect(MTT, 0, MVAL, 0); connect(MVAL, 0, MOUT, 1)
+for k in range(MMASKS):
+    _m = mmsg('get "Meters %d"' % (k + 1), k * 100, 80, 95); connect(MMET, 0, _m, 0); connect(_m, 0, VST, 0)
+for g in range(MPAIRS):
+    _x, _y = (g % 12) * 420, 260 + (g // 12) * 420
+    _e = mobj("expr ($i1 >> %d) & 1" % (g % 8), _x, _y, 100, outtype=["int"]); _s = mobj("sel 1", _x, _y + 25, 40, outs=2, outtype=["bang", ""]); _m = mmsg('get "Meter %02d"' % (g + 1), _x, _y + 50, 95)
+    connect(MOUT, MPAIRS + g // 8, _e, 0); connect(_e, 0, _s, 0); connect(_s, 0, _m, 0); connect(_m, 0, VST, 0)
+    _c = mobj("change %d" % (MROOM - 1), _x, _y + 80, 90, outs=3, outtype=["", "int", "int"]); connect(MOUT, g, _c, 0)
+    for h in range(2):
+        if 2 * g + h >= len(METER_KNOBS): continue
+        _n = METERS[METER_KNOBS[2 * g + h]]; _px = _x + h * 210
+        _a = mobj("expr $i1 % 101" if h else "expr $i1 / 101", _px, _y + 110, 90, outtype=["int"]); _d = mobj("change 100", _px, _y + 135, 80, outs=3, outtype=["", "int", "int"]); _q = mobj("sel 100", _px, _y + 160, 50, outs=2, outtype=["bang", ""])
+        _off = mmsg("0", _px, _y + 190, 30); _t = mobj("t i b", _px + 60, _y + 190, 50, outs=2, outtype=["int", "bang"]); _on = mmsg("1", _px + 120, _y + 215, 30)
+        _f = mobj("change 0", _px, _y + 240, 60, outs=3, outtype=["", "int", "int"]); _w = mobj("sel 0 1", _px, _y + 265, 60, outs=3, outtype=["bang", "bang", ""])
+        _hide = mmsg("activeneedlecolor 0. 0. 0. 0., needlecolor 0. 0. 0. 0.", _px, _y + 290, 95); _show = mmsg("activeneedlecolor %g %g %g 1., needlecolor %g %g %g 1." % (tuple(ORANGE[:3]) * 2), _px + 100, _y + 290, 95)
+        _p = mobj("expr $i1 / 99.", _px + 60, _y + 320, 90); _r = mobj("prepend rawfloat", _px + 60, _y + 345, 100)
+        connect(_c, 0, _a, 0); connect(_a, 0, _d, 0); connect(_d, 0, _q, 0); connect(_q, 0, _off, 0); connect(_q, 1, _t, 0); connect(_off, 0, _f, 0)
+        connect(_t, 1, _on, 0); connect(_on, 0, _f, 0); connect(_f, 0, _w, 0); connect(_w, 0, _hide, 0); connect(_w, 1, _show, 0); connect(_hide, 0, _n, 0); connect(_show, 0, _n, 0)
+        connect(_t, 0, _p, 0); connect(_p, 0, _r, 0); connect(_r, 0, _n, 0)
+
 # how the loading went: the plugin says it in its parameter "SFZ State" (SfzState), which is asked for while the wave is SFZ, first half a
 # second after something changed and then again as long as it is loading. vst~ answers from its fifth outlet from the right.
 SFW = sobj("== %d" % WAVE_SFZ, 700, 0, 50, ins=2, outtype=["int"]); SFWT = sobj("t b i", 700, 25, 40, outs=2, outtype=["bang", "int"]); SFQG = sobj("gate 1 0", 700, 60, 60, ins=2)
@@ -1904,7 +1956,7 @@ SFRG = sobj("gate 1 0", 700, 235, 60, ins=2); SFRV = sobj("zl rev", 700, 260, 50
 SFST = sobj("expr int($f1 * 2000000. + 0.5)", 700, 310, 180, outtype=["int"])
 connect(WAVEM, 0, SFW, 0); connect(SFW, 0, SFWT, 0); connect(SFWT, 1, SFQG, 0); connect(SFWT, 0, SFQG, 1); connect(SFTT, 0, SFQG, 1)
 connect(SFQG, 0, SFQT, 0); connect(SFQT, 1, SFQ0, 0); connect(SFQ0, 0, SFQN, 1); connect(SFQT, 0, SFQD, 0); connect(SFQD, 0, SFQF, 0); connect(SFQF, 0, SFQ3, 0)
-connect(SFQ3, 2, SFQON, 0); connect(SFQON, 0, SFRG, 0); connect(SFQ3, 1, SFASK, 0); connect(SFASK, 0, VST, 0); connect(SFQ3, 0, SFQOFF, 0); connect(SFQOFF, 0, SFRG, 0)
+connect(SFQ3, 2, SFQON, 0); connect(SFQON, 0, SFRG, 0); SFQM0 = smsg("0", 840, 210, 30); SFQM1 = smsg("1", 880, 210, 30); connect(SFQ3, 2, SFQM0, 0); connect(SFQM0, 0, MGATE, 0); connect(SFQ3, 0, SFQM1, 0); connect(SFQM1, 0, MGATE, 0); connect(SFQ3, 1, SFASK, 0); connect(SFASK, 0, VST, 0); connect(SFQ3, 0, SFQOFF, 0); connect(SFQOFF, 0, SFRG, 0)
 connect(VST, 3, SFRG, 1); connect(SFRG, 0, SFRV, 0); connect(SFRV, 0, SFRN, 0); connect(SFRN, 0, SFST, 0)
 # 0 nothing, 1 loading, 2 not found, 3 no samples in it, 4 all there, 5 some missing, 6 all there but no copy could be kept
 SFSTT = sobj("t i i i", 700, 335, 50, outs=3, outtype=["int"] * 3)

@@ -9,10 +9,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from maxsim import Device, LIVE, load
 src, out = sys.argv[1], sys.argv[2]
 P = load(src); D = Device(P).start()
+METER_AT = {}
 for a in sys.argv[3:]:
     if a == "all":
         for n in list(D.name):
             if n.endswith(" Open"): D.set(n, 1)
+    elif a.startswith("Meter "): n, v = a.split("="); METER_AT[n] = float(v)
     elif a.startswith("Shape="): D.out([i for i, b in D.box.items() if (b.get("items") or [""])[0] == "SHAPES"][0], 0, [int(a[6:])])
     else: n, v = a.split("="); D.set(n, float(v) if "." in v else int(v))
     D.flush()
@@ -39,6 +41,11 @@ for b in bx:
         j = b.get('textjustification', 1)
         tw = dr.textlength(b['text'], font=F(b['fontsize'] * 0.92))
         ptext(b['text'], x + (w - tw if j == 2 else 0), y + 2 * S, w, b['fontsize'] * 0.92, col(b['textcolor']), min(j, 1) if j != 2 else 0)
+    elif mc == 'live.dial' and b.get('varname', '').startswith('Meter '):      # an orange needle: "Meter Cutoff Hz=0.7" shows it there
+        at = METER_AT.get(b['varname'])
+        if at is not None:
+            ang = math.radians(-135 + 270 * at); cx = x + w / 2; cy = y + 12.5 * w / 39.0; r = 11.5 * w / 39.0
+            dr.line([cx, cy, cx + math.sin(ang) * r * 0.85, cy - math.cos(ang) * r * 0.85], fill=(244, 162, 76), width=2 * S)
     elif mc == 'live.dial':
         r = min(w, h - 10 * S) / 2 * 0.86; cx = x + w / 2; cy = y + r + S
         if b['activedialcolor'][3] > 0:

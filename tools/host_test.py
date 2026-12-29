@@ -34,4 +34,11 @@ check("the knob works after it", near(knob(0.6), mid))
 write(1)
 for _ in range(8): level()                                               # the end never comes
 check("they come back if the end is lost", near(knob(1.0), full))
+# both channels: Spread puts the notes of a chord on their sides, and without it they are the same
+def chord():
+    x = p([Message("note_on", note=n, velocity=100, time=0) for n in (40, 52, 64)] + [Message("note_off", note=n, time=.39) for n in (40, 52, 64)], duration=.4, sample_rate=48000, num_channels=2, reset=False)
+    return float(np.abs(x[0] - x[1]).max() / np.abs(x).max())
+par["Play Mode"].raw_value = 1.0; same = chord(); par["Spread"].raw_value = 1.0; chord(); wide = chord()
+print("%-44s %s" % ("Spread is heard in the plugin", "ok" if same < 1e-6 and wide > 0.1 else "FAIL (%.4f, %.4f)" % (same, wide)))
+if not (same < 1e-6 and wide > 0.1): bad.append("spread")
 sys.exit(1 if bad else 0)

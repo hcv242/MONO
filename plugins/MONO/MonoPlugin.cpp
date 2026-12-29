@@ -119,6 +119,7 @@ protected:
         if (index >= pSfzFirst && index <= pSfzLast) p.hints |= kParameterIsHidden;      // the device writes them
         if (index == pSongDelay || index == pPresetWrite || index == pPresetLoad) p.hints |= kParameterIsHidden;
         if (index == pSfzState) p.hints = kParameterIsInteger | kParameterIsOutput;
+        if (index >= pMeterFirst && index <= pMeterLast) p.hints = kParameterIsInteger | kParameterIsOutput | kParameterIsHidden;
         if (index >= pMod1Src && index <= pMod6Amt)
         {
             const int field = (index - pMod1Src) % 3;   // source, destination, amount
@@ -131,7 +132,7 @@ protected:
     float getParameterValue(uint32_t index) const override { return fDevice.hold && isPresetParam(int(index)) ? fDevice.last[index] : fEngine.params[index]; }
     void setParameterValue(uint32_t index, float value) override
     {
-        if (index == pSfzState) return;
+        if (index == pSfzState || (index >= pMeterFirst && index <= pMeterLast)) return;
         if (index == pPresetWrite)
         {
             const auto w = fDevice.write(int(value + 0.5f));
@@ -226,7 +227,7 @@ protected:
             else if (status == 0xB0 && ev.size >= 3)
                 fEngine.controlChange(ch, ev.data[1], ev.data[2]);
         }
-        std::memcpy(R, L, sizeof(float) * frames);
+        fMeters.passed(frames / getSampleRate(), fEngine, fEngine.params);
     }
 
 private:
@@ -325,6 +326,7 @@ private:
     }
 
     DevicePresets fDevice;
+    Meters fMeters;
     std::atomic<const Loaded*> fSlotFile[kPresetCount] = {};    // the presets' files, once they are loaded
     std::atomic<int> fSlotsWritten{0};
     Engine fEngine;

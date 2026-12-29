@@ -13,9 +13,9 @@ for n, _ in params:
     if len(n) > 12: bad.append("plugin name longer than 12 characters: %r" % n)
 if len(info) != len(params): bad.append("duplicate plugin parameter names")
 d = Device()
-sent = {t[1] for t in d.T.values() if t[0] == "prepend" and len(t) == 2 and t[1] not in ("set", "0", "xyc", "midievent", "clickadd", "setwidth", "snap2grid", "latency", "lineto")}
+sent = {t[1] for t in d.T.values() if t[0] == "prepend" and len(t) == 2 and t[1] not in ("set", "0", "xyc", "midievent", "clickadd", "setwidth", "snap2grid", "latency", "lineto", "rawfloat")}
 for n in sorted(sent - set(info)): bad.append("device sends a name the plugin doesn't have: %r" % n)
-for n in sorted(set(info) - sent - {"Save Slot", "Save Preset", "Cutoff", "Bell Freq", "Bell Q", "SFZ State"} - {q for q in info if q.startswith("MONO ")}): bad.append("the device has no control for %r" % n)
+for n in sorted(set(info) - sent - {"Save Slot", "Save Preset", "Cutoff", "Bell Freq", "Bell Q", "SFZ State"} - {q for q in info if q.startswith(("MONO ", "Meter"))}): bad.append("the device has no control for %r" % n)
 print("%d plugin parameters, %d sent by the device" % (len(params), len(sent)))
 
 d.start(); start = {}

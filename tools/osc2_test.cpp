@@ -111,5 +111,45 @@ int main()
         const Buf a = play(with(kWaveSfz, -60, 0, 0), 0.4), b = play(with(kWaveSfz, -60), 0.4, { 45 }, [](Engine& e) { e.params[pO2Level] = -12; });
         double d = 0; for (size_t i = a.size() - 4000; i < a.size(); ++i) d = std::max(d, std::fabs(2.0 * a[i] - b[i])); std::snprintf(t, sizeof t, "%.5f", d); report("sfz_comes_up_in_step", d < 2e-3, t);
     }
+    // FM and X-MOD with sines: the levels of the sidebands are Bessel functions of the index, 8 x the knob's square. AM: half its depth on each side
+    const auto fx = [](Set base, float fm, float xmod, float am) { return Set([=](Engine& e) { base(e); e.params[pO2Fm] = fm; e.params[pO2Xmod] = xmod; e.params[pO2Am] = am; }); };
+    {
+        const double bessel[6] = { 0.2239, 0.5767, 0.3528, 0.1289, 0.0340, 0.0070 };       // J0..J5 of 2
+        const Set o2 = only2(with(kWaveSine, -12, 12)), o1 = [](Engine& e) { with(kWaveSine, -60, 12)(e); e.params[pTune] = 12; };
+        const double plain = tone(play(o2, 2), 220); const Buf f = play(fx(o2, 50, 0, 0), 2), x = play(fx([&](Engine& e) { with(kWaveSine, -60, 0)(e); }, 0, 50, 0), 2);
+        bool ok = true; for (int n = 3; n < 6; ++n) ok = ok && std::fabs(tone(f, 220 + 110 * n) / plain - bessel[n]) < 0.03;
+        std::snprintf(t, sizeof t, "+3: %.3f (%.3f), +4: %.3f (%.3f)", tone(f, 550) / plain, bessel[3], tone(f, 660) / plain, bessel[4]); report("fm_index", ok, t);
+        // osc 2 at -inf still moves osc 1. Both at 110 Hz: harmonic n is J(n-1) and J(n+1)
+        const double p1 = tone(play(with(kWaveSine, -60), 2), 110), h3 = tone(x, 330) / p1; std::snprintf(t, sizeof t, "%.3f (%.3f to %.3f)", h3, bessel[2] - bessel[4], bessel[2] + bessel[4]); report("xmod_index", h3 > bessel[2] - bessel[4] - 0.02 && h3 < bessel[2] + bessel[4] + 0.02, t);
+        const Buf a = play(fx(o2, 0, 0, 100), 2); const double g = 1 / std::sqrt(1.5); std::snprintf(t, sizeof t, "%.3f, sides %.3f and %.3f (%.3f, %.3f)", tone(a, 220) / plain, tone(a, 110) / plain, tone(a, 330) / plain, g, g / 2); report("am_sides", std::fabs(tone(a, 220) / plain - g) < 0.01 && std::fabs(tone(a, 110) / plain - g / 2) < 0.01 && std::fabs(tone(a, 330) / plain - g / 2) < 0.01, t);
+        const Buf s = play([&](Engine& e) { o1(e); fx(o1, 0, 80, 0)(e); e.params[pOscLevel] = -60; e.params[pSubLevel] = -6; }, 1), s0 = play([&](Engine& e) { o1(e); e.params[pOscLevel] = -60; e.params[pSubLevel] = -6; }, 1); report("xmod_leaves_the_sub", diff(s, s0) < 1e-3);
+    }
+    // the pitch stays: an octave apart, everything still repeats with osc 1, at any depth, with every shape
+    for (int w = 0; w < kWaveTotal; ++w)
+    {
+        const bool noisy = w >= kWaveCount && w < kWaveSfz && !PlaitsOsc::steady(w - kWaveCount);
+        if (noisy || w == kWaveCount + 16 || w == kWaveCount + 14 || w == kWaveCount + 6 || w == kWaveCount + 10 || w == kWave808Sine) continue;
+        double worst_ = 0, change = 1e9, wx = 0; const bool stream = w >= kWaveCount;
+        for (float amt : { 25.0f, 60.0f, 100.0f }) for (int sync = 0; sync < 2; ++sync)
+        {
+            const Set b = with(w, -12, 12, 0, sync); const Buf still = play(b, 1.2);
+            const Buf y = play(fx(b, amt, 0, 0), 1.2), z = play(fx(b, 0, amt, 0), 1.2);
+            worst_ = std::max(worst_, unrepeated(y)); if (!sync) wx = std::max(wx, unrepeated(z));      // X-MOD with hard sync is a loop, and may never repeat
+            change = std::min({ change, rmsDiff(y, still, 1), rmsDiff(z, still, 1) });
+        }
+        std::snprintf(t, sizeof t, "wave %d: left over %.4f, with X-MOD %.4f, changes by %.2f or more", w, worst_, wx, change); if (std::max(worst_, wx) > (stream ? 0.35 : 0.12) || change < 0.02) report("fm_keeps_the_pitch", false, t); else if (!w) report("fm_keeps_the_pitch", true, t);
+    }
+    // everything up, both ways at once, with unison, in Poly, while it is modulated: in range, and gone without a trace when it is turned down
+    {
+        double top2 = 0, back = 0;
+        for (int w = 0; w < kWaveTotal; ++w)
+        {
+            const Set all = [=](Engine& e) { with(w, -12, 7, 0, w & 1, w % kUniModeCount)(e); e.params[pO2Fm] = e.params[pO2Xmod] = e.params[pO2Am] = 100; e.params[pPlayMode] = w % 3 ? 0 : 2; e.params[pOscPhase] = float(w & 1); };
+            top2 = std::max(top2, peak(play(all, 0.15, { 33, 52, 90 }, [](Engine& e) { e.params[pWave] = float((int(e.params[pWave]) + 5) % kWaveTotal); e.params[pO2Sync] = !e.params[pO2Sync]; })));
+        }
+        const Set b = with(kWavePolySaw, -12, 12); const Buf y = play(fx(b, 90, 90, 90), 2, { 45 }, [](Engine& e) { e.params[pO2Fm] = e.params[pO2Xmod] = e.params[pO2Am] = 0; }), z = play(b, 2); for (size_t i = y.size() - 4800; i < y.size(); ++i) back = std::max(back, std::fabs(double(y[i]) - z[i]));
+        std::snprintf(t, sizeof t, "peak %.2f, after turning them down off by %.5f", top2, back); report("all_at_once", top2 < 6 && back < 0.01, t);
+        const Buf q = play(fx(with(kWavePolySaw, -60, 5), 100, 0, 100), 0.4); report("fm_and_am_need_osc_2", diff(q, play(with(kWavePolySaw, -60), 0.4)) == 0);
+    }
     printf("%s\n", failures ? "FAILED" : "all passed"); return failures != 0;
 }
