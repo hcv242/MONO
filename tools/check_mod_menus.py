@@ -13,7 +13,6 @@ ctl = {b["box"]["varname"]: b["box"]["saved_attribute_attributes"]["valueof"] fo
 want = {"Mod %d Source" % k: "kModSrcNames" for k in range(1, 7)}
 want.update({"Mod %d Dest" % k: "kModDstNames" for k in range(1, 7)})
 want.update({"Lane %d Dest" % k: "kModDstNames" for k in (1, 2, 3)})
-want.update({"Lane %d Length" % k: "kLfoRateNames" for k in (1, 2, 3)})
 want.update({"Lane %d Mode" % k: "kLaneModeNames" for k in (1, 2, 3)})
 for k in (1, 2): want.update({"LFO %d Shape" % k: "kLfoShapeNames", "LFO %d Rate" % k: "kLfoRateNames"})
 P = re.findall(r'"(P [^"]+)"', open("plugins/MONO/MonoPlaits.hpp").read())
@@ -29,5 +28,6 @@ if ctl["Unison Rate"]["parameter_enum"] != names("kDetuneNames")[1:]: bad.append
 for c, sym in (("Voices", "voices"), ("Phase", "phase"), ("Detune", "detune"), ("Rate", "rate"), ("Blend", "blend")):
     lo, d = re.search(r'"uni_%s",\s*"[^"]+",\s*"\w*%%?",\s*(\d+), \w+, (\d+)' % sym, src).groups()
     if ctl["Unison " + c]["parameter_initial"][0] != int(d) - (int(lo) if c == "Voices" else 0): bad.append("Unison %s default" % c)
+if any(ctl["Lane %d Length" % k]["parameter_enum"] != names("kLfoRateNames") + ["Seq"] for k in (1, 2, 3)): bad.append("Lane Length")
 for b in bad: print("FAIL:", b, "differs between the device and the plugin")
 print("menus against the plugin:", "FAIL" if bad else "ok"); sys.exit(1 if bad else 0)

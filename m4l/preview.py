@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Approximate PNG preview of the device's presentation view (for checking layout without Max).
-Usage: preview.py MONO.amxd out.png [all] [shapes] [plaits]   (all = with the ENV / MOD / SEQ panels open;
+Usage: preview.py MONO.amxd out.png [all] [shapes] [plaits] [tab2|tab3]   (all = with the ENV / MOD / SEQ panels open;
 shapes = example shapes in the lanes; plaits = the OSC module with a Plaits wave)"""
 import json, struct, sys, math, re
 from PIL import Image, ImageDraw, ImageFont
@@ -10,6 +10,12 @@ P = json.loads(d[32:32 + n].rstrip(b'\x00'))['patcher']
 bx = [b['box'] for b in reversed(P['boxes'])]  # first listed = drawn on top
 W, H, S = int(P['devicewidth']), 169, 2
 if 'all' in sys.argv[3:]: W = int(max(sum(b['presentation_rect'][::2]) for b in bx if b.get('presentation') and b['presentation_rect'][0] < 5000))
+for k in (2, 3):                               # tab2, tab3: another tab of ENVELOPES
+    if 'tab%d' % k in sys.argv[3:]:
+        name = {b['varname']: b for b in bx if b.get('varname')}
+        for q in [b['text'] for b in bx if b.get('text', '').startswith('script sendbox') and re.search(r'"%s Attack" presentation_rect \d{3} ' % ('Filter', 'Pitch')[k - 2], b['text'])]:
+            for n_, r4 in re.findall(r'sendbox "([^"]+)" presentation_rect ([^,]+)', q): name[n_]['presentation_rect'] = [float(v) for v in r4.split()]
+        name['Envelope Tab']['saved_attribute_attributes']['valueof']['parameter_initial'] = [k - 1]
 if 'plaits' in sys.argv[3:]:                   # what the device does when a Plaits wave is chosen
     name = {b['varname']: b for b in bx if b.get('varname')}
     name['Wave']['saved_attribute_attributes']['valueof']['parameter_initial'] = [22]
@@ -70,7 +76,7 @@ for b in bx:
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
         for i in range(1, 16): dr.line([x + w * i / 16, y, x + w * i / 16, y + h], fill=col(b['gridcolor']), width=S if i % 4 == 0 else 1)
         shape = SHAPES.pop(0) if SHAPES else [1 - i / 200 for i in range(201)]
-        dr.line([(x + w * i / 200, y + (4 + (1 - v_) * 28) * S) for i, v_ in enumerate(shape)], fill=col(b['linecolor']), width=3)
+        dr.line([(x + w * i / 200, y + (3 + (1 - v_) * (h / S - 6)) * S) for i, v_ in enumerate(shape)], fill=col(b['linecolor']), width=3)
     elif mc == 'lcd':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']))
     elif mc == 'live.menu':

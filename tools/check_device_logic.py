@@ -126,8 +126,8 @@ def knob_hz(mode, p):                                       # cutoffKnobHz in Mo
 gain_db = lambda g: max(-60.0, 20 * math.log10(max(g, 1e-6)))
 def near(a, b): return len(a) == len(b) and all(x == y if isinstance(x, str) or isinstance(y, str) else abs(x - y) <= 1e-6 * max(1, abs(y)) for x, y in zip(a, b))
 sim = Sim(set(coll))
-# every length released so far (1.0.1, 1.0.3 .. 1.0.9), and this one
-lengths = [len(defaults), 123, 114, 108, 107, 101, 77, 76, FIRST]
+# every length released so far (1.0.1, 1.0.3 .. 1.0.9, 1.1.0), and this one
+lengths = [len(defaults), 183, 123, 114, 108, 107, 101, 77, 76, FIRST]
 STEPS = 43                                                 # Seq Steps: up to 32 before 1.1.0, 16 since
 for nv in lengths + [len(defaults), FIRST]:          # also shorter after longer and back
     data = [["P%d" % s] + [s * 1000 + k for k in range(nv)] for s in range(32)]
@@ -197,7 +197,7 @@ if len(names) != sum("varname" in b for b in box.values()): bad.append("a script
 buttons = sorted((i for i, b in box.items() if b.get("varname", "").endswith(" Open")),
                  key=lambda i: box[i]["presentation_rect"][1])
 width0 = P["devicewidth"]
-sim = Sim(scripts | {this})
+sim = Sim(scripts | {this} | {i for i, b in box.items() if b["maxclass"] == "lcd"})
 # the panels as drawn: everything right of the closed device, split by the grey module frames
 frames = sorted((b for b in box.values() if b["maxclass"] == "panel" and b.get("presentation") and b.get("rounded") == 4
                  and b["presentation_rect"][0] >= width0), key=lambda b: b["presentation_rect"][0])
@@ -208,6 +208,10 @@ for k, f in enumerate(frames):
     parts.append([b for b in box.values() if b.get("presentation") and b["presentation_rect"][2] < P["devicewidth"]
                   and b["presentation_rect"][0] < 5000                    # not the knobs that are swapped in OSC
                   and x0 <= b["presentation_rect"][0] + b["presentation_rect"][2] / 2 < x1])
+# the tabs of ENVELOPES move by themselves
+pages = {n for n in names if n.startswith("page_")} | {"%s %s" % (e, k) for e in ("Amp", "Filter", "Pitch") for k in
+         ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve")} | {"Pitch Env Depth"}
+parts = [[b for b in q if b.get("varname") not in pages] for q in parts]
 pos = {}
 rect = lambda b: pos.get(b.get("varname"), b["presentation_rect"])
 states = list(itertools.product((0, 1), repeat=len(buttons)))
@@ -234,6 +238,19 @@ for target in states + states[::-1] + states[1::2] + states[::2]:
             elif sum(state) and r[0] < width: bad.append("closed panel %d is in view in state %s" % (j + 1, state))
         if abs(width - x) > 0.01: bad.append("width %g, not %g, in state %s" % (width, x, state))
 print("fold modules: %s, %d states checked" % (", ".join(box[b]["varname"] for b in buttons), len(states)))
+
+# ---- ENVELOPES: one tab in view while open, none while closed
+where = lambda n: pos.get(n, names[n]["presentation_rect"])[0]
+tab = named("Envelope Tab"); x0 = names["Amp Attack"]["presentation_rect"][0]
+for target, t in [(o, t) for o in (0, 1, 1, 0, 1) for t in (0, 1, 2, 0, 2)]:
+    sim.got = []; sim.out(buttons[0], 0, [target]); sim.out(tab, 0, [t])
+    for i, _, m in sim.got:
+        if m[0] == "script": pos[m[2]] = m[4:]
+    for k, e in enumerate(("Amp", "Filter", "Pitch")):
+        for n, dx in ((e + " Attack", 0), (e + " Release", 123)):
+            if (where(n) == x0 + dx) != bool(target and t == k) or not (where(n) == x0 + dx or where(n) > 5000):
+                bad.append("%s is at %g with the panel %s and tab %d" % (n, where(n), "open" if target else "closed", t))
+print("envelope tabs checked")
 
 # ---- OSC: with a Plaits wave its four knobs stand where TUNE, VEL, PHASE and SUB are otherwise, and back again
 wave = named("Wave")

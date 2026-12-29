@@ -4,7 +4,7 @@
 #pragma once
 
 #define MONO_VERSION_MAJOR 1
-#define MONO_VERSION_MINOR 1
+#define MONO_VERSION_MINOR 2
 #define MONO_VERSION_MICRO 0
 
 #define MONO_VERSION_STR_(x) #x

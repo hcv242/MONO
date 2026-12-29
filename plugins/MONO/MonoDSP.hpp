@@ -71,6 +71,7 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     // LANES (laneParam and lanePoint find them): destination, amount, length and mode of each, then the points
     pLane1Dst, pLaneSettingsLast = pLane1Dst + 4 * 3 - 1,
     pLanePoint1, pLanePointLast = pLanePoint1 + 3 * 16 * 3 - 1,
+    pAmpSustain, pAmpRelease, pFSustain, pFRelease, pPSustain, pPRelease,   // ENVELOPES, with pAmpAttack above
     kParamCount
 };
 static constexpr int kSeqMaxSteps = 16;
@@ -80,6 +81,7 @@ static constexpr int kSeqMaxSteps = 16;
 static constexpr int kLanes = 3, kLanePoints = 16;
 static inline int laneParam(int lane, int field) { return pLane1Dst + 4 * lane + field; }            // 0 dst, 1 amt, 2 rate, 3 mode
 static inline int lanePoint(int lane, int point, int field) { return pLanePoint1 + 3 * (kLanePoints * lane + point) + field; }   // 0 x, 1 y, 2 curve
+static constexpr int kLaneRateCount = 26, kLaneRateSeq = 25;   // the LFOs' rates, then Seq: as long as the phase sequencer's steps
 enum LaneMode { kLaneLoop = 0, kLaneRetrig, kLaneOnce, kLaneModeCount };
 static const char* const kLaneModeNames[kLaneModeCount] = {
     "Loop",         // over and over, locked to the song position while the host plays
@@ -115,6 +117,7 @@ enum ModDest {
     kDstGlide, kDstFilterKey, kDstFilterVel, kDstMud,
     kDstAmpAttack, kDstFilterAttack, kDstPitchAttack, kDstPitchDecay, kDstPitchDepth,
     kDstAmpACurve, kDstAmpDCurve, kDstFilterACurve, kDstFilterDCurve, kDstPitchACurve, kDstPitchDCurve,
+    kDstAmpSustain, kDstAmpRelease, kDstFilterSustain, kDstFilterRelease, kDstPitchSustain, kDstPitchRelease,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
@@ -124,7 +127,8 @@ static const char* const kModDstNames[kModDstCount] = {
     "O1 Harmonics", "O1 Timbre", "O1 Morph", "O2 Harmonics", "O2 Timbre", "O2 Morph",
     "O1 Aux", "O2 Aux", "Osc 2 Phase", "Glide", "Filter Key", "Filter Vel", "Mud",
     "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
-    "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve"
+    "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
+    "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release"
 };
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
 static const float kModScale[kModDstCount] = {
@@ -140,7 +144,8 @@ static const float kModScale[kModDstCount] = {
     1, 1, 1,           // whole knob range, cycles
     1, 100, 100, 24,   // the knob's travel (kDstGlide and the times below), %, %, dB
     1, 1, 1, 1, 48,    // the knobs' travel, semitones
-    1, 1, 1, 1, 1, 1   // curves: from the middle to the end of the knob
+    1, 1, 1, 1, 1, 1,  // curves: from the middle to the end of the knob
+    1, 1, 1, 1, 1, 1   // the knobs' travel
 };
 
 // ---- unison: up to 7 copies of osc 1 (its wave and level). Every copy's phase is osc 1's phase x ratio + a lead, so
@@ -331,9 +336,9 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "osc2_morph",   "O2 Morph",          "%",  0, 100, 50,     0, false },
     { "osc2_aux",     "O2 Aux",            "%",  0, 100, 0,      0, false },
     // LANES
-    { "lane1_dst", "Lane1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane1_amt", "Lane1 Amt", "%", -100, 100, 100, 0, false }, { "lane1_rate", "Lane1 Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lane1_mode", "Lane1 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
-    { "lane2_dst", "Lane2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane2_amt", "Lane2 Amt", "%", -100, 100, 100, 0, false }, { "lane2_rate", "Lane2 Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lane2_mode", "Lane2 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
-    { "lane3_dst", "Lane3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane3_amt", "Lane3 Amt", "%", -100, 100, 100, 0, false }, { "lane3_rate", "Lane3 Rate", "", 0, kLfoRateCount - 1, 3, 0, true }, { "lane3_mode", "Lane3 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
+    { "lane1_dst", "Lane1 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane1_amt", "Lane1 Amt", "%", -100, 100, 100, 0, false }, { "lane1_rate", "Lane1 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane1_mode", "Lane1 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
+    { "lane2_dst", "Lane2 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane2_amt", "Lane2 Amt", "%", -100, 100, 100, 0, false }, { "lane2_rate", "Lane2 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane2_mode", "Lane2 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
+    { "lane3_dst", "Lane3 Dst", "", 0, kModDstCount - 1, 0, 0, true }, { "lane3_amt", "Lane3 Amt", "%", -100, 100, 100, 0, false }, { "lane3_rate", "Lane3 Rate", "", 0, kLaneRateCount - 1, kLaneRateSeq, 0, true }, { "lane3_mode", "Lane3 Mode", "", 0, kLaneModeCount - 1, 0, 0, true },
     // the lanes' points. X: 0..16 across the lane, -1 = no point; Y: 0..1; C: curve of the line that ends at the point
     { "lane1_x01", "L1 P01 X", "", -1, 16, 0, 0, false }, { "lane1_y01", "L1 P01 Y", "", 0, 1, 1, 0, false }, { "lane1_c01", "L1 P01 C", "", -1, 1, 0, 0, false },
     { "lane1_x02", "L1 P02 X", "", -1, 16, 16, 0, false }, { "lane1_y02", "L1 P02 Y", "", 0, 1, 0, 0, false }, { "lane1_c02", "L1 P02 C", "", -1, 1, 0, 0, false },
@@ -383,6 +388,13 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "lane3_x14", "L3 P14 X", "", -1, 16, -1, 0, false }, { "lane3_y14", "L3 P14 Y", "", 0, 1, 0, 0, false }, { "lane3_c14", "L3 P14 C", "", -1, 1, 0, 0, false },
     { "lane3_x15", "L3 P15 X", "", -1, 16, -1, 0, false }, { "lane3_y15", "L3 P15 Y", "", 0, 1, 0, 0, false }, { "lane3_c15", "L3 P15 C", "", -1, 1, 0, 0, false },
     { "lane3_x16", "L3 P16 X", "", -1, 16, -1, 0, false }, { "lane3_y16", "L3 P16 Y", "", 0, 1, 0, 0, false }, { "lane3_c16", "L3 P16 C", "", -1, 1, 0, 0, false },
+    // ENVELOPES. With no sustain and no release a note is the attack and decay it was up to 1.1.0
+    { "amp_sustain",  "Amp Sustain",       "%",  0, 100, 0,      0, false },
+    { "amp_release",  "Amp Release",       "ms", 0, 10000, 0,    3, false },   // the shortest is a 3 ms fade
+    { "fenv_sustain", "Flt Sustain",       "%",  0, 100, 0,      0, false },
+    { "fenv_release", "Flt Release",       "ms", 0, 10000, 200,  3, false },
+    { "penv_sustain", "Pit Sustain",       "%",  0, 100, 0,      0, false },
+    { "penv_release", "Pit Release",       "ms", 0, 5000, 60,    3, false },
 };
 
 static constexpr int kPresetCount = 32;   // preset slots: MIDI program change 0..31 recalls slot 1..32
@@ -482,7 +494,7 @@ static constexpr int kOversample = 4;
 static inline float dbToGain(float db) { return db <= -59.9f ? 0.0f : mm::pow(10.0f, db * 0.05f); }
 static inline double semiToRatio(double st) { return mm::exp2(st / 12.0); }
 
-// ---------------------------------------------------------------- envelope (attack -> decay, one shot)
+// ---------------------------------------------------------------- envelope (ADSR)
 
 // Curve c in [-1, 1]. c > 0: fast start, slow end (exponential feel).
 // c < 0: slow start, fast end. c = 0: linear. Same shape rule for attack and decay.
@@ -498,15 +510,19 @@ static inline float curveShape(float x, float c)
 static inline bool decayIsInf(float decayMs) { return decayMs >= kAmpDecayInf - 0.5f; }
 
 struct Envelope {
-    enum Stage { kIdle, kAttack, kDecay } stage = kIdle;
+    enum Stage { kIdle, kAttack, kDecay, kSustain, kRelease } stage = kIdle;
     float x = 0.0f;        // progress inside current stage (0..1)
     float value = 0.0f;
+    float from = 0.0f;     // where the release started
 
     void trigger() { stage = kAttack; x = 0.0f; value = 0.0f; }
+    void release() { if (stage != kIdle && stage != kRelease) { stage = kRelease; x = 0.0f; from = value; } }
     bool done() const { return stage == kIdle; }
 
-    // times in ms, curves in -1..1; holdAtInf: a decay of kAmpDecayInf never ends (amp envelope only)
-    float process(double sr, float attackMs, float decayMs, float aCurve, float dCurve, bool holdAtInf = false)
+    // times in ms, curves in -1..1 (the release has the decay's), sustain 0..1; oneShot: the release follows the decay
+    // by itself; holdAtInf: a decay of kAmpDecayInf never ends (amp envelope only)
+    float process(double sr, float attackMs, float decayMs, float sustain, float releaseMs, float aCurve, float dCurve,
+                  bool oneShot, bool holdAtInf = false)
     {
         switch (stage)
         {
@@ -520,14 +536,24 @@ struct Envelope {
             value = curveShape(x, aCurve);
             break;
         case kDecay:
-            if (holdAtInf && decayIsInf(decayMs)) { value = 1.0f - curveShape(x, dCurve); break; }   // hold where it is
+            if (holdAtInf && decayIsInf(decayMs)) { value = 1.0f - (1.0f - sustain) * curveShape(x, dCurve); break; }   // hold where it is
             x += float(1000.0 / (std::max(decayMs, 0.01f) * sr));
+            if (x >= 1.0f) { value = sustain; stage = sustain <= 1e-4f ? kIdle : kSustain; break; }
+            value = 1.0f - (1.0f - sustain) * curveShape(x, dCurve);
+            break;
+        case kSustain:
+            value = sustain;
+            if (oneShot) release();
+            break;
+        case kRelease:
+            x += float(1000.0 / (std::max(releaseMs, kMinRelease) * sr));
             if (x >= 1.0f) { stage = kIdle; value = 0.0f; break; }
-            value = 1.0f - curveShape(x, dCurve);
+            value = from * (1.0f - curveShape(x, dCurve));
             break;
         }
         return value;
     }
+    static constexpr float kMinRelease = 3.0f;
 };
 
 // ---------------------------------------------------------------- lanes (multi-point envelopes)
@@ -1773,6 +1799,13 @@ public:
         return s;
     }
 
+    // how long all its steps take, in quarter notes. Per Note has no length of its own: counted as 1/16 for each step
+    double seqQuarters() const
+    {
+        const double q = kSeqRateQuarters[std::clamp(int(params[pSeqRate] + 0.5f), 0, kSeqRateCount - 1)];
+        return (q > 0.0 ? q : 0.25) * std::clamp(int(params[pSeqSteps] + 0.5f), 1, kSeqMaxSteps);
+    }
+
     // the voice that is sounding now (not fading out after a retrigger), if any
     Voice* currentVoice()
     {
@@ -1828,9 +1861,14 @@ public:
         // releasing the newest key while older ones are still down glides back to the last of them
         if (wasTop && fHeldCount > 0)
             if (Voice* cur = currentVoice()) glideTo(*cur, fHeld[fHeldCount - 1], fHeldCh[fHeldCount - 1]);
-        // no release: letting go of the last key ends the note (a 3 ms fade, so it doesn't click)
+        // letting go of the last key starts the release. Without one the note ends at once (a 3 ms fade, so it doesn't click)
         if (fHeldCount == 0)
-            for (auto& v : fVoices) if (v.active) v.choking = true;
+            for (auto& v : fVoices)
+            {
+                if (!v.active) continue;
+                if (params[pAmpRelease] <= Envelope::kMinRelease && v.mod[kDstAmpRelease] == 0.0f) v.choking = true;
+                else { v.amp.release(); v.fenv.release(); v.penv.release(); }
+            }
     }
 
     // host transport, once per audio block, before render(): playing + song position in quarter notes
@@ -1935,7 +1973,7 @@ public:
     }
 
     struct ModKnobs { float osc, osc2, sub, res, filterDrive, filterEnv, filterDecay, drive, ampDecay, volume;
-                      float ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, key, vel, glide, curve[6]; };
+                      float ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, key, vel, glide, curve[6], sustain[3], release[3]; };
     ModKnobs modulated(const float* m) const
     {
         const float fEnv = std::max(0.0f, params[pFilterEnvAmt]);
@@ -1943,7 +1981,8 @@ public:
                        params[pAmpAttack], params[pFAttack], params[pPAttack], params[pPDecay], params[pPitchDepth],
                        params[pFilterKeyTrack], params[pFilterVel], params[pGlide],
                        { params[pAmpAttackCurve] * 0.01f, params[pAmpDecayCurve] * 0.01f, params[pFAttackCurve] * 0.01f,
-                         params[pFDecayCurve] * 0.01f, params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f } };
+                         params[pFDecayCurve] * 0.01f, params[pPAttackCurve] * 0.01f, params[pPDecayCurve] * 0.01f },
+                       { sSustain[0], sSustain[1], sSustain[2] }, { params[pAmpRelease], params[pFRelease], params[pPRelease] } };
         if (!fModActive) return k;
         k.osc = std::clamp(sOsc + m[kDstOscLevel], 0.0f, 2.0f);
         k.osc2 = std::clamp(sOsc2 + m[kDstOsc2Level], 0.0f, 2.0f);
@@ -1966,6 +2005,11 @@ public:
         k.key = std::clamp(k.key + m[kDstFilterKey], 0.0f, 100.0f);
         k.vel = std::clamp(k.vel + m[kDstFilterVel], 0.0f, 100.0f);
         for (int i = 0; i < 6; ++i) k.curve[i] = std::clamp(k.curve[i] + m[kDstAmpACurve + i], -1.0f, 1.0f);
+        for (int i = 0; i < 3; ++i)
+        {
+            k.sustain[i] = std::clamp(k.sustain[i] + m[kDstAmpSustain + 2 * i], 0.0f, 1.0f);
+            k.release[i] = turned(pAmpRelease + 2 * i, m[kDstAmpRelease + 2 * i]);
+        }
         return k;
     }
 
@@ -2024,6 +2068,7 @@ public:
             sUniPhase = tUniPhase; sUniDetune = tUniDetune; sUniBlend = tUniBlend;
             for (int o = 0; o < 2; ++o)
                 for (int k = 0; k < 4; ++k) sPlaits[o][k] = params[pO1Harm + 4 * o + k] * 0.01f;
+            for (int i = 0; i < 3; ++i) sSustain[i] = params[pAmpSustain + 2 * i] * 0.01f;
             fSmoothInit = true;
         }
         const float a = 1.0f - mm::exp(-1.0f / float(0.005 * fSr));   // 5 ms smoothing
@@ -2044,6 +2089,7 @@ public:
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
         const double chokeStep = 1.0 / (0.003 * osSr);
+        const bool oneShot = params[pIgnoreNoteOff] > 0.5f;
         const double msPerOs = 1000.0 / osSr;
         const int driveType = std::clamp(int(params[pDriveType] + 0.5f), 0, kDrvTypeCount - 1);
         const double toneGc = mm::tan(kPi * 1500.0 / osSr);
@@ -2092,9 +2138,9 @@ public:
         double laneInc[kLanes];
         for (int l = 0; l < kLanes; ++l)
         {
-            const int rate = std::clamp(int(params[laneParam(l, 2)] + 0.5f), 0, kLfoRateCount - 1);
-            const bool sync = rate < kLfoSyncCount;
-            const double q = kLfoRateValues[rate];
+            const int rate = std::clamp(int(params[laneParam(l, 2)] + 0.5f), 0, kLaneRateCount - 1);
+            const bool sync = rate < kLfoSyncCount || rate == kLaneRateSeq;
+            const double q = rate == kLaneRateSeq ? seqQuarters() : kLfoRateValues[rate];
             laneInc[l] = (sync ? fBpm / 60.0 / q : q) / fSr;
             if (sync && fTransport && laneMode(l) == kLaneLoop) fLane[l].pos = (fPpqBlock + fSampInBlock / fSr * fBpm / 60.0) / q;
             if (laneUsed[l]) fLane[l].shape.set(&params[lanePoint(l, 0, 0)]);
@@ -2189,6 +2235,7 @@ public:
             }
             for (int o = 0; o < 2; ++o)
                 for (int k = 0; k < 4; ++k) sPlaits[o][k] += (params[pO1Harm + 4 * o + k] * 0.01f - sPlaits[o][k]) * a;
+            for (int i = 0; i < 3; ++i) sSustain[i] += (params[pAmpSustain + 2 * i] * 0.01f - sSustain[i]) * a;
             fUniTime += 1.0 / fSr;
             sOsc2St += (tOsc2St - sOsc2St) * a;
             if (fSync == wantSync && sSyncOn > 0.999f) sSyncOn = 1.0f;
@@ -2227,10 +2274,9 @@ public:
                 if (!v.active) continue;
                 const ModKnobs& k = knobs[vi];
 
-                const float ampE = v.amp.process(osSr, k.ampAttack, k.ampDecay, k.curve[0], k.curve[1], true);
-                const float filE = v.fenv.process(osSr, k.filterAttack, k.filterDecay, k.curve[2], k.curve[3]);
-                const float pitE = v.penv.process(osSr, k.pitchAttack, k.pitchDecay, k.curve[4], k.curve[5]);
-                // pitch envelope rests at 0 after decay, so it never leaves a permanent offset
+                const float ampE = v.amp.process(osSr, k.ampAttack, k.ampDecay, k.sustain[0], k.release[0], k.curve[0], k.curve[1], oneShot, true);
+                const float filE = v.fenv.process(osSr, k.filterAttack, k.filterDecay, k.sustain[1], k.release[1], k.curve[2], k.curve[3], oneShot);
+                const float pitE = v.penv.process(osSr, k.pitchAttack, k.pitchDecay, k.sustain[2], k.release[2], k.curve[4], k.curve[5], oneShot);
 
                 float osc = 0.0f;
                 {
@@ -2378,6 +2424,7 @@ private:
     bool fUniSnap = false;                                  // a note has just started
     int fUniMode = kUniOff, fUniPlaces = 1;                 // the mode sounding now; copies on the fuller side of the spread
     float sUniOn[kUniMax - 1] = {}, sUniPhase = 0, sUniDetune = 0, sUniBlend = 1;   // smoothed
+    float sSustain[3] = {};         // amp, filter and pitch envelope, smoothed
     bool fModActive = false;        // at least one slot routes something
     double fMasterRange = 2.0;      // MPE master channel (MIDI ch 1) bend range, semitones
     double fMemberRange = 48.0;     // MPE member channels (2-16) bend range, semitones (MPE default)

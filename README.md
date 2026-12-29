@@ -85,8 +85,9 @@ Doze formas de onda, todas com limitação de banda (PolyBLEP, a correr a 4x), p
   desliza a partir do pitch que se ouve, com o bend da nota anterior), o osc 2 (o batimento mantém-se) e o
   key tracking do filtro, e passa pelo mesmo atraso de 3 ms das notas, por isso fica alinhado com elas.
   No plugin VST3 sozinho, liga "MPE" no menu de contexto do plugin no Live.
-* **Monofónico, sem release**: só soa uma nota de cada vez (a última tocada). Ao largar a última tecla a nota acaba logo (fade de 3 ms para não dar clique); enquanto a tecla está em baixo, o som segue o envelope de amplitude (attack + decay).
-* **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas. Com o Amp Decay em **inf**, a nota fica a soar até à próxima nota.
+* **Monofónico**: só soa uma nota de cada vez (a última tocada). Ao largar a última tecla começa o release dos três envelopes; com Amp Release a 0 a nota acaba logo (fade de 3 ms para não dar clique).
+* **Envelopes** (botão ENV): AMP, FILTER e PITCH são ADSR, um em cada separador. Por defeito Sustain e Release do amp estão a 0, por isso os sons antigos ficam iguais. O release usa a curva do decay.
+* **Ignore Note Off** (botão 1-SHOT): com ele ligado, largar a tecla não faz nada e é o decay do envelope de amplitude que acaba cada nota (como num bombo). Com Sustain acima de 0, o release começa sozinho no fim do decay. Uma nota nova continua a cortar a anterior; o legato só acontece com teclas sobrepostas. Com o Amp Decay em **inf**, a nota fica a soar até à próxima nota.
 
 `Drive Type`: Tanh, Diode, Tube, Tape, Fuzz, Screamer, Transformer, Hard Clip, Fold, Rectify.
 
@@ -118,7 +119,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Osc 2 Pitch | +24 meios-tons, só no osc 2 |
 | O1 / O2 Harmonics, Timbre, Morph, Aux | a gama inteira do knob (só nas ondas Plaits) |
 | Osc 2 Phase | +360° entre o osc 2 e o osc 1 |
-| Glide, Amp / Flt / Pit Attack, Pit Decay | o knob do princípio ao fim |
+| Glide, Amp / Flt / Pit Attack, Sustain e Release, Pit Decay | o knob do princípio ao fim |
 | Filter Key, Filter Vel | +100 % |
 | Mud | +24 dB (negativo: mais corte) |
 | Pitch Depth | +48 meios-tons |
@@ -128,12 +129,12 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 (0,1 … 10 Hz). As divisões ficam presas à posição da música com o transporte a tocar. Com RETRIG ligado, o LFO recomeça em cada nota nova (não nas legato).
 
 ## Lanes: três envelopes multiponto
-À direita do PHASE SEQ (botão SEQ) há três lanes, cada uma um envelope desenhado à mão com até 16 pontos, com o seu destino e quantidade
+Por baixo dos passos do PHASE SEQ (botão SEQ), alinhadas com eles, há três lanes, cada uma um envelope desenhado à mão com até 16 pontos, com o seu destino e quantidade
 (−100…+100 %). O destino pode ser qualquer um da mod matrix, e as lanes também são origens da matriz. Tudo corre dentro do plugin.
 * **Desenhar**: clicar junta um ponto e arrastar move-o, shift-clique apaga, alt-arrastar (option no Mac) uma linha dobra-a. SNAP prende os pontos à grelha (16 passos, 1/4 da altura).
-* **Duração** (`Lane Length`): quanto demoram os 16 passos, 8 Bars … 1/32 ou 0,1 … 10 Hz. Com 1 Bar cada linha da grelha é uma semicolcheia.
+* **Duração** (`Lane Length`): `Seq` (por defeito) dura o mesmo que os passos do PHASE SEQ (LENGTH × STEPS; em `Per Note`, 1/16 por passo), por isso cada nota do padrão cai por cima do seu passo. Ou 8 Bars … 1/32 ou 0,1 … 10 Hz.
 * **Modo**: `Loop` repete, preso à posição da música; `Retrig` recomeça em cada nota nova; `Once` toca uma vez por nota e fica no último ponto (as legato não recomeçam).
-* **RHYTHM**: 25 formas prontas (4 on the Floor, Offbeats, Tresillo, claves, Gallop, Acid, Pump, Gate, Stairs, rampas…), pensadas para 1 Bar.
+* **RHYTHM**: 25 formas prontas (4 on the Floor, Offbeats, Tresillo, claves, Gallop, Acid, Pump, Gate, Stairs, rampas…), pensadas para 16 passos de 1/16.
 * No destino `Volume` a lane é um gate: a +100 % a nota soa tão alto como a linha, a −100 % a linha baixa-a (ducking).
 
 As fases de início de nota (Osc Phase) e o Vel Sens só contam no começo de cada nota, por isso não são destinos.
@@ -173,6 +174,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Velocity Sens | 0 … 100 % | |
 | Amp Env | Amp Attack | 0 … 2000 **ms** | knob com curva: mais resolução nos tempos curtos |
 | | Amp Decay | 1 … 10000 **ms** | por defeito 2000 ms; no máximo (10 s) mostra **inf**: o envelope não desce e a nota fica a soar como um sustain, até largar a tecla |
+| | Amp Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 0 |
 | | Amp Attack Curve / Decay Curve | −100 … +100 % | ver "Curvas" |
 | Filtro | Filter Mode | Moog 12, Moog 24, TB-303, TB-303 JC, Juno-60 12, Juno-60 24, Juno-106, SH-101, MS-20, cada um em LP, BP e HP (27 no total: primeiro os LP, depois os BP, depois os HP) | ver "Filtros"; por defeito Moog 12 LP |
 | | Cutoff | 0 … 100 % do knob | exponencial, com a gama do painel do sintetizador original de cada filtro (ver "Knob do cutoff"); por defeito 25 % (112 Hz no Moog 12). Só conta com `Cutoff Hz` em Off |
@@ -183,8 +185,10 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Filter Key Track | 0 … 100 % | 100 % = o cutoff segue a nota (referência G1) |
 | | Filter Env Amount | 0 … 96 st | quanto o envelope abre o cutoff acima do valor do knob (por defeito 48 st = 4 oitavas); com o cutoff no máximo não há nada para abrir |
 | Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |
+| | Filter Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 200 ms; o release só se ouve com Amp Release acima de 3 ms |
 | | Filter Attack Curve / Decay Curve | ±100 % | |
 | Pitch Env | Pitch Attack / Decay | 0 … 2000 / 1 … 5000 **ms** | |
+| | Pitch Sustain, Release | 0 … 100 %, 0 … 5000 **ms** | por defeito 0 e 60 ms |
 | | Pitch Attack Curve / Decay Curve | ±100 % | |
 | | Pitch Env Depth | ±48 **semitons** | por defeito 0 (desligado) |
 | Saída | Output | −24 … +12 dB | |
@@ -206,7 +210,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Save Preset | botão | guarda o som actual no Save Slot |
 
 ### Curvas
-Os envelopes são one-shot: sobem de 0 a 1 no attack e descem de 1 a 0 no decay.
+Os envelopes sobem de 0 a 1 no attack, descem até ao sustain no decay e daí a 0 no release, ao largar a tecla.
 * **0 %**: linear.
 * **positivo**: arranque rápido e fim lento (exponencial). No decay, cai depressa e deixa uma cauda.
 * **negativo**: arranque lento e fim rápido. No decay, "segura" o corpo e corta no fim (punch).

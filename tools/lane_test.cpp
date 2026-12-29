@@ -88,6 +88,9 @@ int main()
     const Buf viaMatrix = play([&](Engine& e) { lane(e, 2, kDstOff, 0, 8, kLaneLoop, gate); e.params[pMod1Src] = kSrcLane3; e.params[pMod1Dst] = kDstVolume; e.params[pMod1Amt] = 100; }, 2);
     report("source_in_the_mod_matrix", diff(viaMatrix, g) < 1e-6);
 
+    // Seq: as long as the phase sequencer's steps, on or off
+    const Buf sq = play([&](Engine& e) { lane(e, 0, kDstVolume, 100, kLaneRateSeq, kLaneLoop, gate); e.params[pSeqRate] = 9; e.params[pSeqSteps] = 2; }, 2);
+    report("length_of_the_sequencer", diff(sq, g) < 1e-6 && kLaneRateSeq == kLfoRateCount);          // 2 x 1/8 = 1/4
     // a note on beat 0.5: Loop is shut there, Retrig opens with the note; Once plays a single time
     const std::vector<Note> late = {{0.5, 43, true}};
     const Buf lo = play(gated, 2, 64, true, late);
@@ -114,10 +117,13 @@ int main()
                 e.params[pFilterMode] = kFiltFat24; e.params[pCutoff] = 50; e.params[pFilterDrive] = 6; e.params[pDrive] = 12; e.params[pBellGain] = -12;
                 e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; e.params[pGlide] = 100; e.params[pFilterKeyTrack] = 50; e.params[pFilterVel] = 50;
                 e.params[pAmpAttack] = e.params[pFAttack] = e.params[pPAttack] = 50; e.params[pPDecay] = 100; e.params[pPitchDepth] = 12; e.params[pAmpDecay] = 500;
+                if (d >= kDstAmpSustain) { e.params[pFDecay] = 60; e.params[pPDecay] = 60; e.params[pAmpDecay] = 60; e.params[pAmpAttack] = e.params[pFAttack] = e.params[pPAttack] = 5;
+                    e.params[pAmpSustain] = e.params[pFSustain] = e.params[pPSustain] = 50; e.params[pAmpRelease] = 200; e.params[pFRelease] = 100; e.params[pPRelease] = 100; }
                 e.params[pO1Aux] = e.params[pO2Aux] = 50;
                 if (d >= kDstUniPhase && d <= kDstUniBlend) e.params[pUniMode] = d == kDstUniPhase ? kUniLock : kUniDetune;
             };
-            const std::vector<Note> two = {{0, 43, true}, {0.5, 55, true}, {1, 48, true}};
+            const std::vector<Note> two = d >= kDstAmpSustain ? std::vector<Note>{{0, 43, true}, {0.7, 43, false}, {1, 48, true}, {1.6, 48, false}}
+                                                                 : std::vector<Note>{{0, 43, true}, {0.5, 55, true}, {1, 48, true}};
             const Buf a = play(sound, 1, 64, true, two);
             const Buf b = play([&](Engine& e) { sound(e); lane(e, 0, d, amt, 8, kLaneLoop, {{0, 0, 0}, {8, 1, 0.3f}, {16, 0, -0.3f}}); }, 1, 64, true, two);
             for (float x : b) if (!std::isfinite(x) || std::fabs(x) > 20) { ++bad; break; }
@@ -125,6 +131,23 @@ int main()
         }
     std::snprintf(t, sizeof t, "%d destinations, %d without effect, %d broken", kModDstCount - 1, dead, bad);
     report("every_destination", dead == 0 && bad == 0, t);
+
+    // ---- ADSR
+    auto level = [&](double from, double to, const Buf& x) { return rms(x, from, to) / full; };
+    auto adsr = [&](float sus, float rel, bool oneShot, std::vector<Note> n, float decay = 100) { return play([&](Engine& e) {
+        e.params[pAmpAttack] = 0; e.params[pAmpDecay] = decay; e.params[pAmpDecayCurve] = 0; e.params[pAmpSustain] = sus; e.params[pAmpRelease] = rel; e.params[pIgnoreNoteOff] = oneShot; }, 2, 64, true, n); };
+    const std::vector<Note> held = {{0, 43, true}, {1, 43, false}};              // key down for 0.5 s
+    Buf x = adsr(50, 400, false, held);
+    std::snprintf(t, sizeof t, "sustain %.3f, half way through the release %.3f, after %.4f", level(0.2, 0.48, x), level(0.68, 0.72, x), level(0.95, 1.9, x));
+    report("adsr_sustain_and_release", std::fabs(level(0.2, 0.48, x) - 0.5) < 0.01 && std::fabs(level(0.68, 0.72, x) - 0.25) < 0.02 && level(0.95, 1.9, x) < 1e-3, t);
+    x = adsr(50, 0, false, held); report("adsr_no_release_ends_at_once", level(0.2, 0.48, x) > 0.49 && level(0.505, 1.9, x) < 1e-3);
+    x = adsr(0, 400, false, {{0, 43, true}, {0.1, 43, false}}); report("adsr_release_during_decay", level(0.2, 0.25, x) > 0.1 && level(0.6, 1.9, x) < 1e-3);
+    x = adsr(50, 200, true, held); report("adsr_one_shot_releases_itself", level(0.11, 0.13, x) > 0.4 && level(0.35, 1.9, x) < 1e-3);
+    x = adsr(50, 400, false, held, kAmpDecayInf); report("adsr_endless_decay_releases", level(0.2, 0.48, x) > 0.99 && level(0.68, 0.72, x) > 0.4 && level(0.95, 1.9, x) < 1e-3);
+    x = adsr(80, 1000, false, {{0, 43, true}, {0.5, 43, false}, {0.6, 50, true}, {1.6, 50, false}});
+    report("adsr_new_note_during_release", level(0.45, 0.78, x) > 0.79 && level(0.45, 0.78, x) < 0.81);
+    x = adsr(80, 1000, false, {{0, 43, true}, {0.5, 50, true}, {0.8, 50, false}, {2, 43, false}});     // legato: back to the held key, no release yet
+    report("adsr_legato_keeps_sustain", std::fabs(level(0.5, 0.98, x) - 0.8) < 0.01);
 
     // presets keep the lanes, and a 1.0.x preset with 32 steps loads with 16
     PresetBank b1, b2; Engine e; lane(e, 2, kDstCutoff, -40, 5, 2, gate); b1.store(3, e.params); b2.deserialize(b1.serialize().c_str());

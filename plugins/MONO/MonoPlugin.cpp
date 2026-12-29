@@ -109,7 +109,7 @@ protected:
         {
             const int field = (index - pLane1Dst) % 4;    // destination, amount, length, mode
             if (field == 0) setEnum(kModDstCount, [](int i) { return String(kModDstNames[i]); });
-            else if (field == 2) setEnum(kLfoRateCount, [](int i) { return String(kLfoRateNames[i]); });
+            else if (field == 2) setEnum(kLaneRateCount, [](int i) { return String(i == kLaneRateSeq ? "Seq" : kLfoRateNames[i]); });
             else if (field == 3) setEnum(kLaneModeCount, [](int i) { return String(kLaneModeNames[i]); });
         }
         if (index >= pMod1Src && index <= pMod6Amt)
