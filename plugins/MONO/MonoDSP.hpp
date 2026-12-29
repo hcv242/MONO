@@ -146,6 +146,7 @@ enum ModDest {
     kDstAmpSustain, kDstAmpRelease, kDstFilterSustain, kDstFilterRelease, kDstPitchSustain, kDstPitchRelease,
     kDstSpread,
     kDstCutoff2, kDstResonance2, kDstFilter2Drive, kDstFilter2Env, kDstFilter2Key, kDstFilter2Vel,
+    kDstWave,
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
@@ -156,7 +157,8 @@ static const char* const kModDstNames[kModDstCount] = {
     "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
     "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve",
     "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
-    "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel"
+    "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel",
+    "Wave"
 };
 // the lists of 1.6.0 to 1.8.0, for the presets of that time: what an entry is now
 static inline int newDest(int d)
@@ -166,7 +168,7 @@ static inline int newDest(int d)
     for (int g : gone) { if (d == g) return kDstOff; if (d > g) ++by; }
     if (d == 50) return kDstOsc1Phase;                            // the only one that has another place in the list
     if (d == 24) return kDstO1Aux;
-    return std::clamp(d - by + (d > 26 && d < 50 ? 1 : 0), 0, kModDstCount - 1);
+    return std::clamp(d - by + (d > 26 && d < 50 ? 1 : 0), 0, int(kDstFilter2Vel));
 }
 static inline int newFilter(int m) { return m == 27 ? 0 : m < 27 ? m + 1 : m; }     // Off was the 28th
 // what a source at 1 adds with the amount at 100 %, in the unit used in Engine::render
@@ -185,7 +187,8 @@ static const float kModScale[kModDstCount] = {
     1, 1, 1, 1, 1, 1,  // curves: from the middle to the end of the knob
     1, 1, 1, 1, 1, 1,  // the knobs' travel
     1,                 // 0..1
-    5, 1, 24, 96, 100, 100                       // filter 2, as filter 1
+    5, 1, 24, 96, 100, 100,                      // filter 2, as filter 1
+    36                                           // the whole list of waves
 };
 // the same knob of each oscillator and filter
 static const int kDstLevelOf[kOscs] = { kDstOscLevel }, kDstSubOf[kOscs] = { kDstSubLevel }, kDstPhaseOf[kOscs] = { kDstOsc1Phase };
@@ -1516,6 +1519,8 @@ struct Voice {
     double uniOff[kUniMax - 1] = {};    // phase offset now: Uni Phase and, in Beat Sync, the beating
     float uniGain[kUniMax - 1] = {};    // level of each copy now
     float uniNorm = 1.0f;               // takes the level the copies add back out
+    int wave = 0;               // what it plays: the wave that is chosen, and what the matrix makes of it
+    int model() const { return wave >= kWaveSfz ? -1 : wave - kWaveCount; }      // the Plaits model, below 0 = none
     PlaitsReader plaits[kOscs]; // for the oscillators that play a Plaits wave
     // unison of a Plaits wave: every copy is a model of its own
     struct PlaitsCopy
@@ -1737,6 +1742,8 @@ public:
         for (int o = 0; o < kOscs; ++o) if (oscIsOn(o)) v.vel = std::max(v.vel, v.oscVel[o]);
         if (v.vel <= 0.0f) v.vel = v.oscVel[0];
         for (float& x : v.oscVel) x = std::min(1.0f, x / v.vel);
+        v.wave = chosenWave();
+        for (auto& owners : fPlaitsOwner) for (Voice*& owner : owners) if (owner == &v) owner = nullptr;
         // the note joins the engine's running oscillator wherever it is; turnPhase() starts it over if Osc Phase says so
         for (int o = 0; o < kOscs; ++o)
         {
@@ -1752,7 +1759,7 @@ public:
             fFreeHz[o] = baseHz(note, o);
         }
         v.sfz.clear();
-        if (isSfz(0) && fSfz)
+        if ((isSfz(0) || waveRouted()) && fSfz)
             v.sfz.choose(*fSfz, note, std::max(1, velocity), fSfzPlayed[note & 127]++, float(0.5 + 0.5 * randomBipolar(fRandomCount + 0x5f2a11u)), fSfzSwitch);
         v.locked = v.restarted = false; v.turn = 0; v.lastOsc = v.heal = 0; v.alone = alone;
         // unison: with a set start phase every note's copies start together (plus Uni Phase, see turnPhase); running free, Detune and
@@ -1797,14 +1804,14 @@ public:
                 for (int o = 0; o < kOscs; ++o)
                 {
                     v.osc[o].phase = v.osc[o].subPhase = 0.0;
-                    if (plaitsModel(o) < 0 || fPlaitsOwner[o][v.player] != &v) continue;
+                    if (v.model() < 0 || fPlaitsOwner[o][v.player] != &v) continue;
                     v.plaits[o] = PlaitsReader();          // what was made ahead of now is dropped
                     fPlaits[o][v.player].trigger(wrap1(v.turn));
                     if (o == 0) { v.plaitsAligned = true; for (auto& c : v.plaitsUni) { c.live = false; c.out = PlaitsReader(); } }
                 }
                 for (double& lead : v.uniLead) lead = 0.0;
                 if (v.alone && !fTransport) fUniBeat = 0.0;
-                if (!v.fresh) { v.restarted = true; if (isSfz(0)) v.sfz.again(wrap1(v.turn)); }
+                if (!v.fresh) { v.restarted = true; if (v.wave == kWaveSfz) v.sfz.again(wrap1(v.turn)); }
             }
         }
         else if (v.locked)
@@ -1858,6 +1865,31 @@ public:
         const int w = int(params[oscParam(o, kOscWave)] + 0.5f);
         return w >= kWaveSfz ? -1 : w - kWaveCount;
     }
+    int chosenWave() const { return std::clamp(int(params[pWave] + 0.5f), 0, kWaveTotal - 1); }
+    bool waveRouted() const
+    {
+        for (int i = 0; i < kModSlots; ++i) if (int(params[pMod1Dst + 3 * i] + 0.5f) == kDstWave) return true;
+        return int(params[pMDst] + 0.5f) == kDstWave;
+    }
+    // Wave in the matrix: steps through the list, for each voice on its own. It has to go a little past the middle between two waves to change,
+    // so that it doesn't flutter there. During a note the step this makes fades out, as with a restart
+    void turnWave(Voice& v, int chosen, bool copies)
+    {
+        const float by = v.mod[kDstWave];
+        int w = chosen;
+        if (by != 0.0f)
+        {
+            const float at = std::clamp(float(chosen) + by, 0.0f, float(kWaveTotal - 1));
+            w = v.fresh || std::fabs(at - float(v.wave)) > 0.6f ? int(at + 0.5f) : v.wave;
+        }
+        if (w == v.wave) return;
+        v.wave = w;
+        if (!v.fresh) v.restarted = true;
+        if (fPlaitsOwner[0][v.player] == &v) fPlaitsOwner[0][v.player] = nullptr;
+        if (v.model() >= 0) takePlaits(0, v, modelStart(v, copies));
+        if (w == kWaveSfz && !v.fresh) v.sfz.again(wrap1(v.turn));
+    }
+    static double modelStart(const Voice& v, bool copies) { return copies || v.locked ? wrap1(v.osc[0].phase + v.turn) : -1.0; }
     bool isSfz(int o) const { return int(params[oscParam(o, kOscWave)] + 0.5f) == kWaveSfz; }
 
     // ---- the SFZ shape's instrument. Handed over by the thread that loads it: the audio thread takes it with the next block, and
@@ -2227,13 +2259,11 @@ public:
 
         const int driveRoute = int(params[pDriveRoute] + 0.5f);
         const double plaitsStep = PlaitsOsc::rate() / (fSr * kOversample);
-        int wave[kOscs], model[kOscs], subWave[kOscs];           // model: the Plaits model, below 0 = none
+        int subWave[kOscs];
+        const int chosen = chosenWave();
         for (int o = 0; o < kOscs; ++o)
         {
-            wave[o] = std::clamp(int(params[oscParam(o, kOscWave)] + 0.5f), 0, kWaveTotal - 1);
             subWave[o] = std::clamp(int(params[oscParam(o, kOscSubWave)] + 0.5f), 0, kSubWaveCount - 1);
-            model[o] = plaitsModel(o);
-            if (model[o] < 0) for (Voice*& owner : fPlaitsOwner[o]) owner = nullptr;
         }
         const float outSign = params[pOutPhase] > 0.5f ? -1.0f : 1.0f;
         const double osSr = fSr * kOversample;
@@ -2353,7 +2383,7 @@ public:
                         now.pos += lfoInc[l];
                     }
                     if (isPoly) moveOwnSources(v, a);
-                    for (int i = 0; i < slotCount; ++i)
+                    const auto source = [&](int i)
                     {
                         float x = 0.0f;
                         switch (slots[i].src)
@@ -2370,17 +2400,28 @@ public:
                         case kSrcSlide:     x = isPoly ? v.sSlide : sSlide; break;
                         default: break;
                         }
+                        return x;
+                    };
+                    // the wave first: what LFO 4 moves depends on it
+                    for (int i = 0; i < slotCount; ++i) if (slots[i].dst == kDstWave) v.mod[kDstWave] += source(i) * *slots[i].amt;
+                    if (!v.choking) turnWave(v, chosen, uniMode != kUniOff);
+                    for (int i = 0; i < slotCount; ++i)
+                    {
+                        if (slots[i].dst == kDstWave) continue;
+                        float x = source(i);
+                        const int dst = slots[i].lfo == kLfoMorph ? (v.model() < 0 ? int(kDstOsc1Phase) : int(kDstO1Morph)) : slots[i].dst;
                         float amt = *slots[i].amt;
                         if (slots[i].lfo >= 0) { x = v.lfo[slots[i].lfo].out; amt *= v.lfo[slots[i].lfo].depth; }
                         // a level is a factor. From 0 to 1 the LFO is a gate: at +100 % the oscillator is as loud as the shape is high,
                         // at -100 % the shape ducks it. A bipolar one makes it louder and quieter (tremolo)
                         if (slots[i].level >= 0) v.lfoGain[slots[i].level] *= std::max(0.0f, 1.0f + (amt > 0.0f && !lfoBi[slots[i].lfo] ? x - 1.0f : x) * amt);
-                        else v.mod[slots[i].dst] += x * amt;
-                        if (slots[i].lfo >= 0 && slots[i].dst == kDstOsc1Phase) v.ahead += 360.0 * double(v.lfo[slots[i].lfo].raw - x) * double(amt);
+                        else v.mod[dst] += x * amt;
+                        if (slots[i].lfo >= 0 && dst == kDstOsc1Phase) v.ahead += 360.0 * double(v.lfo[slots[i].lfo].raw - x) * double(amt);
                     }
                     if (v.age >= newest) { newest = v.age; if (!isPoly) toneNow = v.mod[kDstDriveTone]; mudNow = v.mod[kDstMud]; }
                 }
             }
+            else for (auto& v : fVoices) if (v.active && !v.choking) turnWave(v, chosen, uniMode != kUniOff);
             {
                 double knob = params[pOscPhase];
                 for (int i = 0; i < slotCount; ++i)
@@ -2479,7 +2520,7 @@ public:
                     pv.lfoMs += 1000.0 / fSr;
                     if (!fVoices[vi].choking)     // a Plaits wave was chosen during the note
                         for (int o = 0; o < kOscs; ++o)
-                            if (model[o] >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], uniOn ? fVoices[vi].osc[o].phase : -1.0);
+                            if (fVoices[vi].model() >= 0 && fPlaitsOwner[o][fVoices[vi].player] != &fVoices[vi]) takePlaits(o, fVoices[vi], modelStart(fVoices[vi], uniOn));
                 }
 
             // the right side has its own Mud and decimator only while it differs from the left
@@ -2511,7 +2552,7 @@ public:
                     v.lastBend = bend;
                     double drop = 0.0;
                     bool dropped = false;          // the 808 Sine's pitch drop, for the oscillators that play it
-                    for (int o = 0; o < kOscs; ++o) if (wave[o] == kWave808Sine) dropped = true;
+                    if (v.wave == kWave808Sine) dropped = true;
                     if (dropped) { drop = drop808(v.t808Ms); v.t808Ms += msPerOs; }
                     double sum = 0.0;
                     for (int o = 0; o < kOscs; ++o)
@@ -2519,7 +2560,7 @@ public:
                         OscState& st = v.osc[o];
                         double note = gliding(v) + bend
                                     + params[oscParam(o, kOscTune)] + double(pitE) * k.pitchDepth + double(v.mod[kDstPitch]);
-                        if (wave[o] == kWave808Sine) note += drop;
+                        if (v.wave == kWave808Sine) note += drop;
                         const double hz = noteHz(note);
                         const double dt = std::min(hz / osSr, 0.5);
                         const bool on = k.osc[o] > 0.00001f;
@@ -2528,18 +2569,18 @@ public:
                         const double shift = v.turn;
                         if (shift != 0.0) { st.subPhase = wrap1(subTurning + 0.5 * shift); st.phase = wrap1(turning + shift); }
                         double x = 0.0;
-                        if (wave[o] == kWaveSfz)      // Osc Phase: where in the samples a note starts
+                        if (v.wave == kWaveSfz)      // Osc Phase: where in the samples a note starts
                         {
                             if (!v.sfz.started) v.sfz.start(wrap1(shift));
                             if (v.sfz.count > 0) x = v.sfz.next(hz, gliding(v), osSr, v.released() || v.choking, fSinc) * k.osc[o];
                         }
-                        else if (model[o] < 0) x = fOsc.main(st, wave[o], dt, hz, osSr) * k.osc[o];
+                        else if (v.model() < 0) x = fOsc.main(st, v.wave, dt, hz, osSr) * k.osc[o];
                         else if (on)
                         {
-                            x = plaitsSample(o, v, model[o], hz, plaitsStep) * k.osc[o];
-                            if (o == 0 && uniOn) x = (x + plaitsCopies(v, model[0], hz, dt, plaitsStep, osSr) * k.osc[0]) * v.uniNorm;
+                            x = plaitsSample(o, v, v.model(), hz, plaitsStep) * k.osc[o];
+                            if (o == 0 && uniOn) x = (x + plaitsCopies(v, v.model(), hz, dt, plaitsStep, osSr) * k.osc[0]) * v.uniNorm;
                         }
-                        if (o == 0 && uniOn && model[0] < 0 && wave[0] != kWaveSfz)      // the Plaits models: plaitsCopies(). The sampler has no copies
+                        if (o == 0 && uniOn && v.model() < 0 && v.wave != kWaveSfz)      // the Plaits models: plaitsCopies(). The sampler has no copies
                         {
                             double copies = 0.0;
                             for (int c = 0; c < kUniMax - 1; ++c)
@@ -2550,7 +2591,7 @@ public:
                                 const double base = r == mm::floor(r) ? r * st.phase : 2.0 * r * st.subPhase;
                                 v.uniLead[c] += dt * v.uniInc[c];
                                 v.uni[c].phase = wrap1(base + v.uniLead[c] + v.uniOff[c]);
-                                copies += fOsc.main(v.uni[c], wave[0], std::min(rate * dt, 0.5), rate * hz, osSr) * v.uniGain[c];
+                                copies += fOsc.main(v.uni[c], v.wave, std::min(rate * dt, 0.5), rate * hz, osSr) * v.uniGain[c];
                             }
                             x = (x + copies * k.osc[0]) * v.uniNorm;
                         }

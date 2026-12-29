@@ -111,6 +111,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Volume | o dobro (+6 dB); −1 = silêncio |
 | Uni Phase, Uni Detune, Uni Blend | +180°, +50 cents, +100 % |
 | Harmonics, Timbre, Morph, Aux | a gama inteira do knob (só nas ondas Plaits) |
+| Wave | a lista toda das ondas (36 passos; 1 % ≈ 0,36 de passo), contada a partir da onda escolhida no menu e parada nas pontas. Cada nota tem a sua: com Random ou Velocity muda de nota para nota, com um envelope muda durante a nota. Os knobs à vista seguem o menu |
 | Osc Phase | +360 (somado ao knob: 0 = livre, 1 = 0°; na onda SFZ: onde o sample começa) |
 | Glide, Amp / Flt / Pit Attack, Sustain e Release, Pit Decay | o knob do princípio ao fim |
 | Filter Key, Filter Vel, Flt 2 Key, Flt 2 Vel | +100 % |

@@ -107,6 +107,28 @@ int main()
         snprintf(t, sizeof t, "levels %.2f %.2f %.2f %.2f %.2f %.2f", lv[0], lv[1], lv[2], lv[3], lv[4], lv[5]);
         report("random_per_note", differ, t);
     }
+    {   // Wave: as if the shape was chosen in the menu, for the note
+        auto by = [&](int from, float amt) { return play([&](Engine& e) { e.params[pWave] = float(from); route(e, 0, kSrcVelocity, kDstWave, amt); }, sr / 4, 43, 127); };
+        auto menu = [&](int w) { return play([&](Engine& e) { e.params[pWave] = float(w); }, sr / 4, 43, 127); };
+        double worst = 0; for (int to : { 1, 4, 10, 12, 20, 22, 26, 33 }) worst = std::max(worst, diff(by(0, float(to) / 36 * 100), menu(to)));
+        worst = std::max({ worst, diff(by(22, -100), menu(0)), diff(by(30, -20.0f / 36 * 100), menu(10)) });
+        snprintf(t, sizeof t, "%.5f apart", worst); report("wave_as_from_the_menu", worst < 1e-4, t);
+        // LFO 4 follows the wave the note has: morph in a Plaits wave, though the menu shows one of MONO's
+        auto lfo4 = [&](int from, float amt) { return play([&](Engine& e) { e.params[pWave] = float(from); route(e, 0, kSrcVelocity, kDstWave, amt); e.params[lfoAmount(kLfoMorph, 0)] = 30; for (int k = 0; k < 2; ++k) e.params[lfoPoint(kLfoMorph, k)] = float(lfoPack(k * 768, 100, 0)); }, sr / 4, 43, 127); };
+        snprintf(t, sizeof t, "%.5f, against no LFO %.3f", diff(lfo4(0, 2200.0f / 36), lfo4(22, 0)), diff(lfo4(22, 0), menu(22))); report("wave_and_lfo_4", diff(lfo4(0, 2200.0f / 36), lfo4(22, 0)) < 1e-3 && diff(lfo4(22, 0), menu(22)) > 0.02, t);
+        // an envelope that goes through the whole list during a note, with unison and in Poly: no jumps beyond the waves' own, nothing breaks
+        for (int poly = 0; poly < 2; ++poly)
+        {
+            Engine e; e.setSampleRate(sr); e.params[pWave] = 0; e.params[pMAttack] = 900; e.params[pMSustain] = 0; e.params[pMDecay] = 900; e.params[pMDst] = kDstWave; e.params[pMAmt] = 100; e.params[pUniMode] = kUniDetune; e.params[pAmpDecay] = kAmpDecayInf;
+            if (poly) { e.params[pPlayMode] = kPlayPoly; e.params[pPolyVoices] = 4; route(e, 0, kSrcRandom, kDstWave, 100); }
+            Buf x(480); bool finite = true; double peak = 0; for (int i = 0; i < 300; ++i) { if (i % 60 == 0) e.noteOn(40 + i / 30, 100); if (i % 60 == 50 && poly) e.noteOff(40 + i / 30 - 1); e.render(x.data(), 480); for (float v : x) { finite = finite && std::isfinite(v); peak = std::max(peak, double(std::fabs(v))); } }
+            snprintf(t, sizeof t, "peak %.2f", peak); report(poly ? "wave_sweep_poly" : "wave_sweep", finite && peak < 8, t);
+        }
+        {   // Random: each note its own, two at once in Poly
+            Engine e; e.setSampleRate(sr); e.params[pWave] = 6; e.params[pPlayMode] = kPlayPoly; route(e, 0, kSrcRandom, kDstWave, 15); Buf x(4800), y(4800), z(4800); e.params[pOscPhase] = 1;
+            e.noteOn(43, 100); e.render(x.data(), 4800); e.allNotesOff(); e.render(z.data(), 4800); e.noteOn(43, 100); e.render(y.data(), 4800); report("wave_random_per_note", diff(x, y) > 0.05);
+        }
+    }
     // every destination changes the sound in both directions, and stays finite and near the level the knobs alone can reach with every filter and type
     for (int dst = 1; dst < kModDstCount; ++dst)
     {
@@ -119,6 +141,7 @@ int main()
                 auto f = [&](bool on) { return play([&](Engine& e) {
                     e.params[pFilterMode] = float(m); if (plaits) for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscWave)] = kWaveCount + 10; else if (dst >= kDstUniPhase && !late) { e.params[pUniMode] = kUniDetune; e.params[pUniBlend] = 50; } if (dst >= kDstPitchAttack && !late) { e.params[pPitchDepth] = 12; e.params[pPAttack] = 20; } for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscSubLevel)] = -6; if (dst >= kDstCutoff2) { e.params[pF2Mode] = float(m); e.params[pFilterMode] = kFiltBypass; e.params[pF2Env] = 40; e.params[pF2Cutoff] = 300; e.params[pF2Key] = 50; e.params[pF2Vel] = 50; e.params[pF2Resonance] = 50; e.params[pF2Drive] = 10; } e.params[pDrive] = 10;
                     e.params[pFilterDrive] = 10; e.params[pAmpDecay] = dst == kDstAmpDecay || dst == kDstAmpDCurve ? 100 : 600;
+                    if (dst == kDstWave) e.params[pWave] = 11;                      // room on both sides
                     if (dst == kDstOsc1Phase) e.params[pOscPhase] = 181;            // from 0 or 1 degrees down there is only "free"
                     if (dst == kDstDriveTone && !on) e.params[pDriveTone] = amt;    // the knob itself at its ends
                     for (int o = 0; o < kOscs; ++o) e.params[oscParam(o, kOscAux)] = 50; e.params[pFilterKeyTrack] = 50; e.params[pFilterVel] = 50; e.params[pBellGain] = -12;

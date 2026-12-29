@@ -120,6 +120,10 @@ int main(int argc, char** argv)
             Engine e; setup(e, in.get()); e.params[pOscPhase] = 0; Buf y(size_t(when * sr)), z(9600); e.noteOn(60, 100); e.render(y.data(), uint32_t(y.size())); e.params[pOscPhase] = 188; e.render(z.data(), 9600);
             const double a = rms(y, when - 0.1, when); snprintf(t, sizeof t, "level before %.4f, after %.4f, %.1f Hz", a, rms(z, 0.05, 0.19), pitch(z, 0.05, 0.19)); report("restart_during_a_note", (when < 1 ? a > 0.1 : a < 1e-4) && std::fabs(cents(pitch(z, 0.05, 0.19), 880)) < 5, t);
         }
+        // the matrix reaches it too: from the start of the note, and during it
+        auto to = [&](int src) { return play(in.get(), 60, 127, 0.4, [=](Engine& e) { e.params[pWave] = kWaveSine; e.params[pMod1Src] = float(src); e.params[pMod1Dst] = kDstWave; e.params[pMod1Amt] = 100; e.params[pMAttack] = 100; e.params[pMSustain] = 100; }); };
+        const Buf menu = play(in.get(), 60, 127, 0.4), later = to(kSrcModEnv); double d = 0; { const Buf q = to(kSrcVelocity); for (size_t i = 0; i < q.size(); ++i) d = std::max(d, std::fabs(double(q[i]) - menu[i])); }
+        snprintf(t, sizeof t, "%.5f apart, during the note %.4f of %.4f, %.1f Hz", d, rms(later, 0.2, 0.35), rms(menu, 0.2, 0.35), pitch(later, 0.2, 0.35)); report("wave_from_the_matrix", d < 1e-4 && std::fabs(rms(later, 0.2, 0.35) / rms(menu, 0.2, 0.35) - 1) < 0.02 && std::fabs(cents(pitch(later, 0.2, 0.35), 220)) < 5, t);
         report("one_audio_file", in->opened && in->wanted == 1 && std::fabs(cents(pitch(play(in.get(), 72, 100, 0.2), 0.03, 0.18), 440)) < 3);
     }
     {   // bad files: silent, nothing breaks
