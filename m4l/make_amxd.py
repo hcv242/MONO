@@ -291,7 +291,7 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
         connect(d, 0, src, 0)
     if snap: src, note = snap(src)             # a cutoff: outlet 0 while it has no scale, else its note goes to the label
     lab = value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
-    if snap: connect(note, 0, lab, 0)
+    if snap: connect(note, 0, lab, 0); box_of(d)["value_label"] = lab
     if vst_name in METER_KNOBS: METERS[vst_name] = (pie, cover, d, mn, mx, exponent)     # see METERS below
     return d
 
@@ -802,7 +802,7 @@ FTYPES = ["Off"] + [m + " " + t for t in ("LP", "BP", "HP") for m in FMODELS] + 
 FTAB = page_tab("Filter Tab", "Flt Tab", ["1", "2"], [x + 74, 7, w - 79, 16])
 VST_NAMES.update({"Filter Type": "Filter Mode", "F2 Type": "F2 Mode"})   # "Filter Mode" up to 1.8.0, when the list had another order
 CUTOFF_DEF = 112.468                          # 25 % on the Moog's knob
-# Scale snap: the word CUTOFF is a menu with the key (one for both filters) and the scale (one for each). The plugin does the snapping, after the
+# Scale snap: a click on the word CUTOFF, or on the value over it, opens a menu with the key (one for both filters) and the scale (one for each). The plugin does the snapping, after the
 # LFOs, the envelopes and everything else; the device keeps the choice in three hidden controls, and shows the knob's note in place of Hz.
 # A right-click on the knob itself can't open it: Live keeps that click for its own menu (automation, MIDI mapping).
 _sh = (Path(__file__).resolve().parent.parent / "plugins/MONO/MonoScales.hpp").read_text()
@@ -815,7 +815,11 @@ def hidden_menu(*a):
     return m
 SCALEKEY = hidden_menu("Scale Key", "Scale Key", KEYS, 0)
 SCALESEL = [hidden_menu("F%d Scale" % _k, "F%d Scale" % _k, [n for _, n, _ in SCALES], 0) for _k in (1, 2)]
-def scale_menu(f, rect):
+def scale_menu(f, dial, caption):
+    """dial: the cutoff's knob; its value and its caption are the place to click. A umenu can't look like a caption (it is at least 18 high, and cuts
+    its text to make room for the arrow), so it is hidden behind a plate in the module's grey, which lets clicks through, with the two texts on it"""
+    rx, ry = box_of(dial)["presentation_rect"][0], ROW1_Y
+    rect = [rx - 2, ry + 28, K + 4, 19]
     X, Y = 7000 + f * 900, 3000
     def o(text, dx, dy, w=110, ins=1, outs=1, outtype=None): return newobj(text, X + dx, Y + dy, w, ins=ins, outs=outs, outtype=outtype)
     # the lines of the menu: its title, off, the keys, and the scales in their groups. Titles can't be chosen
@@ -830,6 +834,9 @@ def scale_menu(f, rect):
              "numinlets": 1, "numoutlets": 3, "outlettype": ["int", "", ""], "parameter_enable": 0, "items": its,
              "fontname": FONT, "fontsize": 8.5, "bgcolor": BODY, "bgfillcolor_type": "color", "bgfillcolor_color": BODY,
              "textcolor": INK, "color": INK, "elementcolor": BODY, "arrow": 1, "rounded": 0, "pattrmode": 0, "textjustification": 1})
+    plate = panel([rect[0] - 1, rect[1] - 0.5, rect[2] + 2, rect[3] + 2], BODY); box_of(plate)["background"] = 0
+    val = box_of(dial).pop("value_label"); at_ = next(k for k, q in enumerate(boxes) if q["box"]["id"] == val); boxes.append(boxes.pop(at_))      # in front of the plate
+    label(caption, [rx - 10, ry + K - 5, K + 20, 13], size=8.5)
     en = message(", ".join("enableitem %d 0" % q for q in titles), X + 130, Y, 200); connect(THIS, 0, en, 0); connect(en, 0, m, 0)
     # chosen: a key or a scale; then the title again
     t = o("t b i", 0, 30, 40, outs=2, outtype=["bang", "int"]); s0 = message("set 0", X + 60, Y + 55, 50)
@@ -879,9 +886,9 @@ for _f in range(2):
     _a = len(boxes)
     _fm = menu(_fn("Filter Type", "F2 Type"), _fn("Filter", "Filter 2"), FTYPES, 0 if _f else 1, [x + 6, 29, w - 42, 17], fontsize=9.0)
     stepper(_fm, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
-    if _f: knob_at(C0, ROW1_Y, "F2 Cutoff", "F2 Cutoff", 20, 20000, 1000, 1, None, 3, exponent=4.0, snap=scale_note(1))
-    else:  knob_at(C0, ROW1_Y, "Cutoff Hz", "Cutoff", 5, 20000, CUTOFF_DEF, 1, None, 3, exponent=4.0, vrange=(4, 20000), snap=scale_note(0))
-    scale_menu(_f, [x + 3, ROW1_Y + K - 5, 52, 13])
+    if _f: _cd = knob_at(C0, ROW1_Y, "F2 Cutoff", "F2 Cutoff", 20, 20000, 1000, 1, None, 3, exponent=4.0, snap=scale_note(1))
+    else:  _cd = knob_at(C0, ROW1_Y, "Cutoff Hz", "Cutoff", 5, 20000, CUTOFF_DEF, 1, None, 3, exponent=4.0, vrange=(4, 20000), snap=scale_note(0))
+    scale_menu(_f, _cd, "CUTOFF")
     knob_at(C1, ROW1_Y, _fn("Resonance", "F2 Resonance"),        _fn("Res", "F2 Res"), 0, 100, _fn(50, 0), 0,   "RES", 5)
     knob_at(C0, ROW2_Y, _fn("Filter Env Amount", "F2 Env"),      _fn("Env", "F2 Env"), 0, 96, _fn(48, 0), 0,    "ENV", 7)
     knob_at(C2, ROW1_Y, _fn("Filter Drive", "F2 Drive"),         _fn("FDrive", "F2 Drive"), 0, 24, 0, 0,        "DRIVE", 4)
