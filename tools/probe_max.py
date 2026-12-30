@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks in the real Max that the objects do what tools/maxsim.py says they do, where the device relies on it.
 python3 tools/probe_max.py OUT_DIR; then, on a Mac: open -n -a ".../Max.app" OUT_DIR/probe.maxpat
-It writes OUT_DIR/probe.txt (one line per test: what came out, "ok" or "WRONG") and quits."""
+It writes OUT_DIR/probe.txt (one line per test: what came out, "ok" or "WRONG") and quits. Max can open the last session's patches again: move this one away after use."""
 import json, sys
 from pathlib import Path
 out = Path(sys.argv[1]).resolve(); out.mkdir(parents=True, exist_ok=True)
@@ -24,7 +24,7 @@ test("ok expr", ["expr ($i1 < 7 && $i1 != 2) || $i1 == $i3 + 0 * $i2"], [], [(0,
 test("route", ["route 0 1 2"], [], [(0, 0, [0, 0.5]), (0, 0, [2, 7]), (0, 0, [1, 3])], [[0, 0.5], [2, 7], [1, 3]])
 test("coll", ["coll probe1", "i 0"], [(0, 0, 1, 0)], [(0, 0, [3, 17]), (0, 0, [3]), (0, 0, [4])], [[0, 17]])
 test("rev", ["zl rev", "listfunnel 0"], [(0, 0, 1, 0)], [(0, 0, [1, 2.5])], [[0, 0, 2.5], [0, 1, 1]])
-test("uzi", ["uzi 3"], [], [(0, 0, ["bang"])], [[2, 1], [2, 2], [2, 3], [1, "bang"]])
+test("uzi", ["uzi 3"], [], [(0, 0, ["bang"])], [[2, 1], [0, "bang"], [2, 2], [0, "bang"], [2, 3], [0, "bang"], [1, "bang"]])
 V = "vexpr ($i6 == 0) * pow(min(1.\\, max(0.\\, ($f1 - $f2) / $f3))\\, $f4) + ($i6 == 1) * log(max($f1\\, $f5) / $f5) / $f3 + ($i6 == 2) * max(0.\\, pow(10.\\, min($f1\\, 40.) / 20.) - $f2) / $f3"
 test("normalize", [V], [], [(0, 1, [0.0, 4.0, 0.001, -12.0]), (0, 2, [2000.0, 8.517193, 1.999, 24.0]), (0, 3, [0.3333333333, 1.0, 1.0, 1.0]), (0, 4, [1.0, 4.0, 1.0, 1.0]), (0, 5, [0, 1, 2, 0]), (0, 0, [250.0, 20000.0, 6.0206, 0])], [[0, 0.5, 1.0, 1.0, 0.5]])
 test("curve", ["expr 3 + (1. - abs($i3 - (1. - exp(-($f2 * 0.09 + 0.002 * (($f2 >= 0) * 2 - 1)) * $i1 / 24.)) / (1. - exp(-($f2 * 0.09 + 0.002 * (($f2 >= 0) * 2 - 1)))))) * 16"], [], [(0, 2, [1]), (0, 1, [0.0]), (0, 0, [24]), (0, 0, [12]), (0, 2, [0]), (0, 0, [24])], [[0, 19], [0, 11.004], [0, 3]])
