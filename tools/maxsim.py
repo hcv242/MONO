@@ -119,6 +119,7 @@ class Device:
             return
         if mc == "dial":
             if m[0] == "set": s["v"] = int(m[1])
+            elif isinstance(m[0], (int, float)): s["v"] = int(m[0]); s["n"] = s.get("n", 0) + 1
             else: assert m[0] == "needlecolor" and len(m) == 5, m; b[m[0]] = m[1:]
             return
         if mc == "function":
@@ -229,9 +230,10 @@ class Device:
         elif op == "atoi": out(0, list(str(m[0]).encode("utf-8")))
         elif op == "maximum": out(0, [max(m)])
         elif op == "sprintf":
-            f = b["text"].split(" ", 1)[1]; k = len(re.findall(r"%\w|%\d+\w", f)); a = s.setdefault("a", [0] * k)
+            f = b["text"].split(" ", 1)[1]; sym = f.startswith("symout "); f = f[7:] if sym else f; k = len(re.findall(r"%\w|%\d+\w", f)); a = s.setdefault("a", [0] * k)
             if m != "bang": a[n:n + len(m)] = m; del a[k:]
-            if n == 0: out(0, [num(q) for q in (f % tuple(int(q) if isinstance(q, float) and "%d" in f else q for q in a)).split()])
+            if n == 0 and sym: out(0, [f % tuple(a)])
+            elif n == 0: out(0, [num(q) for q in (f % tuple(int(q) if isinstance(q, float) and "%d" in f else q for q in a)).split()])
         elif op == "tosymbol": out(0, [" ".join(map(str, m))])
         elif op == "zl":
             k = t[1]; arg = num(t[2]) if len(t) > 2 and t[2][0] != "@" else 0; size = int(t[t.index("@zlmaxsize") + 1]) if "@zlmaxsize" in t else 256
@@ -256,13 +258,18 @@ class Device:
                 if m[:a]: out(0, m[:a])
             elif k == "nth":
                 if len(m) >= a: out(0, [m[a - 1]])
+            elif k == "lookup":                                             # places from 0
+                if 0 <= m[0] < len(r or []): out(0, [r[int(m[0])]])
             elif k == "delace": out(1, m[1::2]); out(0, m[::2])
             elif k == "sort": assert len({len(str(q)) for q in m}) == 1, m[:5]; out(0, sorted(m))       # so that it doesn't matter if it sorts text or numbers
             elif k == "rev": out(0, m[::-1])
             elif k == "iter":
                 for q in range(0, len(m), a): out(0, m[q:q + a])
             else: raise SystemExit("not simulated: " + b["text"])
-        elif op in ("qmetro", "append", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
+        elif op == "append": out(0, (m if m != "bang" else ["bang"]) + [num(q) for q in t[1:]])
+        elif op == "listfunnel":
+            for k, q in enumerate(m): out(0, [k + num(t[1]), q])
+        elif op in ("qmetro", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
         else: raise SystemExit("not simulated: " + b["text"])
 
 class Plugin:

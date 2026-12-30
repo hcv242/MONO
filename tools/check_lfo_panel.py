@@ -90,7 +90,10 @@ def save(d, n): i = [i for i, b in d.box.items() if b["maxclass"] == "umenu" and
 top = [i for i, b in d.box.items() if b["maxclass"] == "umenu" and "SAVE" not in " ".join(b.get("items") or [])[:12] and i != menu and (b.get("items") or [""])[0] != "CUTOFF"]
 assert len(top) == 1; loadp = lambda d, n: d.out(top[0], 0, [n - 1])
 def prog(d, n): m = d.find("midiin")[0]; d.out(m, 0, [192]); d.out(m, 0, [n - 1])
-snd = lambda: {k: v for k, v in have.items()}
+class Near(dict):                               # a preset is normalized by another sum than a knob: the last digits can differ
+    def __eq__(self, o): return set(self) == set(o) and all(abs(self[k] - o[k]) < 1e-6 for k in self)
+    def __ne__(self, o): return not self == o
+snd = lambda: Near(have)
 five = snd(); save(d, 5); take(d); assert snd() == five
 loadp(d, 1); take(d); init = snd(); assert all(close(pts(l), TRI) for l in want) and d.value("L3 Rate") == 3 and close(fn(d)["p"], TRI)
 loadp(d, 5); n5 = take(d); assert snd() == five and d.value("L3 Rate") == 8 and d.value("L8 F1 Env") == 40 and d.value("L2 O1 Harm") == -40 and d.value("L1 O1 Level") == 70 and close(fn(d)["p"], pts(8))

@@ -138,7 +138,7 @@ def panel(d):
     """what the panel stands for: every control, sent by a push to another plugin"""
     d.take(); d.out(push, 1, "bang"); q = Plugin(); q.take(d); return q.now
 def far(a, b, path=True): return [k for k in b if (path or not k.startswith("SFZ ")) and k != "Song Delay" and abs(a.get(k, -9) - b[k]) > 1e-6]
-d = Device(P).start(); push = [i for i, t in d.T.items() if t == ["t", "b", "b"] and len(d.W.get((i, 1), ())) > 50 and any(d.box[k].get("text", "").startswith("pattr sfzfile") for k, _ in d.W.get((i, 1), ()))]
+d = Device(P).start(); push = [i for i, t in d.T.items() if t == ["t", "b", "b"] and any(d.box[k].get("text", "").startswith("pattr sfzfile") for k, _ in d.W.get((i, 1), ()))]
 assert len(push) == 1; push = push[0]; pl = Plugin(); pl.take(d); midi = d.find("midiin")[0]
 if sorted(pl.slot) != list(range(1, 33)) or pl.writes != 1: bad.append("a new device writes %d presets" % pl.writes)
 saved_ = {}

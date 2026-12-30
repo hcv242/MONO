@@ -5,7 +5,7 @@ values are converted to the plugin's normalized 0..1 range (matching the VST3 kn
 
 Usage: python3 m4l/make_amxd.py [output.amxd]
 """
-import json, re, struct, sys
+import json, math, re, struct, sys
 from pathlib import Path
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "MONO.amxd"
@@ -60,7 +60,9 @@ def add(box):
     boxes.append({"box": box})
     return box["id"]
 
+class GateIn(str): pass                        # a gate's id, where a label's is expected: messages go to its right inlet
 def connect(src, so, dst, di):
+    if isinstance(dst, GateIn): dst, di = str(dst), 1
     lines.append({"patchline": {"source": [src, so], "destination": [dst, di]}})
 
 def newobj(text, x, y, w=120, ins=1, outs=1, outtype=None):
@@ -84,6 +86,16 @@ def label(text, rect, size=9.5, color=INK, just=1, font=FONT):
                 "presentation": 1, "presentation_rect": rect, "ignoreclick": 1,
                 "numinlets": 1, "numoutlets": 0, "fontname": font, "fontsize": size,
                 "textcolor": color, "textjustification": just})
+
+# Loading time: Max takes about 0.05 ms to make any object and 0.025 ms for a patch cord, and Live loads the device again with every set and copy
+# (tools/bench_load.py measures it). So what is repeated for many controls is made once: the value goes in with its number, and a [gate] or
+# [route] with an outlet for each takes the result to its place. Only where everything arrives on the main thread, so that no two get mixed up.
+def list_to_plugin(x, y, first, name):
+    """gives a box that takes a list of normalized values; each goes to the plugin under a name with its number in it, the first one's is first"""
+    a = newobj("listfunnel %d" % first, x, y, 90, outtype=["list"]); b = newobj("unpack 0 0.", x, y + 25, 70, outs=2, outtype=["int", "float"])
+    c = newobj("sprintf symout " + name, x, y + 50, 150); d = newobj("pack s 0.", x, y + 75, 60, ins=2)
+    connect(a, 0, b, 0); connect(b, 1, d, 1); connect(b, 0, c, 0); connect(c, 0, d, 0); connect(d, 0, VST, 0)
+    return a
 
 # patcher-side plumbing positions
 PX = [20]
@@ -189,19 +201,37 @@ def wire_param(ui_id, vst_name, mn, mx, taper, x, y, refresh=True):
         expr = "expr ($f1 - (%g)) / %g" % (mn, rng)
     e = newobj(expr, x, y + 56, 250)
     p = newobj('prepend "%s"' % vst_name, x, y + 84, 200)
-    # the control reaches the plugin through a gate: a program change sends the preset's values straight to the
-    # converters (e) on the MIDI thread, then updates the controls on the main thread with these gates closed,
-    # so that late UI update can't resend an older preset over a newer one (see PRESETS)
-    g = newobj("gate 1 1", x + 260, y + 56, 60, ins=2, outs=1)
-    connect(ui_id, 0, g, 1)
-    connect(g, 0, e, 0)
-    CTRL_PATH[ui_id] = (g, e)
+    connect(ui_id, 0, e, 0)
+    CTRL_PATH[ui_id] = (vst_name, mn, mx, taper, e)
     connect(e, 0, p, 0)
-    connect(p, 0, VST, 0)
-    if refresh:
-        connect(TRIG, 0, ui_id, 0)   # re-send on load (not for live.text toggles: a bang would flip them)
+    connect(p, 0, CGATE, 1)
+    if refresh: connect(REFRESH, 0, ui_id, 0)
 
-CTRL_PATH = {}     # control id -> (its gate, its value -> plugin converter)
+# the controls reach the plugin through this gate: while a preset called by a program change is shown, and while presets are written to the plugin,
+# it is closed, so that a late control can't put an older value over a newer one (see PRESETS)
+CGATE = newobj("gate 1 1", 500, 850, 60, ins=2)
+connect(CGATE, 0, VST, 0)
+REFRESH = newobj("t b", 20, 850, 30, outtype=["bang"])         # every control sends its value (not live.text toggles: a bang would flip them)
+connect(TRIG, 0, REFRESH, 0)
+
+def normalizer(x, y, w, ways):
+    """gives a box that takes a list of values and gives them all normalized, as the expr of wire_param does it for one of them.
+    ways: (least, most, taper) of each. Their numbers are lists that it gets once, when the device loads"""
+    lo, by, power, one, kind = [], [], [], [], []
+    for mn, mx, t in ways:
+        assert t in ("db", 0) or t >= 1, t
+        g = 10 ** (mn / 20.0)
+        kind.append(2 if t == "db" else 1 if t == 1 else 0); lo.append(mn if t != "db" else g)
+        by.append(10 ** (mx / 20.0) - g if t == "db" else math.log(mx / mn) if t == 1 else mx - mn)
+        power.append(1.0 / t if t != "db" and t > 1 else 1.0); one.append(mn if t == 1 else 1.0)
+    v = newobj("vexpr ($i6 == 0) * pow(min(1.\\, max(0.\\, ($f1 - $f2) / $f3))\\, $f4) + ($i6 == 1) * log(max($f1\\, $f5) / $f5) / $f3 "
+               "+ ($i6 == 2) * max(0.\\, pow(10.\\, min($f1\\, 40.) / 20.) - $f2) / $f3", x, y + 30, w, ins=6)
+    lb = newobj("loadbang", x, y - 25, 60, outtype=["bang"])
+    for k, q in enumerate((lo, by, power, one, kind), 1):
+        m = message(" ".join("%d" % z if k == 5 else repr(float("%.10g" % z)) for z in q), x + k * 70, y, 65); connect(lb, 0, m, 0); connect(m, 0, v, k)
+    return v
+
+CTRL_PATH = {}     # control id -> (its name in the plugin, least, most, taper, its value -> plugin converter)
 
 PIDX = [0]
 def pslot():
@@ -290,16 +320,29 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
         src = newobj("qlim %d @defer 1" % LABEL_MS, x + 130, y, 60, ins=2, outs=1)
         connect(d, 0, src, 0)
     if snap: src, note = snap(src)             # a cutoff: outlet 0 while it has no scale, else its note goes to the label
-    lab = value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
+    lab = value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at, shared=not label_src and not snap)
     if snap: connect(note, 0, lab, 0); box_of(d)["value_label"] = lab
     if vst_name in METER_KNOBS: METERS[vst_name] = (pie, cover, d, mn, mx, exponent)     # see METERS below
     return d
 
-def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
+FORMATS = {}                                   # what a value's text depends on -> the box that takes "value number", the gate to the labels, the labels
+def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None, shared=False):
     """value text under a knob, placed by us (Live's own number sits ~2 px too close to the disc).
     Max's sprintf ignores %.1f precision and has no %%, so numbers are built from integers."""
-    lab = label("", [rx - 10, ry + 25.2, rw + 20, 13], size=9.0)
+    lab = own = label("", [rx - 10, ry + 25.2, rw + 20, 13], size=9.0)
     P = [px_, py_]
+    if shared:
+        # all knobs with the same unit use the same objects: the value (from its qlim, so on the main thread) goes in as "value number", and
+        # the number opens the gate to its label first
+        key = (unitstyle, units, inf_at); new = key not in FORMATS
+        if new:
+            u = newobj("unpack 0. 0", px_, py_ + 50, 70, outs=2, outtype=["float", "int"]); g = newobj("gate 1 0", px_, py_ + 700, 200, ins=2)
+            connect(u, 1, g, 0); FORMATS[key] = (u, g, [])
+        u, g, labs = FORMATS[key]; labs.append(own)
+        n = newobj("append %d" % len(labs), px_, py_ + 24, 70); connect(dial, 0, n, 0); connect(n, 0, u, 0); connect(g, len(labs) - 1, own, 0)
+        box_of(g).update(text="gate %d 0" % len(labs), numoutlets=len(labs), outlettype=[""] * len(labs))
+        if not new: return own
+        dial, lab, P[1] = u, GateIn(g), py_ + 50
     def o(text, outs=1, ins=1, w=110):
         P[1] += 24
         return newobj(text, P[0], P[1], w, ins=ins, outs=outs)
@@ -358,7 +401,7 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
         connect(sp, 0, inf, 0); connect(inf, 0, msg, 0); connect(msg, 0, lab, 0)
         connect(sp, 1, tb, 0)
         dec1_signed(tb, "dB")
-        return lab
+        return own
     if unitstyle == 3:                         # Hz below 1 kHz, kHz above
         sp = o("split 0. 999.4999", outs=2, ins=3)
         connect(dial, 0, sp, 0)
@@ -400,7 +443,7 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None):
         dec1_pos(sec, "s")
     else:                                      # samples etc.
         integer(dial, (units or "").replace("%.0f", "").strip())
-    return lab
+    return own
 
 def menu(vst_name, short, items, init, rect, fontsize=10.0):
     x, y = pslot()
@@ -471,44 +514,37 @@ def curve_box(vst_name, short, init, rect, is_decay, hue=SLATE):
                "outlettype": ["list", "list", "int", ""], "local": 0, "idle": 0, "border": 0,
                "bgcolor": hue})
     # mouse -> value
-    unp = newobj("unpack 0 0", lx, ly + 140, 70, ins=1, outs=2, outtype=["int", "int"])
     sign = -1.0 if is_decay else 1.0
-    mexpr = newobj("expr max(-100.\\, min(100.\\, %g * (%g - $f1) / %g * 100.))" % (sign, Hh / 2.0, Hh / 2.0 - P),
-                   lx, ly + 165, 250)
-    connect(lcd, 0, unp, 0)
-    connect(unp, 1, mexpr, 0)
+    mexpr = newobj("expr max(-100.\\, min(100.\\, %g * (%g - $i2) / %g * 100.))" % (sign, Hh / 2.0, Hh / 2.0 - P),
+                   lx, ly + 165, 250, ins=2)
+    connect(lcd, 0, mexpr, 0)
     connect(mexpr, 0, n, 0)
-    # value -> drawing
-    K = "($f2 * 0.09 + 0.002 * (($f2 >= 0) * 2 - 1))"
-    g = "((1. - exp(-%s * $i1 / %d.)) / (1. - exp(-%s)))" % (K, N, K)
-    yv = ("(1. - %s)" % g) if is_decay else g
-    yexpr = newobj("expr %d + (1. - %s) * %d" % (P, yv, R), x, y + 200, 250)
-    xexpr = newobj("expr %d + $i1 * %g" % (P, XW / float(N)), x + 260, y + 200, 120)
-    tf = newobj("t b f", x, y + 120, 40, ins=1, outs=2, outtype=["bang", "float"])
-    tbb = newobj("t b b", x, y + 145, 40, ins=1, outs=2, outtype=["bang", "bang"])
-    start_y = P if is_decay else Hh - P
+    # value -> drawing, on the main thread: one drawer for all curves. It gets "value, number, 1 for a decay"
+    if not CURVES:
+        X, Y = 11000, 3000
+        yexpr = newobj("expr %d + (1. - abs($i3 - (1. - exp(-($f2 * 0.09 + 0.002 * (($f2 >= 0) * 2 - 1)) * $i1 / %d.)) / (1. - exp(-($f2 * 0.09 + 0.002 * (($f2 >= 0) * 2 - 1)))))) * %d" % (P, N, R),
+                       X, Y + 200, 600, ins=3)
+        xexpr = newobj("expr %d + $i1 * %g" % (P, XW / float(N)), X + 260, Y + 230, 120)
+        un = newobj("unpack 0. 0 0", X, Y, 80, outs=3, outtype=["float", "int", "int"]); tf = newobj("t b f", X, Y + 120, 40, outs=2, outtype=["bang", "float"])
+        ki = newobj("t i i", X + 100, Y + 30, 40, outs=2, outtype=["int", "int"]); ks = newobj("sel 1", X + 160, Y + 60, 200, outs=2, outtype=["bang", ""])
+        uzi = newobj("uzi %d" % N, X, Y + 172, 50, ins=2, outs=3, outtype=["bang", "bang", "int"])
+        ti = newobj("t i i", X, Y + 185, 40, outs=2, outtype=["int", "int"]); pk = newobj("pack 0 0", X, Y + 260, 60, ins=2); pre = newobj("prepend lineto", X, Y + 285, 90)
+        kg = newobj("gate 1 0", X, Y + 310, 200, ins=2)
+        connect(un, 2, yexpr, 2); connect(un, 1, ki, 0); connect(ki, 1, kg, 0); connect(ki, 0, ks, 0)           # first where to, then the ground, then the line
+        connect(un, 0, tf, 0); connect(tf, 1, yexpr, 1); connect(tf, 0, uzi, 0); connect(uzi, 2, ti, 0)
+        connect(ti, 1, yexpr, 0); connect(yexpr, 0, pk, 1); connect(ti, 0, xexpr, 0); connect(xexpr, 0, pk, 0); connect(pk, 0, pre, 0); connect(pre, 0, kg, 1)
+        CURVES.update(take=un, sel=ks, gate=kg, n=0, size=(W, Hh))
+    assert CURVES["size"] == (W, Hh)
+    CURVES["n"] += 1; k = CURVES["n"]
+    keep = newobj("zl reg", x, y + 120, 50, ins=2, outs=2); lim = newobj("qlim 20 @defer 1", x, y + 145, 100, ins=2); ap = newobj("append %d %d" % (k, is_decay), x, y + 172, 80)
     setup = message("brgb %d %d %d, clear, frgb 22 22 22, pensize 2 2, moveto %d %d"
-                    % (int(hue[0] * 255), int(hue[1] * 255), int(hue[2] * 255), P, start_y),
-                    x + 60, y + 145, 300)
-    uzi = newobj("uzi %d" % N, x, y + 172, 50, ins=2, outs=3, outtype=["bang", "bang", "int"])
-    ti = newobj("t i i", x, y + 230, 40, ins=1, outs=2, outtype=["int", "int"])
-    pk = newobj("pack 0 0", x, y + 260, 60, ins=2, outs=1)
-    pre = newobj("prepend lineto", x, y + 285, 90)
-    connect(n, 0, tf, 0)
-    connect(tf, 1, yexpr, 1)
-    connect(tf, 0, tbb, 0)
-    connect(tbb, 1, setup, 0)
-    curve_redraws.append(tbb)
-    connect(setup, 0, lcd, 0)
-    connect(tbb, 0, uzi, 0)
-    connect(uzi, 2, ti, 0)
-    connect(ti, 1, yexpr, 0)
-    connect(yexpr, 0, pk, 1)
-    connect(ti, 0, xexpr, 0)
-    connect(xexpr, 0, pk, 0)
-    connect(pk, 0, pre, 0)
-    connect(pre, 0, lcd, 0)
-
+                    % (int(hue[0] * 255), int(hue[1] * 255), int(hue[2] * 255), P, P if is_decay else Hh - P), x + 60, y + 200, 300)
+    box_of(CURVES["gate"]).update(text="gate %d 0" % k, numoutlets=k, outlettype=[""] * k)
+    box_of(CURVES["sel"]).update(text="sel " + " ".join(str(q + 1) for q in range(k)), numoutlets=k + 1, outlettype=["bang"] * k + [""])
+    connect(n, 0, keep, 0); connect(keep, 0, lim, 0); connect(lim, 0, ap, 0); connect(ap, 0, CURVES["take"], 0)
+    connect(CURVES["sel"], k - 1, setup, 0); connect(setup, 0, lcd, 0); connect(CURVES["gate"], k - 1, lcd, 0)
+    curve_redraws.append(keep)                 # a bang into it draws the curve again
+CURVES = {}
 
 # ── ◀ ▶ stepper buttons next to a menu (wrap around)
 SPX = [1300]
@@ -639,7 +675,8 @@ def chooser(sources, expr, states, start=0):
     ch = newobj("change %d" % start, X, Y + 50, 60, outs=3, outtype=["", "int", "int"])
     dl = newobj("deferlow", X, Y + 75, 60)
     sl = newobj("sel " + " ".join(map(str, range(len(states)))), X, Y + 100, 100, outs=len(states) + 1, outtype=["bang"] * len(states) + [""])
-    tp = newobj("thispatcher", X, Y + 380, 80, outs=2, outtype=["", ""])
+    if len(_choosers) == 1: _choosers[0:0] = [newobj("thispatcher", X, Y + 380, 80, outs=2, outtype=["", ""])]
+    tp = _choosers[0]
     for i, s in enumerate(sources): connect(s, 0, pk, i)
     connect(pk, 0, ex, 0); connect(ex, 0, ch, 0); connect(ch, 0, dl, 0); connect(dl, 0, sl, 0)
     every = {b["id"]: (b, r) for s in states for b, r in s}
@@ -746,7 +783,7 @@ _nd = add({"maxclass": "live.numbox", "varname": "Note Delay",
            "saved_attribute_attributes": saved("Note Delay", "NoteDly", 0, 0, 20, NOTE_DELAY, 9, "DLY %.0f")})
 connect(_nd, 0, NPIPE, 3)
 wire_param(_nd, "Song Delay", 0, 20, 0, _ndx, _ndy + 700, refresh=False)       # the LFOs follow the song: they wait as long as the notes
-connect(TRIG, 0, _nd, 0)                     # re-send the saved delay on load
+connect(REFRESH, 0, _nd, 0)                   # re-send the saved delay on load
 # report the delay to Live as the device's latency (in samples) so Delay Compensation lines MONO up with the
 # other tracks: Note Delay ms x sample rate -> "latency N" -> thispatcher (deferred, as on device load the
 # value is otherwise reset). The saved patcher attribute holds the default (NOTE_DELAY at 48 kHz) until then.
@@ -1298,6 +1335,9 @@ def lfo_page(pg, which):
     st = [[]] + [[(b, [r[0] - x + COLLAPSED_W + sum(f["w"] for i, f in enumerate(others) if s >> i & 1)] + r[1:]) for b, r in pg] for s in range(1 << len(others))]
     chooser([LTAB, folds[-1]["button"]] + [f["button"] for f in others], "(%s) * $i2 * (1 + %s)" % (which, " + ".join("$i%d * %d" % (i + 3, 1 << i) for i in range(len(others)))), st)
 lfo_ctrls = []                                 # their ids, for the preset code
+LFO_GATES = []                                 # per LFO: the gate its points go through, closed together with CGATE
+FAST = newobj("t l l", 13000, 3000, 40, outs=2)     # an LFO's stored controls (LFO_NV places, the LFO, the place of its amount) -> the plugin, see below the loop
+FAST_WAYS, FAST_NAMES = {}, {}
 LFO_RECALL, LFO_FAST, LFO_SAVE, LFO_LIST = [], [], [], []       # per LFO: takes a stored list (main thread; MIDI thread), takes a number and gives it back
                                                # with the 69 values behind it (from LFO_LIST)
 LFO_PAT = []
@@ -1330,11 +1370,8 @@ for l in range(LFOS):
     PT = newobj("t l l l l", X, Y + 130, 70, outs=4)
     PG = newobj("gate 1 1", X, Y + 160, 60, ins=2)                # closed while a program change updates the panel
     PV = newobj("vexpr $i1 / %d." % LFO_POINT_MAX, X, Y + 190, 140)
-    PU = newobj("unpack" + " 0." * LFO_POINTS, X, Y + 220, 400, outs=LFO_POINTS, outtype=["float"] * LFO_POINTS)
+    PU = list_to_plugin(X, Y + 220, 1, _n + "P%02d")
     connect(EOUT, l, PK, 0); connect(TRIG, 0, PK, 0); connect(PK, 0, PT, 0); connect(PT, 0, PG, 1); connect(PG, 0, PV, 0); connect(PV, 0, PU, 0)
-    for k in range(LFO_POINTS):
-        _p = newobj('prepend "%sP%02d"' % (_n, k + 1), X + (k % 8) * 120, Y + 250 + (k // 8) * 25, 110)
-        connect(PU, k, _p, 0); connect(_p, 0, VST, 0)
     POPEN = newobj("== %d" % (l + 1), X + 500, Y + 60, 50, ins=2, outtype=["int"])
     PDG = newobj("gate 1 %d" % (l == 0), X + 500, Y + 160, 60, ins=2)
     PREG = newobj("zl reg", X + 700, Y + 130, 60, ins=2, outs=2)
@@ -1394,16 +1431,29 @@ for l in range(LFOS):
     FG = newobj("gate 1 0", X + 900, Y + 900, 60, ins=2)
     FL = newobj("t l l", X + 900, Y + 925, 60, outs=2)
     FS = newobj("zl slice %d" % LFO_NV, X + 900, Y + 950, 80, ins=2, outs=2)
-    FU = newobj("unpack " + " ".join("0" if i else "0." for i in _int), X + 900, Y + 975, 600, outs=LFO_NV, outtype=["int" if i else "float" for i in _int])
+    FU = newobj("append %d %d" % (l + 1, 7 + _p0), X + 900, Y + 975, 80)          # to all the LFOs' FAST, below
     FX = message("-1", X + 1200, Y + 825, 30)                      # something else was sent since: compare with nothing
     connect(FT, 1, FC, 0); connect(FC, 0, FN, 0); connect(FN, 0, FG, 0); connect(FT, 0, FG, 1); connect(FG, 0, FL, 0)
-    connect(FL, 1, FC, 1); connect(FL, 0, FS, 0); connect(FS, 1, PV, 0); connect(FS, 0, FU, 0)
+    connect(FL, 1, FC, 1); connect(FL, 0, FS, 0); connect(FS, 1, PV, 0); connect(FS, 0, FU, 0); connect(FU, 0, FAST, 0)
     for k, i in zip(_at, ids):
-        connect(FU, k, CTRL_PATH[i][1], 0); connect(CTRL_PATH[i][0], 0, FX, 0)
+        FAST_WAYS[k] = CTRL_PATH[i][1:4]; FAST_NAMES[k] = CTRL_PATH[i][0][3:]; assert CTRL_PATH[i][0][:3] == _n
+        connect(i, 0, FX, 0)
     LFO_KEEP[PK] = newobj("zl reg", X + 300, Y + 130, 50, ins=2, outs=2); connect(PT, 3, LFO_KEEP[PK], 1); connect(LFO_KEEP[PK], 0, PG, 1)
     connect(PG, 0, FX, 0); connect(FX, 0, FC, 1); LFO_NEW.append(FX)
-    CTRL_PATH[PK] = (PG, PV)
+    LFO_GATES.append(PG)
     LFO_FAST.append(FT)
+# FAST: all places are normalized at once, then those that this LFO has go out: its settings, and its one amount
+_x, _y = 13000, 3000
+_v = normalizer(_x, _y + 60, 600, [FAST_WAYS.get(k, (0, 1, 0)) for k in range(LFO_NV)]); _s = newobj("zl slice %d" % LFO_NV, _x, _y + 25, 80, ins=2, outs=2); _s2 = newobj("zl slice %d" % LFO_NV, _x + 700, _y + 25, 80, ins=2, outs=2)
+_u = newobj("unpack 0 0", _x + 760, _y + 50, 70, outs=2, outtype=["int", "int"]); _f = newobj("listfunnel 0", _x, _y + 120, 90, outtype=["list"]); _t = newobj("t l l", _x, _y + 145, 40, outs=2)
+_ok = newobj("expr ($i1 < 7 && $i1 != 2) || $i1 == $i3 + 0 * $i2", _x + 100, _y + 170, 230, ins=3, outtype=["int"]); _g = newobj("gate 1 0", _x, _y + 195, 60, ins=2)
+_u2 = newobj("unpack 0 0.", _x, _y + 220, 70, outs=2, outtype=["int", "float"]); _nm = newobj("zl lookup", _x, _y + 245, 70, ins=2, outs=2)
+_sy = newobj("tosymbol", _x, _y + 270, 60); _sp = newobj("sprintf symout L%d %s", _x, _y + 320, 150, ins=2); _p = newobj("pack s 0.", _x, _y + 345, 60, ins=2); _sb = newobj("t b s", _x, _y + 295, 40, outs=2, outtype=["bang", ""]); _l = newobj("i 1", _x + 60, _y + 295, 40, ins=2, outtype=["int"])
+_lb = newobj("loadbang", _x + 200, _y + 220, 60, outtype=["bang"]); _nl = message(" ".join('"%s"' % FAST_NAMES.get(k, "none") for k in range(LFO_NV)), _x + 200, _y + 245, 300)
+connect(_lb, 0, _nl, 0); connect(_nl, 0, _nm, 1)
+connect(FAST, 1, _s2, 0); connect(_s2, 1, _u, 0); connect(_u, 1, _ok, 2); connect(_u, 0, _l, 1); connect(FAST, 0, _s, 0); connect(_s, 0, _v, 0); connect(_v, 0, _f, 0); connect(_f, 0, _t, 0)
+connect(_t, 1, _ok, 0); connect(_ok, 0, _g, 0); connect(_t, 0, _g, 1); connect(_g, 0, _u2, 0); connect(_u2, 1, _p, 1); connect(_u2, 0, _nm, 0); connect(_nm, 0, _sy, 0)
+connect(_sy, 0, _sb, 0); connect(_sb, 1, _sp, 1); connect(_sb, 0, _l, 0); connect(_l, 0, _sp, 0); connect(_sp, 0, _p, 0); connect(_p, 0, VST, 0)
 # ---- the two arrows turn the shape, one line of the grid at a time. Each turn starts from the shape as it was drawn (RBASE; a drawn,
 # chosen or loaded one, or another tab, begins anew), so that turning on and on never wears it down. In 1/768 of the width: RX holds
 # how far it is turned (r); q = 768 - r is what comes to lie at the left edge.
@@ -1592,15 +1642,15 @@ _restyle(PDATA, parameter_enable=1,
 PAKV = pobj("pack " + DEFAULT_VALUES, 0, 40, 600, ins=NV, outs=1)
 for k, (bid, _, _) in enumerate(_ctrls):
     connect(bid, 0, PAKV, k)
-# values -> controls (recall)
-UNPV = pobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 0, 70, 600, ins=1, outs=NV)
-# every value goes through a [change] that knows the control's current value, so loading a preset only touches
-# the controls that actually differ (each Live parameter change costs UI work, undo, redraws)
-for k, (bid, _, isint) in enumerate(_ctrls):
-    ch = pobj("change -99999" + ("" if isint else "."), 2000 + (k % 8) * 140, 900 + (k // 8) * 60, 100, ins=1, outs=3)
-    st = pobj("prepend set", 2000 + (k % 8) * 140, 925 + (k // 8) * 60, 80)
-    connect(UNPV, k, ch, 0); connect(ch, 0, bid, 0)
-    connect(bid, 0, st, 0); connect(st, 0, ch, 0)
+# values -> controls (recall): only to the controls that differ (each Live parameter change costs UI work, undo, redraws). The list of what they
+# are now is asked for first; then the preset's values go through one after the other, the last one first, each beside the one there is
+UNPV = pobj("t l b", 2000, 900, 40, outs=2, outtype=["", "bang"])
+_rn = pobj("zl rev", 2150, 950, 50, ins=2, outs=2); _rv = pobj("zl rev", 2000, 925, 50, ins=2, outs=2); _rf = pobj("listfunnel 0", 2000, 950, 90, outtype=["list"]); _rt = pobj("t l l l", 2000, 975, 50, outs=3)
+_rk = pobj("zl nth 1", 2150, 1000, 60, ins=2, outs=2); _rl = pobj("zl lookup", 2150, 1025, 70, ins=2, outs=2); _rd = pobj("expr ($f2 != $f3) + 0 * $i1", 2080, 1050, 110, ins=3, outtype=["int"]); _rg = pobj("gate 1 0", 2000, 1075, 60, ins=2)
+_rr = pobj("route " + " ".join(map(str, range(NV))), 2000, 1100, 600, outs=NV + 1)
+connect(UNPV, 1, PAKV, 0); connect(PAKV, 0, _rn, 0); connect(_rn, 0, _rl, 1); connect(UNPV, 0, _rv, 0); connect(_rv, 0, _rf, 0); connect(_rf, 0, _rt, 0)
+connect(_rt, 2, _rk, 0); connect(_rk, 0, _rl, 0); connect(_rl, 0, _rd, 2); connect(_rt, 1, _rd, 0); connect(_rd, 0, _rg, 0); connect(_rt, 0, _rg, 1); connect(_rg, 0, _rr, 0)
+for k, (bid, _, _) in enumerate(_ctrls): connect(_rr, NV - 1 - k, bid, 0)
 
 # -- current preset number (1..32): a hidden Live parameter, so the menu shows it again when the set is reopened
 _cx, _cy = PX0 + 700, PY0
@@ -1792,7 +1842,6 @@ def take_over(which, ORDER, first, OX_, defaults, change):
     OVALS = pobj("unpack " + " ".join("0" if whole(_n) else "0." for _n in ORDER), OX_ + 230, 710, 600, outs=ONV)
     OBACK = pobj("pack " + DEFAULT_VALUES, OX_ + 230, 760, 600, ins=NV)
     OWHOLE = pobj("zl join", OX_ + 230, 785, 60, ins=2, outs=2)
-    OCH = pobj("t b l b", OX_ + 230, 640 + 170, 50, outs=3, outtype=["bang", "", "bang"])
     connect(OLDP, 0, OT, 0); connect(OT, 1, OLEN, 0); connect(OLEN, 0, OOK, 0); connect(OOK, 0, OG, 0); connect(OT, 0, OG, 1)
     connect(OLEN, 0, ON_, 0); connect(ON_, 0, ONT, 0)
     connect(ONT, 2, OITER, 1); connect(ONT, 1, OTAIL, 1); connect(ONT, 0, ODEF, 0); connect(ODEF, 0, OTAIL, 0); connect(OTAIL, 1, OPAD, 1)
@@ -1851,19 +1900,17 @@ LRI = pobj("zl iter %d @zlmaxsize %d" % (LSTRIDE, LMAX + 64), LFX, LFY + 560, 16
 connect(LPG, 0, LRT, 0); connect(LRT, 1, LRL, 0); connect(LRL, 0, LRO, 0); connect(LRO, 0, LRG, 0); connect(LRT, 0, LRG, 1); connect(LRG, 0, LRI, 0)
 connect(LRI, 0, LWT, 0)
 def lfo_query(dx, targets):
-    """returns 8 boxes: a preset number into them sends that preset's LFO to each target"""
-    qs = []
-    for l, t in enumerate(targets):
-        cx = LFX + dx + (l % 4) * 260; cy = LFY + 700 + (l // 4) * 200
-        q = pobj("t b i b", cx, cy, 50, outs=3, outtype=["bang", "int", "bang"])
-        d = pmsg(LFO_DEFAULTS[l], cx + 120, cy + 25, 100)
-        e = pobj("expr ($i1 - 1) * %d + %d" % (LFOS, l + 1), cx + 60, cy + 50, 130, outtype=["int"])
-        c = pobj("coll ---monolfos", cx + 60, cy + 75, 100, outs=4, outtype=["", "", "", "bang"])
-        s = pobj("zl slice 1", cx + 60, cy + 100, 60, ins=2, outs=2)
-        r = pobj("zl reg", cx, cy + 130, 50, ins=2, outs=2)
-        connect(q, 2, d, 0); connect(d, 0, r, 1); connect(q, 1, e, 0); connect(e, 0, c, 0); connect(c, 0, s, 0); connect(s, 1, r, 1); connect(q, 0, r, 0); connect(r, 0, t, 0)
-        qs.append(q)
-    return qs
+    """returns a box: a preset number into it sends each of that preset's LFOs to its target"""
+    assert len(set(LFO_DEFAULTS)) == 1
+    cx = LFX + dx; cy = LFY + 700
+    n = pobj("t b i", cx, cy, 40, outs=2, outtype=["bang", "int"]); u = pobj("uzi %d" % LFOS, cx, cy + 25, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
+    q = pobj("t b i i b", cx, cy + 50, 70, outs=4, outtype=["bang", "int", "int", "bang"]); d = pmsg(LFO_DEFAULTS[0], cx + 220, cy + 75, 100)
+    e = pobj("expr ($i2 - 1) * %d + $i1" % LFOS, cx + 60, cy + 100, 130, ins=2, outtype=["int"]); c = pobj("coll ---monolfos", cx + 60, cy + 125, 100, outs=4, outtype=["", "", "", "bang"])
+    s = pobj("zl slice 1", cx + 60, cy + 150, 60, ins=2, outs=2); r = pobj("zl reg", cx, cy + 175, 50, ins=2, outs=2); g = pobj("gate %d 0" % LFOS, cx, cy + 200, 120, ins=2, outs=LFOS)
+    connect(n, 1, e, 1); connect(n, 0, u, 0); connect(u, 2, q, 0)
+    connect(q, 3, d, 0); connect(d, 0, r, 1); connect(q, 2, g, 0); connect(q, 1, e, 0); connect(e, 0, c, 0); connect(c, 0, s, 0); connect(s, 1, r, 1); connect(q, 0, r, 0); connect(r, 0, g, 1)
+    for l, t in enumerate(targets): connect(g, l, t, 0)
+    return [n]
 
 # -- on device load: ask the pattr for its data; if nothing valid came back, fill all 32 with the default sound
 LD = pobj("delay 300", 700, 400, 70, ins=2, outs=1, outtype=["bang"])
@@ -2015,12 +2062,9 @@ SFZ_BYTES = 240
 SFPAD = sobj("zl join @zlmaxsize 512", 160, 435, 140, ins=2, outs=2); SFCUT = sobj("zl slice %d @zlmaxsize 512" % SFZ_BYTES, 160, 460, 170, ins=2, outs=2)
 SFNUL = smsg(" ".join(["0"] * SFZ_BYTES), 340, 435, 200); SFLB = sobj("loadbang", 340, 410, 60, outtype=["bang"])
 SFDL = sobj("zl delace", 160, 485, 70, ins=2, outs=2); SFV = sobj("vexpr ($i1 * 256 + $i2) / 65535.", 160, 510, 200, ins=2)
-SFU = sobj("unpack" + " 0." * (SFZ_BYTES // 2), 160, 535, 600, outs=SFZ_BYTES // 2, outtype=["float"] * (SFZ_BYTES // 2))
+SFU = list_to_plugin(PX0 + SX + 160, PY0 + SY + 535, 0, "SFZ %03d")
 connect(SFLB, 0, SFNUL, 0); connect(SFNUL, 0, SFPAD, 1)
 connect(SFBYTES, 0, SFPAD, 0); connect(SFPAD, 0, SFCUT, 0); connect(SFCUT, 0, SFDL, 0); connect(SFDL, 1, SFV, 1); connect(SFDL, 0, SFV, 0); connect(SFV, 0, SFU, 0)
-for k in range(SFZ_BYTES // 2):
-    _p = sobj('prepend "SFZ %03d"' % k, 160 + (k % 10) * 120, 565 + (k // 10) * 25, 110)
-    connect(SFU, k, _p, 0); connect(_p, 0, VST, 0)
 # ---- METERS: the coloured bands (their ends are the needles of the names below). 25 times a second the device asks the plugin which knobs are being moved ("Meters 1..3", bits), and then only for
 # those ("Meter 01..24": two needles each, 0..99 for the knob's travel, 100 = not to be seen). Every answer has its own number in its higher
 # digits. "Meter Hue 01..16" have the needles' colours, three in each (MeterHue: 0 = orange, the LFOs, the envelopes); two of them are asked for
@@ -2040,51 +2084,68 @@ MGATE = mobj("gate 1 1", 400, 50, 60, ins=2)      # closed while SFZ State is as
 MREV = mobj("zl rev", 400, 75, 50, ins=2, outs=2); MNTH = mobj("zl nth 1", 400, 100, 60, ins=2, outs=2)
 MINT = mobj("expr int($f1 * %d. + 0.5)" % (MN * MROOM - 1), 400, 125, 180, outtype=["int"]); MTT = mobj("t i i", 400, 150, 50, outs=2, outtype=["int", "int"])
 MWHO = mobj("expr $i1 / %d + 1" % MROOM, 520, 175, 120, outtype=["int"]); MVAL = mobj("expr $i1 %% %d" % MROOM, 400, 175, 120, outtype=["int"])
-MOUT = mobj("gate %d 0" % MN, 400, 200, 600, ins=2, outs=MN)
 MSPL = mobj("t l l", 560, 50, 40, outs=2, outtype=["", ""]); MNUM = mobj("zl nth 1", 640, 75, 60, ins=2, outs=2)
 MOWN = mobj("expr ($f1 < 1.) || ($f1 >= %d. && $f1 <= %d.)" % (METER_AT, METER_AT + MN - 1), 640, 100, 260, outtype=["int"]); MPASS = mobj("gate 1 0", 560, 125, 60, ins=2)
 connect(VST, 3, MGATE, 1); connect(MGATE, 0, MSPL, 0); connect(MSPL, 1, MNUM, 0); connect(MNUM, 0, MOWN, 0); connect(MOWN, 0, MPASS, 0); connect(MSPL, 0, MPASS, 1); connect(MPASS, 0, MREV, 0); connect(MREV, 0, MNTH, 0); connect(MNTH, 0, MINT, 0); connect(MINT, 0, MTT, 0)
-connect(MTT, 1, MWHO, 0); connect(MWHO, 0, MOUT, 0); connect(MTT, 0, MVAL, 0); connect(MVAL, 0, MOUT, 1)
+# From here on an answer is a list "number value". The needles' places and colours, and the answers themselves, are kept by their numbers, each kind in a
+# [coll], and only what is new goes on. All of it runs on the main thread (qmetro), so one set of objects does it for all knobs
+def news(dx, dy, name, start):
+    """lets "number value" through if this number had another value; at first all have the value start. Returns the box it goes into and the one it comes out of"""
+    a = mobj("t l l l b", dx, dy, 70, outs=4, outtype=["", "", "", "bang"]); m = mmsg(str(start), dx + 200, dy + 25, 50); n = mobj("zl nth 1", dx + 120, dy + 25, 60, ins=2, outs=2)
+    c = mobj("coll ---mono" + name, dx + 120, dy + 50, 100, outs=4, outtype=["", "", "", "bang"]); e = mobj("expr ($i2 != $i3) + 0 * $i1", dx + 60, dy + 75, 150, ins=3, outtype=["int"])
+    g = mobj("gate 1 0", dx, dy + 100, 60, ins=2); t = mobj("t l l", dx, dy + 125, 40, outs=2)
+    connect(a, 3, m, 0); connect(m, 0, e, 2); connect(a, 2, n, 0); connect(n, 0, c, 0); connect(c, 0, e, 2); connect(a, 1, e, 0); connect(e, 0, g, 0); connect(a, 0, g, 1)
+    connect(g, 0, t, 0); connect(t, 1, c, 0)
+    return a, t
+def spread(src, dx, dy, dst, parts):
+    """makes several lists of one. parts: (number, value) as terms with $i1 and $i2, the number and value there are"""
+    t = mobj("t" + " l" * (2 * len(parts)), dx, dy, 100, outs=2 * len(parts)); p = mobj("pack 0 0", dx, dy + 60, 60, ins=2); connect(src, 0, t, 0); connect(p, 0, dst, 0)
+    for k, (n, v) in enumerate(parts):
+        for q, w in enumerate((n, v)):
+            e = mobj("expr %s + 0 * $i%d" % (w, 1 if q else 2), dx + (2 * k + q) * 110, dy + 30, 105, ins=2, outtype=["int"]); connect(t, 2 * k + q, e, 0); connect(e, 0, p, q)
+MPK = mobj("pack 0 0", 400, 200, 60, ins=2); MPT = mobj("t l l", 400, 225, 40, outs=2); MKIND = mobj("expr 1 + ($i1 > %d) + ($i1 > %d) + 0 * $i2" % (MPAIRS, MPAIRS + MMASKS), 460, 250, 200, ins=2, outtype=["int"]); MOUT = mobj("gate 3 0", 400, 275, 60, ins=2, outs=3)
+connect(MTT, 1, MVAL, 0); connect(MVAL, 0, MPK, 1); connect(MTT, 0, MWHO, 0); connect(MWHO, 0, MPK, 0); connect(MPK, 0, MPT, 0); connect(MPT, 1, MKIND, 0); connect(MKIND, 0, MOUT, 0); connect(MPT, 0, MOUT, 1)
 for k in range(MMASKS):
     _m = mmsg('get "Meters %d"' % (k + 1), k * 100, 80, 95); connect(MMET, 0, _m, 0); connect(_m, 0, VST, 0)
 MHT = mobj("t b", 0, 75, 30, outtype=["bang"]); MHI = mobj("i 0", 0, 100, 40, ins=2, outtype=["int"]); MHN = mobj("expr ($i1 + 1) % 8", 0, 125, 100, outtype=["int"])
-MHS = mobj("sel 0 1 2 3 4 5 6 7", 0, 150, 120, outs=9, outtype=["bang"] * 8 + [""])
-connect(MMET, 0, MHT, 0); connect(MHT, 0, MHI, 0); connect(MHI, 0, MHN, 0); connect(MHN, 0, MHI, 1); connect(MHI, 0, MHS, 0)
-for k in range(MHUES):
-    _m = mmsg('get "Meter Hue %02d"' % (k + 1), (k % 8) * 120 - 600, 180 + k // 8 * 25, 115); connect(MHS, k % 8, _m, 0); connect(_m, 0, VST, 0)
-# a colour's number -> red, green and blue, for the needle that MHG is open for
-MHC = mobj("sel " + " ".join(map(str, range(13))), 1100, 0, 200, outs=14, outtype=["bang"] * 13 + [""]); MHG = mobj("gate %d 0" % len(METER_KNOBS), 1100, 60, 600, ins=2, outs=len(METER_KNOBS))
+MASK = mobj("prepend get", 0, 230, 80); MHS = mobj("t i i", 0, 150, 40, outs=2, outtype=["int", "int"]); MHA = mobj("+ 1", 0, 175, 40, ins=2, outtype=["int"]); MHB = mobj("+ 9", 60, 175, 40, ins=2, outtype=["int"]); MHM = mobj("sprintf symout Meter Hue %02d", 0, 200, 170)
+connect(MMET, 0, MHT, 0); connect(MHT, 0, MHI, 0); connect(MHI, 0, MHN, 0); connect(MHN, 0, MHI, 1); connect(MHI, 0, MHS, 0); connect(MHS, 1, MHB, 0); connect(MHS, 0, MHA, 0)
+connect(MHA, 0, MHM, 0); connect(MHB, 0, MHM, 0); connect(MHM, 0, MASK, 0); connect(MASK, 0, VST, 0)
+NK = 2 * MPAIRS                                # needles; the last one has no knob
+# the answers with the bits: ask for the pairs that they name
+MBU = mobj("unpack 0 0", 0, 300, 70, outs=2, outtype=["int", "int"]); MBT = mobj("t b i", 0, 325, 40, outs=2, outtype=["bang", "int"]); MBB = mobj("expr ($i1 - %d) * 8" % (MPAIRS + 1), 60, 350, 130, outtype=["int"])
+MBZ = mobj("uzi 8", 0, 375, 50, ins=2, outs=3, outtype=["bang", "bang", "int"]); MBI = mobj("t i i", 0, 400, 40, outs=2, outtype=["int", "int"]); MBE = mobj("expr ($i2 >> ($i1 - 1)) & 1", 60, 425, 170, ins=2, outtype=["int"])
+MBG = mobj("gate 1 0", 0, 450, 60, ins=2); MBA = mobj("+ 0", 0, 475, 40, ins=2, outtype=["int"]); MBM = mobj("sprintf symout Meter %02d", 0, 500, 150)
+connect(MOUT, 1, MBU, 0); connect(MBU, 1, MBE, 1); connect(MBU, 0, MBT, 0); connect(MBT, 1, MBB, 0); connect(MBB, 0, MBA, 1); connect(MBT, 0, MBZ, 0); connect(MBZ, 2, MBI, 0)
+connect(MBI, 1, MBE, 0); connect(MBE, 0, MBG, 0); connect(MBI, 0, MBG, 1); connect(MBG, 0, MBA, 0); connect(MBA, 0, MBM, 0); connect(MBM, 0, MASK, 0)
+# the pairs -> "needle place" (100 = not to be seen); first whether it is in view, which shows its colour or hides it, then where
+PIN, POUT = news(400, 320, "pairs", MROOM - 1); NIN, NOUT = news(400, 600, "places", 100); OIN, OOUT = news(1100, 600, "inview", 0)
+connect(MOUT, 0, PIN, 0); spread(POUT, 400, 480, NIN, (("$i1 * 2 - 1", "$i2 / 101"), ("$i1 * 2", "$i2 % 101")))
+NT = mobj("t l l l", 400, 760, 50, outs=3); NF = mobj("expr ($i2 < 100) + 0 * $i1", 520, 785, 140, ins=2, outtype=["int"]); NI = mobj("zl nth 1", 460, 785, 60, ins=2, outs=2); NIT = mobj("t i i", 460, 810, 40, outs=2, outtype=["int", "int"])
+NP = mobj("pack 0 0", 520, 835, 60, ins=2); NV_ = mobj("zl nth 2", 400, 785, 60, ins=2, outs=2); NS = mobj("split 0 99", 400, 810, 70, ins=3, outs=2, outtype=["int", "int"]); NGATE = mobj("gate %d 0" % NK, 400, 860, 600, ins=2, outs=NK)
+connect(NOUT, 0, NT, 0); connect(NT, 2, NF, 0); connect(NF, 0, NP, 1); connect(NT, 1, NI, 0); connect(NI, 0, NIT, 0); connect(NIT, 1, NGATE, 0); connect(NIT, 0, NP, 0); connect(NP, 0, OIN, 0)
+connect(NT, 0, NV_, 0); connect(NV_, 0, NS, 0); connect(NS, 0, NGATE, 1)
+# the colours -> "needle colour"
+HIN, HOUT = news(1800, 320, "hues", 0); CIN, COUT = news(1800, 600, "colors", 0); _b0 = "($i1 - %d) * 3" % (MPAIRS + MMASKS + 1)
+connect(MOUT, 2, HIN, 0); spread(HOUT, 1800, 480, CIN, ((_b0 + " + 1", "$i2 / 169"), (_b0 + " + 2", "$i2 / 13 % 13"), (_b0 + " + 3", "$i2 % 13")))
+# show the colour of a needle: its number into CS
+CGT = mobj("gate %d 0" % NK, 1100, 1000, 600, ins=2, outs=NK); CS = mobj("t b i i b", 1100, 850, 70, outs=4, outtype=["bang", "int", "int", "bang"]); CS0 = mmsg("0", 1300, 875, 30)
+CSC = mobj("coll ---monocolors", 1160, 875, 110, outs=4, outtype=["", "", "", "bang"]); CSI = mobj("i 0", 1100, 910, 40, ins=2, outtype=["int"]); CSS = mobj("sel " + " ".join(map(str, range(13))), 1100, 935, 200, outs=14, outtype=["bang"] * 13 + [""])
+connect(CS, 3, CS0, 0); connect(CS0, 0, CSI, 1); connect(CS, 2, CGT, 0); connect(CS, 1, CSC, 0); connect(CSC, 0, CSI, 1); connect(CS, 0, CSI, 0); connect(CSI, 0, CSS, 0)
 for k, _c in enumerate([ORANGE] + LFO_HUES + ENV_HUES):
-    _m = mmsg("%g %g %g" % tuple(_c[:3]), 1100 + k * 110, 30, 100); connect(MHC, k, _m, 0); connect(_m, 0, MHG, 1)
-MHD = []                                       # per id: its three colours
-for k in range(MHUES):
-    _c = mobj("change 0", -2500 + (k % 4) * 420, 260 + (k // 4) * 80, 60, outs=3, outtype=["", "int", "int"]); connect(MOUT, MPAIRS + MMASKS + k, _c, 0)
-    for h, _t in enumerate(("expr $i1 / 169", "expr ($i1 / 13) % 13", "expr $i1 % 13")):
-        _e = mobj(_t, -2500 + (k % 4) * 420 + h * 130, 290 + (k // 4) * 80, 120, outtype=["int"]); connect(_c, 0, _e, 0); MHD.append(_e)
-for g in range(MPAIRS):
-    _x, _y = (g % 12) * 420, 260 + (g // 12) * 520
-    _e = mobj("expr ($i1 >> %d) & 1" % (g % 8), _x, _y, 100, outtype=["int"]); _s = mobj("sel 1", _x, _y + 25, 40, outs=2, outtype=["bang", ""]); _m = mmsg('get "Meter %02d"' % (g + 1), _x, _y + 50, 95)
-    connect(MOUT, MPAIRS + g // 8, _e, 0); connect(_e, 0, _s, 0); connect(_s, 0, _m, 0); connect(_m, 0, VST, 0)
-    _c = mobj("change %d" % (MROOM - 1), _x, _y + 80, 90, outs=3, outtype=["", "int", "int"]); connect(MOUT, g, _c, 0)
-    for h in range(2):
-        if 2 * g + h >= len(METER_KNOBS): continue
-        _pie, _cover, _knob, _mn, _mx, _ex = METERS[METER_KNOBS[2 * g + h]]; _px = _x + h * 210
-        _a = mobj("expr $i1 % 101" if h else "expr $i1 / 101", _px, _y + 110, 90, outtype=["int"]); _d = mobj("change 100", _px, _y + 135, 80, outs=3, outtype=["", "int", "int"]); _q = mobj("sel 100", _px, _y + 160, 50, outs=2, outtype=["bang", ""])
-        _off = mmsg("0", _px, _y + 190, 30); _t = mobj("t i b", _px + 60, _y + 190, 50, outs=2, outtype=["int", "bang"]); _on = mmsg("1", _px + 120, _y + 215, 30)
-        _f = mobj("change 0", _px, _y + 240, 60, outs=3, outtype=["", "int", "int"]); _w = mobj("sel 0 1", _px, _y + 265, 60, outs=3, outtype=["bang", "bang", ""])
-        # its colour: kept in _hi, and shown when it changes if the needle can be seen
-        _hc = mobj("change 0", _px, _y + 370, 60, outs=3, outtype=["", "int", "int"]); _ht = mobj("t b i", _px + 65, _y + 370, 40, outs=2, outtype=["bang", "int"]); _hv = mobj("gate 1 0", _px + 110, _y + 370, 50, ins=2)
-        _hi = mobj("i 0", _px, _y + 395, 40, ins=2, outtype=["int"]); _ho = mobj("t i b", _px + 45, _y + 395, 40, outs=2, outtype=["int", "bang"]); _hn = mmsg(str(2 * g + h + 1), _px + 95, _y + 395, 30)
-        connect(MHD[2 * g + h], 0, _hc, 0); connect(_hc, 0, _ht, 0); connect(_ht, 1, _hi, 1); connect(_ht, 0, _hv, 1); connect(_hv, 0, _hi, 0)
-        connect(_hi, 0, _ho, 0); connect(_ho, 1, _hn, 0); connect(_hn, 0, MHG, 0); connect(_ho, 0, MHC, 0)
-        connect(_c, 0, _a, 0); connect(_a, 0, _d, 0); connect(_d, 0, _q, 0); connect(_q, 0, _off, 0); connect(_q, 1, _t, 0); connect(_off, 0, _f, 0)
-        connect(_t, 1, _on, 0); connect(_on, 0, _f, 0); connect(_f, 0, _w, 0); connect(_w, 1, _hi, 0); connect(_f, 0, _hv, 0)
-        _s0 = mmsg("needlecolor 0. 0. 0. 0.", _px, _y + 425, 90); _s1 = mmsg("needlecolor $1 $2 $3 1.", _px + 100, _y + 425, 95)
-       
-        for _k, (_o, _b, _by, _from) in enumerate((("max", _pie, 1, 0), ("min", _cover, 3000 / 99 * (1 - 0.1 / (TRAVEL + 2 * COVER_MORE)), 10 * COVER_MORE + 0.5))):          # the setting is only kept here until the needle moves
-            _e = mobj("expr int(%s($i1\\, int(pow(max(0.\\, ($f2 - (%g)) / %g)\\, %g) * 99. + 0.5)) * %.4f + %g)" % (_o, _mn, _mx - _mn, 1.0 / _ex, _by, _from), _px + _k * 100, _y + 450, 95, ins=2, outtype=["int"]); _sp = mobj("prepend set", _px + _k * 100, _y + 475, 90)
-            connect(_t, 0, _e, 0); connect(_knob, 0, _e, 1); connect(_e, 0, _sp, 0); connect(_sp, 0, _b, 0)
-        connect(_w, 0, _s0, 0); connect(_s0, 0, _pie, 0); connect(MHG, 2 * g + h, _s1, 0); connect(_s1, 0, _pie, 0)
+    _m = mmsg("needlecolor %g %g %g 1." % tuple(_c[:3]), 1100 + k * 110, 965, 100); connect(CSS, k, _m, 0); connect(_m, 0, CGT, 1)
+# when it comes into view or goes ...
+OT_ = mobj("t l l", 1100, 750, 40, outs=2); OI = mobj("zl nth 1", 1160, 775, 60, ins=2, outs=2); OIT = mobj("t i i", 1160, 800, 40, outs=2, outtype=["int", "int"]); OK_I = mobj("i 0", 1160, 825, 40, ins=2, outtype=["int"])
+OV = mobj("zl nth 2", 1100, 775, 60, ins=2, outs=2); OS = mobj("sel 0 1", 1100, 800, 50, outs=3, outtype=["bang", "bang", ""]); OHIDE = mmsg("needlecolor 0. 0. 0. 0.", 1000, 825, 130)
+connect(OOUT, 0, OT_, 0); connect(OT_, 1, OI, 0); connect(OI, 0, OIT, 0); connect(OIT, 1, CGT, 0); connect(OIT, 0, OK_I, 1); connect(OT_, 0, OV, 0); connect(OV, 0, OS, 0); connect(OS, 0, OHIDE, 0); connect(OHIDE, 0, CGT, 1); connect(OS, 1, OK_I, 0); connect(OK_I, 0, CS, 0)
+# ... and when its colour changes while it is in view
+CT = mobj("zl nth 1", 1800, 750, 60, ins=2, outs=2); CTT = mobj("t i i b", 1800, 775, 50, outs=3, outtype=["int", "int", "bang"]); CT0 = mmsg("0", 1950, 800, 30); CTC = mobj("coll ---monoinview", 1860, 800, 110, outs=4, outtype=["", "", "", "bang"]); CTG = mobj("gate 1 0", 1800, 825, 60, ins=2)
+connect(COUT, 0, CT, 0); connect(CT, 0, CTT, 0); connect(CTT, 2, CT0, 0); connect(CT0, 0, CTG, 0); connect(CTT, 1, CTC, 0); connect(CTC, 0, CTG, 0); connect(CTT, 0, CTG, 1); connect(CTG, 0, CS, 0)
+for k, _n in enumerate(METER_KNOBS):
+    _pie, _cover, _knob, _mn, _mx, _ex = METERS[_n]; connect(CGT, k, _pie, 0)
+    for _q, (_o, _b, _by, _from) in enumerate((("max", _pie, 1, 0), ("min", _cover, 3000 / 99 * (1 - 0.1 / (TRAVEL + 2 * COVER_MORE)), 10 * COVER_MORE + 0.5))):          # the setting is only kept here until the needle moves
+        _e = mobj("expr int(%s($i1\\, int(pow(max(0.\\, ($f2 - (%g)) / %g)\\, %g) * 99. + 0.5)) * %.4f + %g)" % (_o, _mn, _mx - _mn, 1.0 / _ex, _by, _from), 400 + k * 100, 900 + _q * 25, 95, ins=2, outtype=["int"])
+        connect(NGATE, k, _e, 0); connect(_knob, 0, _e, 1); connect(_e, 0, _b, 0)
 
 # how the loading went: the plugin says it in its parameter "SFZ State" (SfzState), which is asked for while the wave is SFZ, first half a
 # second after something changed and then again as long as it is loading. vst~ answers from its fifth outlet from the right.
@@ -2187,11 +2248,13 @@ connect(PUWAIT, 0, PUDL, 0); connect(PUDL, 0, PUFREE, 1); connect(PUFREE, 0, PUG
 connect(PCNEW, 0, PUNEWG, 1); connect(PUNEWG, 0, PUNEW, 0); connect(PUNEW, 0, PUSH, 0)
 connect(PUSH, 0, PUGU, 0); connect(PUGU, 1, PUG2, 0); connect(PUG2, 0, PUNEWG, 0); connect(PUGU, 0, PCNEW, 0); connect(PUNEWG, 1, PUASK, 0); connect(PUASK, 0, PUNOW, 0); connect(PCADD, 0, PUNOW, 1); connect(PUNOW, 0, PCSET, 0)
 _kind = {q["box"]["id"]: q["box"]["maxclass"] for q in boxes}
-for bid, (g, _) in CTRL_PATH.items():
-    connect(UICLOSE, 0, g, 0); connect(UIOPEN, 0, g, 0)
+for g in [CGATE] + LFO_GATES: connect(UICLOSE, 0, g, 0); connect(UIOPEN, 0, g, 0)
+connect(PUSH, 1, REFRESH, 0)
+for q in LFO_KEEP.values(): connect(PUSH, 1, q, 0)
+for bid in CTRL_PATH:
     if _kind[bid] == "live.text":
-        _i = uobj("i 0", 1500 + len(boxes) % 40 * 45, 0, 40, ins=2, outtype=["int"]); connect(bid, 0, _i, 1); connect(PUSH, 1, _i, 0); connect(_i, 0, g, 1)
-    else: connect(PUSH, 1, LFO_KEEP.get(bid, bid), 0)
+        _i = uobj("i 0", 1500 + len(boxes) % 40 * 45, 0, 40, ins=2, outtype=["int"]); connect(bid, 0, _i, 1); connect(PUSH, 1, _i, 0)
+        connect(_i, 0, CTRL_PATH[bid][4], 0)
 SFGATE = sobj("gate 1 1", 60, 435, 60, ins=2); connect(SFTT, 1, SFGATE, 1); connect(SFGATE, 0, SFBYTES, 0)            # the path of the SFZ file as well
 connect(UICLOSE, 0, SFGATE, 0); connect(UIOPEN, 0, SFGATE, 0); connect(PUSH, 1, SFP, 0)
 
@@ -2216,8 +2279,11 @@ UT = uobj("t i i", 0, 125, 40, outs=2, outtype=["int", "int"]); UGO = uobj("expr
 connect(UEND, 0, UGO, 1); connect(UN, 0, UT, 0); connect(UT, 1, UGO, 0); connect(UGO, 0, UG, 0); connect(UT, 0, UG, 1)
 US0 = uobj("sel %d" % (PRESET_SLOTS + 1), 60, 200, 40, ins=2, outs=2, outtype=["bang", ""])
 connect(UG, 1, US0, 0)
-HPUNP = uobj("unpack " + " ".join("0" if i else "0." for _, _, i in _ctrls), 0, 420, 600, ins=1, outs=NV)
-for k, (bid, _, _) in enumerate(_ctrls): connect(HPUNP, k, CTRL_PATH[bid][1], 0)
+# a preset's values: normalized all at once, then each with its name. They don't pass the controls' gate, which is closed
+HPUNP = normalizer(PX0, UY + 1450, 600, [CTRL_PATH[bid][1:4] for bid, _, _ in _ctrls])
+_hf = uobj("listfunnel 0", 0, 1510, 90, outtype=["list"]); _hu = uobj("unpack 0 0.", 0, 1535, 70, outs=2, outtype=["int", "float"]); _hn = uobj("zl lookup", 0, 1560, 70, ins=2, outs=2); _hs = uobj("tosymbol", 0, 1585, 60); _hp = uobj("pack s 0.", 0, 1610, 60, ins=2)
+_hb = uobj("loadbang", 200, 1510, 60, outtype=["bang"]); _hl = umsg(" ".join('"%s"' % CTRL_PATH[bid][0] for bid, _, _ in _ctrls), 200, 1535, 300)
+connect(_hb, 0, _hl, 0); connect(_hl, 0, _hn, 1); connect(HPUNP, 0, _hf, 0); connect(_hf, 0, _hu, 0); connect(_hu, 1, _hp, 1); connect(_hu, 0, _hn, 0); connect(_hn, 0, _hs, 0); connect(_hs, 0, _hp, 0); connect(_hp, 0, VST, 0)
 UQ = uobj("i", 700, 400, 40, ins=2, outtype=["int"])                   # a preset's LFOs (100: there is none, so the default ones)
 for _q in lfo_query(1100, LFO_FAST): connect(UQ, 0, _q, 0)
 UCOM = uobj("i 0", 300, 450, 40, ins=2, outtype=["int"])               # what Preset Write will be
@@ -2283,7 +2349,7 @@ patcher = {
     }
 }
 
-body = json.dumps(patcher, indent=1, ensure_ascii=False).encode("utf-8") + b"\n\x00"
+body = json.dumps(patcher, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\n\x00"
 data = (b"ampf" + struct.pack("<I", 4) + b"iiii" +
         b"meta" + struct.pack("<I", 4) + b"\x00\x00\x00\x00" +
         b"ptch" + struct.pack("<I", len(body)) + body)
