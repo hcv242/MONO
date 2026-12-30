@@ -36,10 +36,10 @@ for b in bx:
     x, y, w, h = [v * S for v in b['presentation_rect']]; mc = b['maxclass']
     v = b.get('saved_attribute_attributes', {}).get('valueof', {})
     if mc == 'panel' and b.get('shape') == 1:                                   # a knob's disc
-        dr.ellipse([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
+        dr.ellipse([x, y, x + w, y + h], fill=col(b['bgcolor']) if b['bgcolor'][3] else None, outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
     elif mc == 'dial':
         if b["varname"].startswith("Pie ") and "Meter " + b["varname"][4:] in METER_AT:
-            at, hue = METER_AT["Meter " + b["varname"][4:]]; q = next(q for q in bx if q.get('varname') == b['varname'][4:])['saved_attribute_attributes']['valueof']; own = max(0, (q['parameter_initial'][0] - q['parameter_mmin']) / (q['parameter_mmax'] - q['parameter_mmin'])) ** (1 / q.get('parameter_exponent', 1)); dr.pieslice([x, y, x + w, y + h], 135 + 270 * min(own, at), 135 + 270 * max(own, at), fill=tuple(int(.9 * p + .1 * q) for p, q in zip(hue, col(KN))))
+            at, hue = METER_AT["Meter " + b["varname"][4:]]; q = next(q for q in bx if q.get('varname') == b['varname'][4:])['saved_attribute_attributes']['valueof']; own = max(0, (q['parameter_initial'][0] - q['parameter_mmin']) / (q['parameter_mmax'] - q['parameter_mmin'])) ** (1 / q.get('parameter_exponent', 1)); o = w / 2 * (1 - 0.757); dr.pieslice([x + o, y + o, x + w - o, y + h - o], 120 + 300 * min(own, at), 120 + 300 * max(own, at), fill=hue)      # as Live draws it, see SLICE
     elif mc == 'panel':
         dr.rounded_rectangle([x, y, x + w, y + h], radius=b.get('rounded', 0) * S, fill=col(b['bgcolor']),
                              outline=col(b['bordercolor']) if b.get('border') else None, width=b.get('border', 0) * S)
@@ -47,23 +47,17 @@ for b in bx:
         j = b.get('textjustification', 1)
         tw = dr.textlength(b['text'], font=F(b['fontsize'] * 0.92))
         ptext(b['text'], x + (w - tw if j == 2 else 0), y + 2 * S, w, b['fontsize'] * 0.92, col(b['textcolor']), min(j, 1) if j != 2 else 0)
-    elif mc == 'live.dial' and b.get('varname', '').startswith('Meter '):      # a needle: "Meter Cutoff Hz=0.7:6" shows it there, in the colour of LFO 6
-        at = METER_AT.get(b['varname'])
-        if at is not None:
-            at, hue = at
-            ang = math.radians(-135 + 270 * at); cx = x + w / 2; cy = y + 12.5 * w / 39.0; r = 11.5 * w / 39.0
-            dr.line([cx, cy, cx + math.sin(ang) * r * 0.85, cy - math.cos(ang) * r * 0.85], fill=hue, width=2 * S)
     elif mc == 'live.dial':
         r = min(w, h - 10 * S) / 2 * 0.86; cx = x + w / 2; cy = y + r + S
         if b['activedialcolor'][3] > 0:
             dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col(b['activedialcolor']), outline=col(b['dialcolor']), width=2 * S)
-        else:   # Live draws only the needle: arc centre ~12.7 px below the top, needle ~11.5 px long
-            cy = y + 12.5 * w / 39.0; r = 11.5 * w / 39.0
+        else:   # Live draws only the needle, around a point 13.9 below the top
+            cy = y + 13.9 * w / 39.0; r = 13 * w / 39.0 / 0.85
         e = v.get('parameter_exponent', 1.0)
         nrm = max(0.0, min(1.0, (v['parameter_initial'][0] - v['parameter_mmin']) / (v['parameter_mmax'] - v['parameter_mmin']))) ** (1.0 / e)
-        ang = math.radians(-135 + 270 * nrm)
+        ang = math.radians(-150 + 300 * nrm)
         dr.line([cx, cy, cx + math.sin(ang) * r * 0.85, cy - math.cos(ang) * r * 0.85], fill=col(b['needlecolor']), width=2 * S)
-        cy = y + 25.5 * w / 39.0 - r - S if b['activedialcolor'][3] == 0 else cy
+        cy = y + 27.5 * w / 39.0 - r - S if b['activedialcolor'][3] == 0 else cy
         val = v['parameter_initial'][0]; us = v.get('parameter_unitstyle', 1)
         txt = (v['parameter_units'] % val) if us == 9 else {3: ('%.1f kHz' % (val / 1000) if val >= 1000 else '%.0f Hz' % val), 4: ('-inf dB' if val <= -60 else '%.1f dB' % val), 7: '%+d st' % val}.get(us, '%g' % val)
         if b['varname'] == 'Osc Phase': txt = '%d deg' % (val - 0.5) if val >= 0.5 else 'FREE'

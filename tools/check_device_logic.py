@@ -182,7 +182,7 @@ print("presets inside the plugin: checked")
 
 # ---- PHASE: 0 reads FREE, from there on degrees + 1
 d = Device(P).start(); d.flush(); r = box[d.name["Osc Phase"]]["presentation_rect"]; texts = []
-lab = [i for i, b in box.items() if b["maxclass"] == "live.comment" and b.get("presentation") and abs(b["presentation_rect"][0] - (r[0] - 10)) < .1 and abs(b["presentation_rect"][1] - (r[1] + 25.2)) < .1]
+lab = [i for i, b in box.items() if b["maxclass"] == "live.comment" and b.get("presentation") and abs(b["presentation_rect"][0] - (r[0] - 10)) < .1 and abs(b["presentation_rect"][1] - (r[1] + 26.6)) < .1]
 def spy2(self, i, n, m):
     if i in lab: texts.append(" ".join(map(str, m[1:])))
     keep(self, i, n, m)
@@ -236,8 +236,11 @@ def hues(d, h):
     for k in range(16): d.reply["Meter Hue %02d" % (k + 1)] = ((27 + k) * R + sum(h.get(3 * k + q, 0) * 13 ** (2 - q) for q in range(3))) / TOP
     for k in range(8): d.out(METRO, 0, "bang")
 hues(d, {}); lately = set(); d.take(); before = {n: d.S[i]["v"] for n, i in d.name.items() if "v" in d.S.get(i, {}) and not n.startswith(("Pie ", "Cover "))}
-needle = lambda n: d.S.get(d.name["Meter " + MK[n]], {})
-def lit(n): return needle(n).get("activeneedlecolor", [0] * 4)[3] == 1
+def lit(n): return pie(n)["needlecolor"][3] == 1
+def drawn(n): return d.S[d.name["Pie " + MK[n]]], d.S[d.name["Cover " + MK[n]]]
+def band(n, at):
+    """the band goes from the knob's setting to the needle, the cover's travel is 5 degrees longer at both ends: 3100 steps for 310 degrees"""
+    a, b = drawn(n); return abs(a["v"] - max(at, own_place(n))) < 1e-6 and abs(b["v"] / 3099 * 310 - 5 - min(at, own_place(n)) / 99 * 300) < 0.11
 def own_place(n):
     v = box[d.name[MK[n]]]["saved_attribute_attributes"]["valueof"]; return int(max(0, (d.value(MK[n]) - v["parameter_mmin"]) / (v["parameter_mmax"] - v["parameter_mmin"])) ** (1 / v.get("parameter_exponent", 1)) * 99 + .5)
 def pie(n): return d.box[d.name["Pie " + MK[n]]]
@@ -245,14 +248,14 @@ meters(d, {}); asks = [d.asked]
 for at in ({k: (k * 13) % 100 for k in range(len(MK))}, {0: 0, 15: 99}, {15: 50, 16: 7}, {}, {43: 1}):
     meters(d, at); asks.append(d.asked)
     for n in range(len(MK)):
-        if lit(n) != (n in at) or (n in at and abs(needle(n)["rawfloat"][0] - at[n] / 99) > 1e-6): bad.append("needles %s: %s reads %s" % (at, MK[n], needle(n)))
+        if lit(n) != (n in at) or (n in at and not band(n, at[n])): bad.append("needles %s: %s reads %s" % (at, MK[n], drawn(n)))
 if asks[0] != 5 or asks[2] > 29 or asks[3] > 10: bad.append("asks the plugin %s times" % asks)
-n0 = needle(43).get("n"); meters(d, {43: 1})
-if needle(43).get("n") != n0: bad.append("a needle that stands still is drawn again")
+n0 = drawn(43)[0].get("n"); meters(d, {43: 1})
+if drawn(43)[0].get("n") != n0: bad.append("a needle that stands still is drawn again")
 for at in ({}, {5: 30}):                                                 # knobs that are automated, with a needle on none of them and on another one
     meters(d, at)
     for k in range(400): d.set("Resonance", k * 37 % 101); d.set("Drive", k * 7 % 361 / 10); d.set("Cutoff Hz", 20 + k * 17.3)
-    wrong = [MK[n] for n in range(len(MK)) if lit(n) != (n in at) or (n in at and abs(needle(n)["rawfloat"][0] - at[n] / 99) > 1e-6)]
+    wrong = [MK[n] for n in range(len(MK)) if lit(n) != (n in at) or (n in at and not band(n, at[n]))]
     if wrong: bad.append("automation moves %d needles: %s" % (len(wrong), wrong[:4]))
 for n in ("Resonance", "Drive", "Cutoff Hz"): d.set(n, before[n])
 exec(src[src.index("def hexc("):src.index("FONT = ")], env); PAL = [env["ORANGE"]] + env["LFO_HUES"] + env["ENV_HUES"]
@@ -261,8 +264,8 @@ for h in ({n: n % 13 for n in range(len(MK))}, {n: (n * 5 + 3) % 13 for n in ran
     some = {n: 20 + n for n in range(0, len(MK), 3)}; meters(d, some); hues(d, h)
     for at in (some, {n: 50 for n in range(len(MK))}):
         meters(d, at)
-        wrong = [MK[n] for n in at if abs(d.S[d.name["Pie " + MK[n]]]["v"] - max(at[n], own_place(n))) > 1e-6 or abs(d.S[d.name["Cover " + MK[n]]]["v"] - min(at[n], own_place(n))) > 1e-6 or any(abs(a - b) > 1e-3 for a, b in zip(pie(n)["needlecolor"], PAL[h.get(n, 0)][:3] + [.9])) or any(abs(a - b) > 1e-3 for c in ("activeneedlecolor", "needlecolor") for a, b in zip(needle(n)[c], PAL[h.get(n, 0)]))]
-        if wrong or [n for n in range(len(MK)) if lit(n) != (n in at) or (pie(n)["needlecolor"][3] > 0) != (n in at)]: bad.append("needles in a wrong colour: %s" % wrong[:4])
+        wrong = [MK[n] for n in at if not band(n, at[n]) or any(abs(a - b) > 1e-3 for a, b in zip(pie(n)["needlecolor"], PAL[h.get(n, 0)][:3] + [1.]))]
+        if wrong or [n for n in range(len(MK)) if lit(n) != (n in at) or (pie(n)["needlecolor"][3] > 0) != lit(n)]: bad.append("needles in a wrong colour: %s" % wrong[:4])
     meters(d, {})
 for tab, name in (("LFO Tab", "LFO_HUES"), ("Envelope Tab", "ENV_HUES")):
     for k, c in enumerate(env[name]):
@@ -293,9 +296,6 @@ def view():
     return {i: v for i, v in r.items() if v[0] < d.width}
 def look(what):
     v = view()
-    for n, i in d.name.items():                                              # every orange needle is where its knob is
-        if n.startswith("Meter ") and v.get(i) != v.get(d.name[n[6:]]): bad.append("%s: %s is at %s, the knob at %s" % (what, n, v.get(i), v.get(d.name[n[6:]])))
-    v = {i: q for i, q in v.items() if not box[i].get("varname", "").startswith("Meter ")}
     c = [(i, q) for i, q in v.items() if box[i]["maxclass"] in KINDS]
     for i, q in v.items():
         if box[i]["maxclass"] in ("live.comment", "panel"): continue          # a caption's box is wider than its text
