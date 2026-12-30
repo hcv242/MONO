@@ -87,7 +87,7 @@ have.clear(); d = Device(P, s).start(); take(d); assert have == kept and all(pts
 
 # presets: save to 5, change, load 1 (never saved: default), load 5, and by program change
 def save(d, n): i = [i for i, b in d.box.items() if b["maxclass"] == "umenu" and "SAVE" in " ".join(b.get("items") or [])[:12]][0]; d.out(i, 0, [n])
-top = [i for i, b in d.box.items() if b["maxclass"] == "umenu" and "SAVE" not in " ".join(b.get("items") or [])[:12] and i != menu]
+top = [i for i, b in d.box.items() if b["maxclass"] == "umenu" and "SAVE" not in " ".join(b.get("items") or [])[:12] and i != menu and (b.get("items") or [""])[0] != "CUTOFF"]
 assert len(top) == 1; loadp = lambda d, n: d.out(top[0], 0, [n - 1])
 def prog(d, n): m = d.find("midiin")[0]; d.out(m, 0, [192]); d.out(m, 0, [n - 1])
 snd = lambda: {k: v for k, v in have.items()}

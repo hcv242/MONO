@@ -203,6 +203,7 @@ O oscilador toca sempre a nota MIDI recebida (a nota 31 dá 49 Hz).
 | | Filter Env Amount | 0 … 96 st | quanto o envelope abre o cutoff acima do valor do knob (por defeito 48 st = 4 oitavas); com o cutoff no máximo não há nada para abrir |
 | Filtro 2 | F2 Mode, Cutoff, Resonance, Drive, Env, Vel, Key | como no filtro 1 (Cutoff 20 Hz … 20 kHz) | por defeito Off; usa o mesmo envelope |
 | | Filt Route | Serial / Parallel | em série o filtro 1 entra no 2; em paralelo somam-se. Um filtro em Off não muda nada |
+| Escala | Scale Key, F1 Scale, F2 Scale | C … B; Snap Off e 59 escalas | por defeito Snap Off; ver "Escala no cutoff" |
 | Filter Env | Filter Attack / Decay | 0 … 2000 / 1 … 10000 **ms** | |
 | | Filter Sustain, Release | 0 … 100 %, 0 … 10000 **ms** | por defeito 0 e 200 ms; o release só se ouve com Amp Release acima de 3 ms |
 | | Filter Attack / Decay / Release Curve | ±100 % | |
@@ -280,6 +281,19 @@ O nível do BP e do HP foi ajustado com uma saw para ficar perto do LP. O HP tir
 Nos 12 dB a saída vem do 2.º andar e o feedback continua a vir do 4.º.
 Como no hardware, nos Juno-60 e Moog a ressonância alta tira graves (cerca de −13 dB a 90 %).
 `Filter Drive` empurra o sinal para dentro das não-linearidades do próprio modelo.
+
+### Escala no cutoff
+Desde a 1.22.0 o cutoff pode saltar só para as notas de uma escala. No device, a palavra **CUTOFF** por baixo do knob é um menu: `Snap Off`, a tonalidade (uma para os dois filtros) e a escala (uma para cada filtro). O botão direito em cima do knob continua a ser do Live (automação, MIDI mapping).
+* O salto é feito no plugin depois de tudo o que mexe no cutoff (knob, automação, ENV, VEL, KEYTRK, LFOs, mod matrix), por isso LFOs e envelopes andam em degraus da escala. De uma nota para a outra passa cerca de 1 ms, para não haver cliques.
+* Com uma escala, o texto por baixo do knob mostra a nota (oitavas como no Live, C3 = 60) em vez de Hz. A faixa da modulação também salta.
+* O que afina é a frequência de corte, com Lá = 440 Hz: ouve-se como nota com RES alto. Com RES a 90 % o pico fica a menos de 0,4 semitons da nota em quase todos os filtros; os dois TB-303 desviam-se mais, sobretudo nos graves.
+* No plugin são os parâmetros `Scale Key`, `F1 Scale` e `F2 Scale`. Fazem parte dos presets. A tabela está em `plugins/MONO/MonoScales.hpp`.
+
+* **Modes**: Chromatic, Major, Dorian, Phrygian, Lydian, Mixolydian, Minor, Locrian, Harmonic Minor, Harmonic Major
+* **Jazz**: Melodic Minor, Dorian b2, Lydian Augmented, Lydian Dominant, Mixolydian b6, Half Diminished, Altered, Phrygian Dominant, Dorian #4, Lydian #2, Bebop Major, Bebop Dominant, Bebop Dorian, Bebop Minor, Dim Half-Whole, Dim Whole-Half, Whole Tone, Augmented, Tritone
+* **Blues + pentatonic**: Minor Blues, Major Blues, Minor Pentatonic, Major Pentatonic, Dominant Penta, Suspended Penta
+* **World**: Double Harmonic, Hungarian Minor, Neapolitan Minor, Neapolitan Major, Persian, Enigmatic, Prometheus, Hirajoshi, In Sen, Iwato, Yo, Pelog
+* **Chords**: Major Triad, Minor Triad, Major 7, Dominant 7, Minor 7, Minor 7 b5, Diminished 7, Major 9, Minor 9, Dominant 7 #9, Fifths, Octaves
 
 ## Presets: 32 slots e Program Change
 O MONO tem **32 slots de preset guardados dentro dele** (no device e no plugin). Todos começam com o som por defeito;

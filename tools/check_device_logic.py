@@ -19,7 +19,7 @@ for b in box.values():
     v = b.get("saved_attribute_attributes", {}).get("valueof", {})
     if b.get("varname") in NEW: lim[b["varname"]] = (0, len(v["parameter_enum"]) - 1) if "parameter_enum" in v else (v["parameter_mmin"], v["parameter_mmax"])
 start = {n: new.value(n) for n in NEW}
-def top(d): return [i for i, b in d.box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] not in ("SHAPES", "SAVE")][0]
+def top(d): return [i for i, b in d.box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] not in ("SHAPES", "SAVE", "CUTOFF")][0]
 DEST = ("Off", "Pitch", "Osc Level", None, "Sub Level", "Cutoff", "Resonance", "Filter Drive", "Filter Env", "Filter Decay", "Drive", "Drive Tone", "Amp Decay", "Volume", "Uni Phase", "Uni Detune",
         "Uni Blend", None, "Harmonics", "Timbre", "Morph", None, None, None, "Aux", None, None, "Glide", "Filter Key", "Filter Vel", "Mud", "Amp Attack", "Flt Attack", "Pit Attack", "Pit Decay", "Pitch Depth",
         "Amp A Curve", "Amp D Curve", "Flt A Curve", "Flt D Curve", "Pit A Curve", "Pit D Curve", "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",

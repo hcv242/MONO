@@ -25,6 +25,8 @@ test:
 	./build/lfo_test
 	$(CXX) -O3 -std=c++17 tools/filter_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/filter_test
 	./build/filter_test
+	$(CXX) -O3 -std=c++17 tools/scale_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/scale_test
+	./build/scale_test
 	$(CXX) -O3 -std=c++17 tools/plaits_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/plaits_test
 	./build/plaits_test
 	$(CXX) -O3 -std=c++17 tools/voice_test.cpp $(PLAITS) plugins/MONO/jc303/dfl_DiodeLadderFilter.cpp -o build/voice_test

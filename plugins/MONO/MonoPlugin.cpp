@@ -76,6 +76,9 @@ protected:
         case pFilterMode:  setEnum(kFilterTotal, [](int i) { return String(filterName(i)); }); break;
         case pUniMode:     setEnum(kUniModeCount, [](int i) { return String(kUniModeNames[i]); }); break;
         case pUniRate:     setEnum(kDetuneCount - 1, [](int i) { return String(kDetuneNames[i + 1]); }); break;
+        case pScaleKey:    setEnum(12, [](int i) { return String(kKeyNames[i]); }); break;
+        case pF1Scale:
+        case pF2Scale:     setEnum(kScaleCount, [](int i) { return String(kScales[i].name); }); break;
         case pMDst:        setEnum(kModDstCount, [](int i) { return String(kModDstNames[i]); }); break;
         case pPlayMode:    setEnum(kPlayModeCount, [](int i) { return String(kPlayModeNames[i]); }); break;
         case pGlideMode:   setEnum(2, [](int i) { return String(kGlideModeNames[i]); }); break;

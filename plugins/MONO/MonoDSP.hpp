@@ -2,6 +2,7 @@
 // MONO - DSP engine (framework independent)
 #pragma once
 
+#include "MonoScales.hpp"
 #include "MonoVersion.hpp"
 #include "MonoMath.hpp"
 #include "MonoFx.hpp"
@@ -81,6 +82,8 @@ enum Param {   // same order as the Max for Live panel: left to right, top to bo
     pAmpReleaseCurve, pFReleaseCurve, pPReleaseCurve, pMReleaseCurve,
     // the device's presets are kept here too, so that a program change is one value (DevicePresets). Not part of a preset
     pPresetWrite, pPresetLoad,
+    // the cutoffs only go to the notes of a scale (kScales, 0 = off), one for each filter in the same key
+    pScaleKey, pF1Scale, pF2Scale,
     kParamCount
 };
 
@@ -431,7 +434,10 @@ static const ParamInfo kParamInfo[kParamCount] = {
     { "penv_r_curve", "Pit R Curve", "%",  -100, 100, 60,  0, false },
     { "menv_r_curve", "Mod R Curve", "%",  -100, 100, 50,  0, false },
     { "preset_write", "Preset Write", "", 0, 66, 0, 0, true },
-    { "preset_load", "Preset Load", "", 0, 64, 0, 0, true }
+    { "preset_load", "Preset Load", "", 0, 64, 0, 0, true },
+    { "scale_key", "Scale Key", "", 0, 11, 0, 0, true },
+    { "f1_scale", "F1 Scale", "", 0, kScaleCount - 1, 0, 0, true },
+    { "f2_scale", "F2 Scale", "", 0, kScaleCount - 1, 0, 0, true }
 };
 #undef MONO_LFO_CUT
 #undef MONO_SFZ_10
@@ -1664,6 +1670,7 @@ struct Voice {
     float lastOsc = 0, heal = 0;    // a restart during a note: the step it makes, fading out
     Envelope amp, fenv, penv, menv;
     MultiFilter filter[kFilters];
+    double snapAt[kFilters] = {}; bool snapping[kFilters] = {};      // scale snap: where the cutoff is on its way to a note, log2 of Hz
     float choke = 1.0f;        // fades to 0 when stolen
     bool choking = false;
     int silentCount = 0;
@@ -1950,6 +1957,7 @@ public:
         v.amp.trigger(); v.fenv.trigger(); v.penv.trigger(); v.menv.trigger();
         v.t808Ms = 0;
         for (MultiFilter& f : v.filter) f.reset();
+        for (bool& s : v.snapping) s = false;
         v.sat.reset();
         v.tone.reset();
         v.choke = 1.0f; v.choking = false; v.silentCount = 0;
@@ -2431,6 +2439,9 @@ public:
         const float tCut[kFilters] = { float(mm::log2(params[pCutoffHz] > kCutoffHzOff + 0.5f ? double(params[pCutoffHz]) : cutoffKnobHz(mode[0], params[pCutoff] * 0.01))),
                                        float(mm::log2(double(params[pF2Cutoff]))) };
         const float tRes[kFilters] = { params[pResonance] * 0.01f, params[pF2Resonance] * 0.01f };
+        for (int f = 0; f < kFilters; ++f)
+            fSnap[f].set(std::clamp(int(params[f ? pF2Scale : pF1Scale] + 0.5f), 0, kScaleCount - 1), std::clamp(int(params[pScaleKey] + 0.5f), 0, 11));
+        const double snapEase = 1.0 - mm::exp(-1.0 / (0.001 * fSr * kOversample));     // from note to note in about 1 ms, so the steps don't click
         const float tPar = params[pFilterRoute] > 0.5f ? 1.0f : 0.0f;
         // unison: each copy fades in and out over 5 ms, so changing Unison or Uni Voices doesn't click
         const int uniMode = std::clamp(int(params[pUniMode] + 0.5f), 0, kUniModeCount - 1);
@@ -2888,7 +2899,15 @@ public:
                     const double envOct = double(filE) * k.filterEnv[f] / 12.0;
                     // velocity: full velocity = cutoff as set; softer notes close the filter (up to 4 octaves at 100 %)
                     const double velOct = (double(v.velNorm) - 1.0) * k.vel[f] * 0.01 * 4.0;
-                    const double cutoff = mm::exp2(double(sCut[f]) + keyOct + envOct + velOct + double(v.mod[kDstFilterOf[f][0]]));
+                    double oct = double(sCut[f]) + keyOct + envOct + velOct + double(v.mod[kDstFilterOf[f][0]]);
+                    if (fSnap[f].on())             // after everything that moves the cutoff, so all of it goes in steps of the scale
+                    {
+                        const double to = fSnap[f].octaves(oct);
+                        if (!v.snapping[f]) { v.snapping[f] = true; v.snapAt[f] = to; }
+                        oct = v.snapAt[f] += (to - v.snapAt[f]) * snapEase;
+                    }
+                    else v.snapping[f] = false;
+                    const double cutoff = mm::exp2(oct);
                     s = float(v.filter[f].process(s, mode[f], cutoff, k.res[f], osSr, k.filterDrive[f], filterType[f]));
                     if (f == 0) { first = s; if (sPar > 0.0f) s += (dry - s) * sPar; }
                     else if (sPar > 0.0f) s += (parGain[0] * first + parGain[1] * s - s) * sPar;
@@ -2986,8 +3005,10 @@ public:
                 const int f = dst == kDstCutoff2;
                 if (int(params[f ? pF2Mode : pFilterMode] + 0.5f) == kFiltBypass) { on = false; break; }
                 on = on || k.filterEnv[f] > 0.0f || k.key[f] > 0.0f || k.vel[f] > 0.0f;
-                x = float(mm::exp2(std::clamp(double(sCut[f]) + k.key[f] * 0.01 * (gliding(*v) + v->lastBend - kRootNote) / 12.0 + double(v->fenv.value) * k.filterEnv[f] / 12.0
-                                              + (double(v->velNorm) - 1.0) * k.vel[f] * 0.04 + double(m[dst]), 0.0, 16.0)));
+                double oct = double(sCut[f]) + k.key[f] * 0.01 * (gliding(*v) + v->lastBend - kRootNote) / 12.0 + double(v->fenv.value) * k.filterEnv[f] / 12.0
+                           + (double(v->velNorm) - 1.0) * k.vel[f] * 0.04 + double(m[dst]);
+                if (fSnap[f].on()) oct = fSnap[f].octaves(oct);
+                x = float(mm::exp2(std::clamp(oct, 0.0, 16.0)));
                 break;
             }
             case kDstResonance: case kDstResonance2:       x = 100.0f * k.res[dst == kDstResonance2]; break;
@@ -3024,6 +3045,7 @@ public:
 
 private:
     double fSr = 48000.0;
+    ScaleSnap fSnap[kFilters];
     bool fRouted[kModDstCount] = {};    // something is connected to it
     float fDeepest[kModDstCount] = {}; int fHue[kModDstCount] = {};     // the largest amount of all that is, and whose it is
     Voice fVoices[kMaxVoices];

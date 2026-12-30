@@ -250,7 +250,7 @@ METER_KNOBS = ["Tune", "Osc Level dB", "O2 Level dB", "O2 Semi", "Sub Level dB",
                "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch") for _n in ("Attack", "Decay", "Sustain", "Release")] + ["Pitch Env Depth", "O2 FM", "O2 X-Mod", "O2 AM"]
 METERS = {}                                    # name of the knob -> its band along the knob's edge (two slices), the knob, and its least, most and exponent
 
-def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None, whole=False):
+def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, exponent=1.0, big=False, vrange=None, label_src=None, saved_style=None, inf_at=None, whole=False, snap=None):
     rx, ry, rw, rh = rect
     cx, cy = rx + rw / 2.0, ry + 12.5 * rw / 39.0
     dsz = DISC * rw / 39.0
@@ -289,7 +289,9 @@ def knob(vst_name, short, mn, mx, init, taper, rect, unitstyle, units=None, expo
     else:
         src = newobj("qlim %d @defer 1" % LABEL_MS, x + 130, y, 60, ins=2, outs=1)
         connect(d, 0, src, 0)
-    value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
+    if snap: src, note = snap(src)             # a cutoff: outlet 0 while it has no scale, else its note goes to the label
+    lab = value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at)
+    if snap: connect(note, 0, lab, 0)
     if vst_name in METER_KNOBS: METERS[vst_name] = (pie, cover, d, mn, mx, exponent)     # see METERS below
     return d
 
@@ -560,7 +562,7 @@ def section(title, x, w, bar=None):
 
 def knob_at(x, y, name, short, mn, mx, init, taper, caption, unitstyle, units=None, exponent=1.0, size=K, vrange=None, capsize=8.5, **kw):
     d = knob(name, short, mn, mx, init, taper, [x, y, size, size + 13], unitstyle, units, exponent, vrange=vrange, **kw)   # value text ~4 px under the disc   # taller box: value text sits below the disc
-    label(caption, [x - 10, y + size - 5, size + 20, 13], size=capsize)   # just under the value text
+    if caption: label(caption, [x - 10, y + size - 5, size + 20, 13], size=capsize)   # just under the value text
     return d
 
 MS = "%.1f ms"
@@ -801,13 +803,86 @@ FTYPES = ["Off"] + [m + " " + t for t in ("LP", "BP", "HP") for m in FMODELS] + 
 FTAB = page_tab("Filter Tab", "Flt Tab", ["1", "2"], [x + 74, 7, w - 79, 16])
 VST_NAMES.update({"Filter Type": "Filter Mode", "F2 Type": "F2 Mode"})   # "Filter Mode" up to 1.8.0, when the list had another order
 CUTOFF_DEF = 112.468                          # 25 % on the Moog's knob
+# Scale snap: the word CUTOFF is a menu with the key (one for both filters) and the scale (one for each). The plugin does the snapping, after the
+# LFOs, the envelopes and everything else; the device keeps the choice in three hidden controls, and shows the knob's note in place of Hz.
+# A right-click on the knob itself can't open it: Live keeps that click for its own menu (automation, MIDI mapping).
+_sh = (Path(__file__).resolve().parent.parent / "plugins/MONO/MonoScales.hpp").read_text()
+SCALES = [(g, n, sum(1 << i for i, c in enumerate(b) if c != ".")) for g, n, b in re.findall(r'^    \{ "([^"]*)",\s*"([^"]+)",\s*(?:0|scaleBits\("([x.]{12})"\)) \},$', _sh, re.M)]
+KEYS = re.findall(r'"([^"]+)"', re.search(r"kKeyNames\[12\] = \{(.*?)\}", _sh).group(1))
+if len(KEYS) != 12 or len(SCALES) != _sh.count("    { \""): sys.exit("can't read the scales in MonoScales.hpp")
+def hidden_menu(*a):
+    m = menu(*a, [0, 0, 60, 16], fontsize=9.0)
+    box_of(m)["presentation"] = 0; del box_of(m)["presentation_rect"]
+    return m
+SCALEKEY = hidden_menu("Scale Key", "Scale Key", KEYS, 0)
+SCALESEL = [hidden_menu("F%d Scale" % _k, "F%d Scale" % _k, [n for _, n, _ in SCALES], 0) for _k in (1, 2)]
+def scale_menu(f, rect):
+    X, Y = 7000 + f * 900, 3000
+    def o(text, dx, dy, w=110, ins=1, outs=1, outtype=None): return newobj(text, X + dx, Y + dy, w, ins=ins, outs=outs, outtype=outtype)
+    # the lines of the menu: its title, off, the keys, and the scales in their groups. Titles can't be chosen
+    rows, titles, heads, at = ["CUTOFF", SCALES[0][1], "KEY (BOTH FILTERS)"] + KEYS, [2], [], None
+    first = len(rows)
+    for k, (g, n, _) in enumerate(SCALES[1:], 1):
+        if g != at: titles.append(len(rows)); heads.append((len(rows), k)); rows.append(g); at = g
+        rows.append(n)
+    its = []
+    for q in rows: its += ([","] if its else []) + q.split(" ")
+    m = add({"maxclass": "umenu", "patching_rect": [X, Y, 120, 22], "presentation": 1, "presentation_rect": rect,
+             "numinlets": 1, "numoutlets": 3, "outlettype": ["int", "", ""], "parameter_enable": 0, "items": its,
+             "fontname": FONT, "fontsize": 8.5, "bgcolor": BODY, "bgfillcolor_type": "color", "bgfillcolor_color": BODY,
+             "textcolor": INK, "color": INK, "elementcolor": BODY, "arrow": 1, "rounded": 0, "pattrmode": 0, "textjustification": 1})
+    en = message(", ".join("enableitem %d 0" % q for q in titles), X + 130, Y, 200); connect(THIS, 0, en, 0); connect(en, 0, m, 0)
+    # chosen: a key or a scale; then the title again
+    t = o("t b i", 0, 30, 40, outs=2, outtype=["bang", "int"]); s0 = message("set 0", X + 60, Y + 55, 50)
+    sp = o("split 3 14", 0, 80, 70, ins=3, outs=2, outtype=["int", "int"]); kx = o("- 3", 0, 105, 40, ins=2, outtype=["int"])
+    sx = o("expr ($i1 >= %d) * ($i1 - %d%s)" % (first, first - 1, "".join(" - ($i1 >= %d)" % h for h, _ in heads)), 60, 105, 300, outtype=["int"])
+    connect(m, 0, t, 0); connect(t, 1, sp, 0); connect(t, 0, s0, 0); connect(s0, 0, m, 0)
+    connect(sp, 0, kx, 0); connect(kx, 0, SCALEKEY, 0); connect(sp, 1, sx, 0); connect(sx, 0, SCALESEL[f], 0)
+    # check marks at both
+    pk = o("pak 0 0", 0, 140, 60, ins=2); tl = o("t l l b", 0, 165, 60, outs=3, outtype=["", "", "bang"]); cl = message("clearchecks", X + 180, Y + 190, 80)
+    ck = o("expr $i2 + 3", 90, 190, 80, outtype=["int"])
+    cs = o("expr ($i1 == 0) + ($i1 > 0) * ($i1 + %d%s)" % (first - 1, "".join(" + ($i1 >= %d)" % k for _, k in heads)), 0, 215, 300, outtype=["int"])
+    connect(SCALESEL[f], 0, pk, 0); connect(SCALEKEY, 0, pk, 1); connect(pk, 0, tl, 0); connect(tl, 2, cl, 0); connect(cl, 0, m, 0)
+    for q, e, dx in ((1, ck, 90), (0, cs, 0)):
+        c1 = message("checkitem $1 1", X + dx, Y + 240, 85); connect(tl, q, e, 0); connect(e, 0, c1, 0); connect(c1, 0, m, 0)
+def scale_note(f):
+    """for the knob's label: Hz while there is no scale, else the name of the note the plugin takes (ScaleSnap), with Live's octaves (C3 = 60)"""
+    def snap(src):
+        X, Y = 7450 + f * 900, 3000
+        def o(text, dy, dx=0, w=110, ins=1, outs=1, outtype=None): return newobj(text, X + dx, Y + dy, w, ins=ins, outs=outs, outtype=outtype)
+        # the scale's notes as bits, turned to the key
+        n1 = o("+ 1", 0, w=40, ins=2, outtype=["int"]); nt = o("t b i", 25, w=40, outs=2, outtype=["bang", "int"]); ms = message(" ".join(str(b) for _, _, b in SCALES), X, Y + 50, 200)
+        nh = o("zl nth 1", 75, w=60, ins=2, outs=2); mk = o("pak 0 0", 100, w=60, ins=2)
+        rot = o("expr (($i1 << $i2) | ($i1 >> (12 - $i2))) & 4095", 125, w=240, outtype=["int"])
+        connect(SCALESEL[f], 0, n1, 0); connect(n1, 0, nt, 0); connect(nt, 1, nh, 1); connect(nt, 0, ms, 0); connect(ms, 0, nh, 0)
+        connect(nh, 0, mk, 0); connect(SCALEKEY, 0, mk, 1); connect(mk, 0, rot, 0)
+        # Hz and bits: to the label's own patch, or to the note
+        pk = o("pak 0. 0", 155, w=60, ins=2); tl = o("t l l", 180, w=40, outs=2); gx = o("expr 1 + ($i2 > 0)", 205, 60, 100, outtype=["int"]); g = o("gate 2 1", 230, w=60, ins=2, outs=2)
+        hz = o("expr $f1 + 0 * $i2", 255, w=110)
+        connect(src, 0, pk, 0); connect(rot, 0, pk, 1); connect(pk, 0, tl, 0); connect(tl, 1, gx, 0); connect(gx, 0, g, 0); connect(tl, 0, g, 1); connect(g, 0, hz, 0)
+        # the MIDI note + 24 (never below 0), the bits from its lower neighbour on, and how far the scale's next notes are, down and up
+        q = o("expr 93. + 12. * log(max($f1\\, 1.) / 440.) / log(2.)", 255, 120, 240); qt = o("t f f f", 280, 120, 60, outs=3, outtype=["float"] * 3); qi = o("i", 280, 260, 40, ins=2, outtype=["int"])
+        bt = o("t l l", 255, 380, 40, outs=2); bi = o("expr $i2", 280, 380, 60, outtype=["int"])
+        sh = o("expr ($i2 * 4097) >> ($i1 % 12)", 330, 120, 180, ins=2, outtype=["int"])
+        dn = o("expr " + " + ".join("(($i1 & %d) == 0)" % (((1 << (k + 1)) - 1) << (12 - k)) for k in range(11)), 360, 300, 300, outtype=["int"])
+        up = o("expr 1 + " + " + ".join("(($i1 & %d) == 0)" % (((1 << (k + 1)) - 1) << 1) for k in range(11)), 390, 300, 300, outtype=["int"])
+        nr = o("expr int($f1) + (($f1 - int($f1) + $i2) >= ($i3 - $f1 + int($f1))) * ($i3 + $i2) - $i2", 420, 120, 380, ins=3, outtype=["int"])
+        connect(g, 1, bt, 0); connect(bt, 1, bi, 0); connect(bi, 0, sh, 1); connect(bt, 0, q, 0); connect(q, 0, qt, 0)
+        connect(qt, 1, qi, 0); connect(qi, 0, sh, 0); connect(sh, 0, dn, 0); connect(sh, 0, up, 0); connect(dn, 0, nr, 1); connect(up, 0, nr, 2); connect(qt, 0, nr, 0)
+        ot = o("t i i i", 450, 120, 60, outs=3, outtype=["int"] * 3); oc = o("expr $i1 / 12 - 4", 475, 200, 100, outtype=["int"]); pc = o("expr $i1 % 12 + 1", 475, 120, 80, outtype=["int"])
+        pt = o("t b i", 500, 120, 40, outs=2, outtype=["bang", "int"]); nm = message(" ".join(KEYS), X + 120, Y + 525, 200); nn = o("zl nth 1", 550, 120, 60, ins=2, outs=2)
+        sf = o("sprintf set %s%d", 575, 120, 110, ins=2)
+        connect(nr, 0, ot, 0); connect(ot, 1, oc, 0); connect(oc, 0, sf, 1); connect(ot, 0, pc, 0); connect(pc, 0, pt, 0); connect(pt, 1, nn, 1); connect(pt, 0, nm, 0); connect(nm, 0, nn, 0); connect(nn, 0, sf, 0)
+        return hz, sf
+    return snap
 for _f in range(2):
     _fn = (lambda a, b: b) if _f else (lambda a, b: a)
     _a = len(boxes)
     _fm = menu(_fn("Filter Type", "F2 Type"), _fn("Filter", "Filter 2"), FTYPES, 0 if _f else 1, [x + 6, 29, w - 42, 17], fontsize=9.0)
     stepper(_fm, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
-    if _f: knob_at(C0, ROW1_Y, "F2 Cutoff", "F2 Cutoff", 20, 20000, 1000, 1, "CUTOFF", 3, exponent=4.0)
-    else:  knob_at(C0, ROW1_Y, "Cutoff Hz", "Cutoff", 5, 20000, CUTOFF_DEF, 1, "CUTOFF", 3, exponent=4.0, vrange=(4, 20000))
+    if _f: knob_at(C0, ROW1_Y, "F2 Cutoff", "F2 Cutoff", 20, 20000, 1000, 1, None, 3, exponent=4.0, snap=scale_note(1))
+    else:  knob_at(C0, ROW1_Y, "Cutoff Hz", "Cutoff", 5, 20000, CUTOFF_DEF, 1, None, 3, exponent=4.0, vrange=(4, 20000), snap=scale_note(0))
+    scale_menu(_f, [x + 3, ROW1_Y + K - 5, 52, 13])
     knob_at(C1, ROW1_Y, _fn("Resonance", "F2 Resonance"),        _fn("Res", "F2 Res"), 0, 100, _fn(50, 0), 0,   "RES", 5)
     knob_at(C0, ROW2_Y, _fn("Filter Env Amount", "F2 Env"),      _fn("Env", "F2 Env"), 0, 96, _fn(48, 0), 0,    "ENV", 7)
     knob_at(C2, ROW1_Y, _fn("Filter Drive", "F2 Drive"),         _fn("FDrive", "F2 Drive"), 0, 24, 0, 0,        "DRIVE", 4)
@@ -1466,7 +1541,8 @@ V3_ORDER = [                                   # 1.9.0, kept in the pattr "prese
 PRESET_ORDER = [_n for _n in V3_ORDER if _n != "Phase Reset"] + [     # since 1.10.0 a part of Osc Phase
     "O2 Level dB", "O2 Semi", "O2 Cents", "O2 Sync",           # 1.16.0
     "O2 FM", "O2 X-Mod", "O2 AM"] + [                          # 1.17.0
-    "%s Release Curve" % _e for _e in ("Amp", "Filter", "Pitch", "Mod")]      # 1.20.0
+    "%s Release Curve" % _e for _e in ("Amp", "Filter", "Pitch", "Mod")] + [      # 1.20.0
+    "Scale Key", "F1 Scale", "F2 Scale"]                       # 1.22.0
 PRESET_FIRST = 90                              # number of values in the oldest presets of this kind
 # The list of 1.6.0 to 1.8.0 (kept in the pattr "presetdata2"): it had two more oscillators, which are left out, and other lists of
 # filters and destinations.
