@@ -726,7 +726,6 @@ _f = len(boxes)
 level_knob(O0, ROW1_Y, "O2 Level dB", "O2 Level", -60, "LEVEL")
 knob_at(O1, ROW1_Y, "O2 Semi", "O2 Semi", -12, 12, 0, 0, "SEMI", 9, "%.0f st", whole=True)
 knob_at(O2, ROW1_Y, "O2 Cents", "O2 Cents", -100, 100, 0, 0, "CENTS", 9, "%.0f ct")
-label("SHAPE, KNOBS AND UNISON OF OSC1", [x + 2, 31, w - 4, 12], size=7.0, color=hexc("5A5A56"))
 knob_at(O0, ROW2_Y, "O2 FM", "O2 FM", 0, 100, 0, 0, "FM", 5)                 # osc 1 moves osc 2's frequency
 knob_at(O1, ROW2_Y, "O2 X-Mod", "O2 XMod", 0, 100, 0, 0, "X-MOD", 5)         # osc 2 moves osc 1's, also with LEVEL at -inf
 knob_at(O2, ROW2_Y, "O2 AM", "O2 AM", 0, 100, 0, 0, "AM", 5)                 # osc 1 moves osc 2's level
