@@ -314,6 +314,30 @@ int main()
         report("env_time_finite", fin);
     }
 
+    // LFO Time: twice as long is the next rate in the list, in every mode and wherever in the song the note starts
+    {
+        const auto run = [&](int mode, int rate, float amt, double at, int src = kSrcWheel) { return play([&](Engine& e) { lfo(e, kLfoLevel, 0, 100, rate, mode, {{0, 0, 0}, {300, 100, 3}, {768, 0, -2}});
+            e.params[pMod1Src] = float(src); e.params[pMod1Dst] = kDstLfoTime; e.params[pMod1Amt] = amt; e.controlChange(0, 1, 127); float settle[4800]; e.render(settle, 4800); e.render(settle, 4800); }, 3, 64, true, {{at, 43, true}}); };
+        double worst = 0, other = 1e9;
+        for (int mode = 0; mode < kLfoModeCount; ++mode) for (double at : { 0.0, 1.3 })
+        {
+            worst = std::max({ worst, diff(run(mode, 8, 25, at), run(mode, 5, 0, at)), diff(run(mode, 8, -25, at), run(mode, 11, 0, at)), diff(run(mode, 5, -50, at), run(mode, 11, 0, at)) });
+            other = std::min(other, diff(run(mode, 8, 25, at), run(mode, 8, 0, at)));
+        }
+        std::snprintf(t, sizeof t, "%.4f, from the plain rate %.3f", worst, other); report("lfo_time", worst < 0.01 && other > 0.05, t);
+        // moved during a note it doesn't jump, and back at 0 it finds its place in the song. Loudness in steps of 1 ms, against the LFO's own at the fastest
+        const auto moved = [&](bool move) { Engine e; e.setSampleRate(sr); e.params[pOscPhase] = 1; e.params[pFilterMode] = kFiltBypass; e.params[pWave] = kWaveSine; e.params[pAmpDecay] = kAmpDecayInf; e.params[pVelSens] = 0;
+            lfo(e, kLfoCutoff, 0, 48, 5, kLfoSync, {{0, 0, 0}, {384, 100, 0}, {768, 0, 0}}); e.params[pMod1Src] = kSrcWheel; e.params[pMod1Dst] = kDstLfoTime; e.params[pMod1Amt] = -30; e.params[pFilterMode] = kFiltFat24; e.params[pFilterEnvAmt] = 0; e.params[pCutoffHz] = 200;
+            std::vector<double> at; Buf x(48); e.noteOn(43, 100); float m[2 * kMeterPairs]; int c = 0; for (int i = 0; i < kMeterCount; ++i) if (kMeters[i].dst == kDstCutoff) c = i;
+            for (int k = 0; k < 6000; ++k) { e.setTransport(true, k * 0.002, 120.0); if (move && k % 700 == 300 && k < 3000) e.controlChange(0, 1, k / 700 % 2 ? 0 : 127); if (k == 3000) e.controlChange(0, 1, 0); e.render(x.data(), 48); e.meters(m); at.push_back(m[c]); }
+            return at; };
+        const auto still = moved(false), wild = moved(true); double step = 0, step0 = 0, end = 0;
+        for (size_t k = 100; k < 6000; ++k) { step = std::max(step, std::fabs(wild[k] - wild[k - 1])); step0 = std::max(step0, std::fabs(still[k] - still[k - 1])); if (k >= 4500) end = std::max(end, std::fabs(wild[k] - still[k])); }
+        std::snprintf(t, sizeof t, "steps %.4f, at the set rate %.4f; at the end %.5f away", step, step0, end); report("lfo_time_never_jumps", step < step0 * 8 && end < 1e-3, t);
+        bool fin = true; for (int src : { kSrcRandom, kSrcModEnv, kSrcAmpEnv }) for (float a : { -100.0f, 100.0f }) for (float v : run(0, 16, a, 0.7, src)) fin = fin && std::isfinite(v) && std::fabs(v) < 4;
+        report("lfo_time_finite", fin);
+    }
+
     // the mod envelope: the same as the filter envelope with the same settings, on its own destination and in the matrix
     const std::vector<Note> key1s = {{0, 43, true}, {1, 43, false}};
     const auto envs = [&](Engine& e, int from) { const int f[] = { pFAttack, pFDecay, pFSustain, pFRelease, pFAttackCurve, pFDecayCurve, pFReleaseCurve }, m[] = { pMAttack, pMDecay, pMSustain, pMRelease, pMAttackCurve, pMDecayCurve, pMReleaseCurve };

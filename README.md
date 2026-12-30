@@ -133,6 +133,7 @@ quando mudam, por isso a modulação não gasta CPU no Live como a automação. 
 | Spread | +100 % |
 | Amp / Flt / Pit A Curve, D Curve e R Curve | do meio ao fim do knob |
 | Env Time | todos os decays e releases (amp, filter, pitch e mod) 16 vezes mais longos ao mesmo tempo (negativo: mais curtos), até ao máximo de cada knob. Os attacks não mudam, um Amp Decay em **inf** fica em inf e um release a 0 conta como os 3 ms que dura. Desde a 1.21.0 |
+| LFO Time | o ciclo dos 8 LFOs 16 vezes mais longo ao mesmo tempo, ou seja, mais lento (negativo: mais curto e mais rápido). +25 % = o dobro, −25 % = metade. Vale nos três modos; Delay, Rise e Smooth não mudam. Em Sync cada nota começa onde um LFO dessa duração estaria na música, a partir daí muda só a velocidade, sem saltos, e quando volta a 0 o LFO desliza para o seu lugar na música. Desde a 1.23.0 |
 
 Os LFOs não são origens da matriz: têm um painel e destinos próprios (ver LFOs).
 

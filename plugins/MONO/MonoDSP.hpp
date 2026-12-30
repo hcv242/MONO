@@ -165,6 +165,7 @@ enum ModDest {
     kDstO2Level, kDstO2Tune, kDstO2Fm, kDstO2Xmod, kDstO2Am,
     kDstAmpRCurve, kDstFilterRCurve, kDstPitchRCurve,
     kDstEnvTime,                                 // the decays and releases of all four envelopes, multiplied together
+    kDstLfoTime,                                 // the length of a cycle of all the LFOs, in the same way
     kModDstCount
 };
 static const char* const kModDstNames[kModDstCount] = {
@@ -177,7 +178,7 @@ static const char* const kModDstNames[kModDstCount] = {
     "Amp Sustain", "Amp Release", "Flt Sustain", "Flt Release", "Pit Sustain", "Pit Release", "Spread",
     "Cutoff 2", "Resonance 2", "Flt 2 Drive", "Flt 2 Env", "Flt 2 Key", "Flt 2 Vel",
     "Wave", "Osc 2 Level", "Osc 2 Tune", "Osc 2 FM", "Osc X-Mod", "Osc 2 AM",
-    "Amp R Curve", "Flt R Curve", "Pit R Curve", "Env Time"
+    "Amp R Curve", "Flt R Curve", "Pit R Curve", "Env Time", "LFO Time"
 };
 // the lists of 1.6.0 to 1.8.0, for the presets of that time: what an entry is now
 static inline int newDest(int d)
@@ -210,7 +211,7 @@ static const float kModScale[kModDstCount] = {
     36,                                          // the whole list of waves
     1, 24, 1, 1, 1,                              // linear gain, semitones, the knobs' travel
     1, 1, 1,                                     // curves, as above
-    4                                            // octaves of time: x16 / :16
+    4, 4                                         // octaves of time: x16 / :16
 };
 // the same knob of each oscillator and filter
 static const int kDstLevelOf[kOscs] = { kDstOscLevel, kDstO2Level };
@@ -1586,7 +1587,7 @@ struct Decimator {
     }
 };
 
-struct LfoNow { double pos = 0; float raw = 0, out = 0, depth = 1; };   // for a note. pos in cycles since it started; raw: value; out: smoothed; depth: Delay and Rise, 0..1
+struct LfoNow { double pos = 0, slip = 0; float raw = 0, out = 0, depth = 1; };   // for a note. pos in cycles since it started; slip: how far LFO Time has it from its place in the song; raw: value; out: smoothed; depth: Delay and Rise, 0..1
 
 // Hard sync for a sound that can't start over at any moment: it runs on, and is heard a little later, by as much as it takes for a cycle of
 // it to begin where one of the oscillator it follows does. With each cycle of that one the delay is another
@@ -2350,6 +2351,8 @@ public:
 
     struct ModKnobs { float osc[kOscs], sub[kOscs], res[kFilters], filterDrive[kFilters], filterEnv[kFilters], key[kFilters], vel[kFilters], filterDecay, drive, ampDecay, volume;
                       float cross[3], ampAttack, filterAttack, pitchAttack, pitchDecay, pitchDepth, glide, curve[9], sustain[3], release[3]; };
+    // LFO Time: how many times as fast the LFOs go
+    static double lfoTime(const Voice& v) { const double m = double(v.mod[kDstLfoTime]); return std::fabs(m) < 1e-3 ? 1.0 : mm::exp2(-std::clamp(m, -8.0, 8.0)); }
     // Env Time. A release at 0 counts as the 3 ms it lasts, so it gets longer too; an amp decay never becomes endless by it
     static float timeFactor(const float* m) { return float(mm::exp2(std::clamp(double(m[kDstEnvTime]), -16.0, 16.0))); }
     static float longer(float ms, float by, int p)
@@ -2554,6 +2557,7 @@ public:
             for (auto& v : fVoices) { for (float& m : v.mod) m = 0.0f; for (float& g : v.lfoGain) g = 1.0f; v.ahead = 0.0; }
         fModActive = slotCount > 0;
         double lfoInc[kLfos]; int lfoMode[kLfos]; float lfoEase[kLfos];
+        const double slipBack = 1.0 - mm::exp(-1.0 / (0.05 * fSr));
         for (int l = 0; l < kLfos; ++l)
         {
             const int rate = std::clamp(int(params[lfoParam(l, kLfoRate)] + 0.5f), 0, kLfoRateCount - 1);
@@ -2573,10 +2577,10 @@ public:
         for (uint32_t n = 0; n < frames; ++n)
         {
             float toneNow = 0.0f, mudNow = 0.0f;     // Drive Tone and Mud modulation, from the newest voice
-            float lfoShared[kLfos];                  // Sync: the same for every note
+            float lfoShared[kLfos], lfoFree[kLfos];  // Sync: the same for every note, but for LFO Time; and for the free-running oscillators, as the newest note has it
             for (int l = 0; l < kLfos; ++l)
             {
-                if (lfoUsed[l] && lfoMode[l] == kLfoSync) lfoShared[l] = float(fLfoShape[l].at(wrap1(fLfoPos[l])));
+                if (lfoUsed[l] && lfoMode[l] == kLfoSync) lfoShared[l] = lfoFree[l] = float(fLfoShape[l].at(wrap1(fLfoPos[l])));
                 fLfoPos[l] += lfoInc[l];
             }
             for (auto& v : fVoices)
@@ -2596,20 +2600,6 @@ public:
                     for (float& m : v.mod) m = 0.0f;
                     for (float& g : v.lfoGain) g = 1.0f;
                     v.ahead = 0.0;
-                    for (int l = 0; l < kLfos; ++l)
-                    {
-                        LfoNow& now = v.lfo[l];
-                        if (lfoUsed[l])
-                        {
-                            float x = lfoMode[l] == kLfoSync ? lfoShared[l]
-                                    : float(fLfoShape[l].at(lfoMode[l] == kLfoEnvelope ? std::min(now.pos, 1.0) : wrap1(now.pos)));
-                            if (lfoBi[l]) x = 2.0f * x - 1.0f;
-                            now.raw = x;
-                            now.out = v.fresh ? x : now.out + (x - now.out) * lfoEase[l];
-                            now.depth = lfoDepth(l, v.lfoMs);
-                        }
-                        now.pos += lfoInc[l];
-                    }
                     if (isPoly) moveOwnSources(v, a);
                     const auto source = [&](int i)
                     {
@@ -2630,12 +2620,33 @@ public:
                         }
                         return x;
                     };
+                    for (int i = 0; i < slotCount; ++i) if (slots[i].dst == kDstLfoTime) v.mod[kDstLfoTime] += source(i) * *slots[i].amt;
+                    const double byTime = lfoTime(v);        // 1 = the rate that is set
+                    for (int l = 0; l < kLfos; ++l)
+                    {
+                        LfoNow& now = v.lfo[l];
+                        // LFO Time and the song: a note starts where an LFO of that length would be now. From there on the length changes how fast
+                        // it goes, so that it never jumps, and back at the set rate it slides into its place in the song again
+                        if (v.fresh) now.slip = (fLfoPos[l] - lfoInc[l]) * (byTime - 1.0);
+                        if (lfoUsed[l])
+                        {
+                            float x = lfoMode[l] == kLfoSync ? (now.slip == 0.0 ? lfoShared[l] : float(fLfoShape[l].at(wrap1(fLfoPos[l] - lfoInc[l] + now.slip))))
+                                    : float(fLfoShape[l].at(lfoMode[l] == kLfoEnvelope ? std::min(now.pos, 1.0) : wrap1(now.pos)));
+                            if (lfoBi[l]) x = 2.0f * x - 1.0f;
+                            now.raw = x;
+                            now.out = v.fresh ? x : now.out + (x - now.out) * lfoEase[l];
+                            now.depth = lfoDepth(l, v.lfoMs);
+                        }
+                        now.pos += lfoInc[l] * byTime;
+                        if (byTime != 1.0) now.slip += lfoInc[l] * (byTime - 1.0);
+                        else if (now.slip != 0.0) { const double off = now.slip - std::floor(now.slip + 0.5); now.slip = std::fabs(off) < 1e-6 ? 0.0 : off * (1.0 - slipBack); }
+                    }
                     // the wave first: what LFO 4 moves depends on it
                     for (int i = 0; i < slotCount; ++i) if (slots[i].dst == kDstWave) v.mod[kDstWave] += source(i) * *slots[i].amt;
                     if (!v.choking) turnWave(v, chosen, uniMode != kUniOff || sync);
                     for (int i = 0; i < slotCount; ++i)
                     {
-                        if (slots[i].dst == kDstWave) continue;
+                        if (slots[i].dst == kDstWave || slots[i].dst == kDstLfoTime) continue;
                         float x = source(i);
                         const int dst = slots[i].lfo == kLfoMorph ? (v.model() < 0 ? int(kDstOsc1Phase) : int(kDstO1Morph)) : slots[i].dst;
                         float amt = *slots[i].amt;
@@ -2646,7 +2657,7 @@ public:
                         else v.mod[dst] += x * amt;
                         if (slots[i].lfo >= 0 && dst == kDstOsc1Phase) v.ahead += 360.0 * double(v.lfo[slots[i].lfo].raw - x) * double(amt);
                     }
-                    if (v.age >= newest) { newest = v.age; if (!isPoly) toneNow = v.mod[kDstDriveTone]; mudNow = v.mod[kDstMud]; }
+                    if (v.age >= newest) { newest = v.age; for (int l = 0; l < kLfos; ++l) if (lfoUsed[l] && lfoMode[l] == kLfoSync && v.lfo[l].slip != 0.0) lfoFree[l] = lfoBi[l] ? 0.5f * v.lfo[l].raw + 0.5f : v.lfo[l].raw; if (!isPoly) toneNow = v.mod[kDstDriveTone]; mudNow = v.mod[kDstMud]; }
                 }
             }
             else for (auto& v : fVoices) if (v.active && !v.choking) turnWave(v, chosen, uniMode != kUniOff || sync);
@@ -2654,7 +2665,7 @@ public:
                 double knob = params[pOscPhase];
                 for (int i = 0; i < slotCount; ++i)
                     if (slots[i].lfo >= 0 && slots[i].dst == kDstOsc1Phase && lfoMode[slots[i].lfo] == kLfoSync)
-                        knob += 360.0 * double(*slots[i].amt) * (lfoBi[slots[i].lfo] ? 2.0 * lfoShared[slots[i].lfo] - 1.0 : double(lfoShared[slots[i].lfo]));
+                        knob += 360.0 * double(*slots[i].amt) * (lfoBi[slots[i].lfo] ? 2.0 * lfoFree[slots[i].lfo] - 1.0 : double(lfoFree[slots[i].lfo]));
                 turnFree(knob);
                 for (auto& v : fVoices) if (v.active && !v.choking) turnPhase(v);
             }
