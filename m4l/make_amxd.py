@@ -445,7 +445,16 @@ def value_label(dial, rx, ry, rw, unitstyle, units, px_, py_, inf_at=None, share
         integer(dial, (units or "").replace("%.0f", "").strip())
     return own
 
+# How long a menu's list can be. Live opens it over or under the menu. If it fits neither way, the list lies on the menu with the chosen line under
+# the mouse, so letting go of the button (later than about 0.2 s) chooses that line and the list closes again. Measured in Live 13 on a screen
+# of 1440 x 900: the height of a line, the room between a menu at y = 29 and the top of the screen, and that a list higher than the screen gets columns.
+def check_list(name, count, fontsize, y, umenu=False):
+    line = 2.2 * fontsize - 0.8 if umenu else 2.4 * fontsize - 3.6
+    columns = math.ceil(count * line / 876)
+    if math.ceil(count / columns) * line + 4 > 655 + y - 29: sys.exit("the list of %s is too long to open above it: use a smaller font" % name)
+
 def menu(vst_name, short, items, init, rect, fontsize=10.0):
+    check_list(vst_name, len(items), fontsize, rect[1] or 999)
     x, y = pslot()
     m = add({"maxclass": "live.menu", "varname": vst_name,
              "patching_rect": [x, y, 100, 15], "presentation": 1, "presentation_rect": rect,
@@ -730,7 +739,7 @@ KEY_Y = CAP2 + 12
 section("", x, w, ENV_HUES[2])
 OTAB = page_tab("Osc Tab", "Osc Tab", ["OSC1", "OSC2"], [x + 5, 7, 66, 16])
 _a = len(boxes)
-WAVEM = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+WAVEM = menu("Wave", "Wave", WAVES, 0, [x + 6, 29, w - 42, 17], fontsize=8.0)     # 8: see check_list
 stepper(WAVEM, len(WAVES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 level_knob(O0, ROW1_Y, "Osc Level dB", "Level", 0, "LEVEL")   # silence .. 0 dB (centre) .. +6 dB
 knob_at(O1, ROW1_Y, "Tune", "Tune", -12, 12, 0, 0, "TUNE", 97, "%.2f st", saved_style=9)      # semitones, the decimals are cents
@@ -867,9 +876,10 @@ def scale_menu(f, dial, caption):
         rows.append(n)
     its = []
     for q in rows: its += ([","] if its else []) + q.split(" ")
+    check_list("scales", len(rows), 8.0, rect[1], umenu=True)
     m = add({"maxclass": "umenu", "patching_rect": [X, Y, 120, 22], "presentation": 1, "presentation_rect": rect,
              "numinlets": 1, "numoutlets": 3, "outlettype": ["int", "", ""], "parameter_enable": 0, "items": its,
-             "fontname": FONT, "fontsize": 8.5, "bgcolor": BODY, "bgfillcolor_type": "color", "bgfillcolor_color": BODY,
+             "fontname": FONT, "fontsize": 8.0, "bgcolor": BODY, "bgfillcolor_type": "color", "bgfillcolor_color": BODY,
              "textcolor": INK, "color": INK, "elementcolor": BODY, "arrow": 1, "rounded": 0, "pattrmode": 0, "textjustification": 1})
     plate = panel([rect[0] - 1, rect[1] - 0.5, rect[2] + 2, rect[3] + 2], BODY); box_of(plate)["background"] = 0
     val = box_of(dial).pop("value_label"); at_ = next(k for k, q in enumerate(boxes) if q["box"]["id"] == val); boxes.append(boxes.pop(at_))      # in front of the plate
@@ -921,7 +931,7 @@ def scale_note(f):
 for _f in range(2):
     _fn = (lambda a, b: b) if _f else (lambda a, b: a)
     _a = len(boxes)
-    _fm = menu(_fn("Filter Type", "F2 Type"), _fn("Filter", "Filter 2"), FTYPES, 0 if _f else 1, [x + 6, 29, w - 42, 17], fontsize=9.0)
+    _fm = menu(_fn("Filter Type", "F2 Type"), _fn("Filter", "Filter 2"), FTYPES, 0 if _f else 1, [x + 6, 29, w - 42, 17], fontsize=8.0)
     stepper(_fm, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
     if _f: _cd = knob_at(C0, ROW1_Y, "F2 Cutoff", "F2 Cutoff", 20, 20000, 1000, 1, None, 3, exponent=4.0, snap=scale_note(1))
     else:  _cd = knob_at(C0, ROW1_Y, "Cutoff Hz", "Cutoff", 5, 20000, CUTOFF_DEF, 1, None, 3, exponent=4.0, vrange=(4, 20000), snap=scale_note(0))
@@ -1129,6 +1139,7 @@ def action_menu(title, items, rect):
     its = []
     for i in [title] + items: its += ([","] if its else []) + i.split(" ")
     X = 9000
+    check_list(title, len(items) + 1, 9.0, rect[1], umenu=True)
     m = add({"maxclass": "umenu", "patching_rect": [X, 100, 120, 22], "presentation": 1, "presentation_rect": rect,
              "numinlets": 1, "numoutlets": 3, "outlettype": ["int", "", ""], "parameter_enable": 0, "items": its,
              "fontname": FONT, "fontsize": 9.0, "bgcolor": ORANGE, "bgfillcolor_type": "color", "bgfillcolor_color": ORANGE,
