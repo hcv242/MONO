@@ -31,6 +31,7 @@ def ptext(t, x, y, w, size, color, just=1):
     dr.text((x + (w - tw) / 2 if just == 1 else x, y), t, fill=color, font=f)
 KN = next(b['bgcolor'] for b in bx if b.get('shape') == 1)
 nums = {b['varname']: b for b in bx if b.get('maxclass') == 'live.numbox' and b.get('presentation')}
+late = []
 for b in bx:
     if not b.get('presentation') or b.get('hidden'): continue
     x, y, w, h = [v * S for v in b['presentation_rect']]; mc = b['maxclass']
@@ -61,10 +62,11 @@ for b in bx:
         val = v['parameter_initial'][0]; us = v.get('parameter_unitstyle', 1)
         txt = (v['parameter_units'] % val) if us == 9 else {3: ('%.1f kHz' % (val / 1000) if val >= 1000 else '%.0f Hz' % val), 4: ('-inf dB' if val <= -60 else '%.1f dB' % val), 7: '%+d st' % val}.get(us, '%g' % val)
         if b['varname'] == 'Osc Phase': txt = '%d deg' % (val - 0.5) if val >= 0.5 else 'FREE'
-        ptext(txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30))
+        late.append((txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30)))     # the values are in front of everything
     elif mc == 'live.numbox':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
         ptext((v['parameter_units'] % v['parameter_initial'][0]) if v.get('parameter_unitstyle') == 9 else ('%g' if v.get('parameter_unitstyle') == 0 else '%g %%') % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
+    elif mc == 'umenu' and (b.get('items') or [''])[0] == 'CUTOFF': dr.rectangle([x, y, x + w, y + h], fill=(255, 0, 255))     # must not show: it is behind a plate
     elif mc in ('umenu', 'textedit'):
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
         t = b.get('text', '') if mc == 'textedit' else (' '.join(b['items'][:(b['items'] + [',']).index(',')]) if b.get('items') else '01 Init')
@@ -112,4 +114,5 @@ for b in lcds:
         g = (1 - math.exp(-k * i / 24)) / (1 - math.exp(-k)); yv = 1 - g if decay else g
         pts.append(((x + 3 + i * (w - 6) / 24) * S, (y + 3 + (1 - yv) * (h - 6)) * S))
     dr.line(pts, fill=(22, 22, 22), width=2 * S)
+for a_ in late: ptext(*a_)
 im.save(out)

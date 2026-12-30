@@ -283,7 +283,7 @@ Como no hardware, nos Juno-60 e Moog a ressonância alta tira graves (cerca de �
 `Filter Drive` empurra o sinal para dentro das não-linearidades do próprio modelo.
 
 ### Escala no cutoff
-Desde a 1.22.0 o cutoff pode saltar só para as notas de uma escala. No device, a palavra **CUTOFF** por baixo do knob é um menu: `Snap Off`, a tonalidade (uma para os dois filtros) e a escala (uma para cada filtro). O botão direito em cima do knob continua a ser do Live (automação, MIDI mapping).
+Desde a 1.22.0 o cutoff pode saltar só para as notas de uma escala. No device, um clique na palavra **CUTOFF** por baixo do knob, ou no valor por cima dela, abre um menu: `Snap Off`, a tonalidade (uma para os dois filtros) e a escala (uma para cada filtro). O botão direito em cima do knob continua a ser do Live (automação, MIDI mapping).
 * O salto é feito no plugin depois de tudo o que mexe no cutoff (knob, automação, ENV, VEL, KEYTRK, LFOs, mod matrix), por isso LFOs e envelopes andam em degraus da escala. De uma nota para a outra passa cerca de 1 ms, para não haver cliques.
 * Com uma escala, o texto por baixo do knob mostra a nota (oitavas como no Live, C3 = 60) em vez de Hz. A faixa da modulação também salta.
 * O que afina é a frequência de corte, com Lá = 440 Hz: ouve-se como nota com RES alto. Com RES a 90 % o pico fica a menos de 0,4 semitons da nota em quase todos os filtros; os dois TB-303 desviam-se mais, sobretudo nos graves.

@@ -303,6 +303,7 @@ def look(what):
     for (i, p), (j, q) in itertools.combinations(c, 2):
         if p[0] < q[0] + q[2] - .5 and q[0] < p[0] + p[2] - .5 and p[1] < q[1] + q[3] - .5 and q[1] < p[1] + p[3] - .5:
             over = min(p[1] + p[3], q[1] + q[3]) - max(p[1], q[1])           # the lowest part of a dial's box is empty
+            if "CUTOFF" in ((box[i].get("items") or [""])[0], (box[j].get("items") or [""])[0]) and {"Cutoff Hz", "F2 Cutoff"} & {box[i].get("varname"), box[j].get("varname")}: continue      # the scale menu, on the lowest part
             if "live.dial" not in (box[i]["maxclass"], box[j]["maxclass"]) or over > 15: bad.append("%s: %s lies over %s" % (what, box[i].get("varname", i), box[j].get("varname", j)))
     return {box[i].get("varname") for i, _ in c}
 ENVS = ("Amp", "Filter", "Pitch", "Mod")
