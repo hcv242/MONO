@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -53,8 +53,55 @@ PRESSURE = 512                  # polyphonic pressure for each note
 FILTERS = ["Para", "Juno", "Jupiter-8", "Prophet-5", "Minimoog"]
 FILTERS_AT = 640
 KNOB_AT = FILTERS_AT + (len(FILTERS) - 1) * 7 * 21
-BUFFER_SIZE = KNOB_AT + 18 + 42
+METERS_AT = KNOB_AT + 18 + 42   # what the voices tell the device: whose turn it is, if a knob is being moved, and then METERS
 TRIM = 0.4                      # the level of a voice: room for chords. A single note peaks near -10 dB, a chord of three near -3
+
+
+# the knobs that can be moved: name, destination, the least, the most and the exponent of its travel; where the modulation has it now, in its own unit;
+# if it is moved although nothing in the matrix or from an LFO goes there; and what else could be the strongest (amount, colour).
+# Colours: 0 other, 1..8 the LFOs, 9..12 the envelopes
+def _meters():
+    timed = "peek(ddeep, @ENV_TIME@) > 0"; also_time = lambda by: [("peek(ddeep, @ENV_TIME@) * %g" % by, "peek(dhue, @ENV_TIME@)")]
+    own = lambda knob, dst: "max(abs(%s), peek(ddeep, @%s@))" % (knob, dst)
+    m = [("Tune", "PITCH", -12, 12, 1, "tune + peek(dmod, @PITCH@) + qv * depthnow", "depthnow != 0", [(own("q_depth", "PITCH_DEPTH"), "11")]),
+         ("Osc Level dB", "OSC_LEVEL", -60, 6.0206, 0.1379, "indb(k1)", "", []),
+         ("O2 Level dB", "O2_LEVEL", -60, 6.0206, 0.1379, "indb(k2)", "peek(ddeep, @OSC_LEVEL@) > 0 && levelgain != 1 && s2 > 0", [("(levelgain != 1) * peek(ddeep, @OSC_LEVEL@)", "peek(dhue, @OSC_LEVEL@)")]),
+         ("O2 Semi", "O2_TUNE", -12, 12, 1, "stune2 + peek(dmod, @O2_TUNE@)", "", []),
+         ("Sub Level dB", "SUB_LEVEL", -60, 6.0206, 0.1379, "indb(ksub)", "", []),
+         ("Osc Phase", "OSC_PHASE", 0, 360, 1, "360 * frac1(ophase / 360 + peek(dmod, @OSC_PHASE@))", "", []),
+         ("Unison Phase", "UNI_PHASE", 0, 360, 1, "360 * frac1(phs)", "", []), ("Unison Detune", "UNI_DETUNE", 0, 50, 1, "cents", "", []),
+         ("Unison Blend", "UNI_BLEND", 0, 100, 1, "100 * blend", "", []),
+         ("Glide", "GLIDE", 0, 2000, 3, "turned(glidems, 0, 2000, peek(dmod, @GLIDE@))", "", []), ("Spread", "SPREAD", 0, 100, 1, "100 * (sspread + peek(dmod, @SPREAD@))", "", []),
+         ("Cutoff Hz", "CUTOFF", 20, 20000, 4, "exp2(cutoct)", "filenv + peek(dmod, @FILTER_ENV@) > 0 || filkey + peek(dmod, @FILTER_KEY@) > 0 || filvel + peek(dmod, @FILTER_VEL@) > 0",
+          [(own("filenv", "FILTER_ENV") + " / 12", "10"), (own("filkey", "FILTER_KEY") + " * 0.02", "0"), (own("filvel", "FILTER_VEL") + " * 0.04", "0")]),
+         ("Resonance", "RESONANCE", 0, 100, 1, "100 * kres", "", []), ("Filter FM", "FILTER_FM", 0, 100, 1, "50 * kffm", "", []),
+         ("Filter Env Amount", "FILTER_ENV", 0, 96, 1, "filenv + peek(dmod, @FILTER_ENV@)", "", []), ("Filter Velocity", "FILTER_VEL", 0, 100, 1, "filvel + peek(dmod, @FILTER_VEL@)", "", []),
+         ("Filter Key Track", "FILTER_KEY", 0, 100, 1, "filkey + peek(dmod, @FILTER_KEY@)", "", []),
+         ("Drive", "DRIVE", 0, 36, 1, "kdrive", "", []), ("Drive Tone", "DRIVE_TONE", -100, 100, 1, "stone + peek(dmod, @DRIVE_TONE@)", "", []),
+         ("Output", "VOLUME", -24, 12, 1, "indb(abs(sout)) + indb(volgain * clip(1 + peek(dmod, @VOLUME@), 0, 2))", "", []), ("Bell Gain", "MUD", -24, 0, 1, "smud + peek(dmod, @MUD@)", "", [])]
+    for name, d, v, q, longest in (("Amp", "AMP", "a", "ssua", 10000), ("Filter", "FLT", "f", "ssuf", 10000), ("Pitch", "PIT", "q", "ssuq", 5000), ("Mod", "MOD", "n", "ssun", 10000)):
+        dec = "FILTER_DECAY" if v == "f" else d + "_DECAY"
+        m += [(name + " Attack", d + "_ATTACK", 0, 2000, 3, "turned(%s_at, 0, 2000, peek(dmod, @%s_ATTACK@))" % (v, d), "", []),
+              (name + " Decay", dec, 1, longest, 3, v + "de", timed + (" && ade < 9999.5" if v == "a" else ""), also_time(1 if v in "af" else 0.25)),
+              (name + " Sustain", d + "_SUSTAIN", 0, 100, 1, "100 * (%s + peek(dmod, @%s_SUSTAIN@))" % (q, d), "", []),
+              (name + " Release", d + "_RELEASE", 0, 5000 if v == "q" else 10000, 3, v + "re", timed, also_time(0.25))]
+    return m + [("Pitch Env Depth", "PITCH_DEPTH", -48, 48, 1, "depthnow", "", []), ("O2 FM", "O2_FM", 0, 100, 1, "100 * (sfm + peek(dmod, @O2_FM@))", "", []),
+                ("O2 X-Mod", "O2_XMOD", 0, 100, 1, "100 * (sxm + peek(dmod, @O2_XMOD@))", "", []), ("O2 AM", "O2_AM", 0, 100, 1, "100 * (sam + peek(dmod, @O2_AM@))", "", [])]
+
+
+METERS = _meters()
+BUFFER_SIZE = METERS_AT + 2 + len(METERS)
+
+
+def meter_code():
+    """each knob's place in 0..99 of its travel + 128 x its colour, or 100 if nothing moves it"""
+    o = ""
+    for i, (_, dst, lo, hi, ex, x, on, also) in enumerate(METERS):
+        o += "\t\tto = 100;\n\t\tmost = peek(ddeep, @%s@);\n\t\tif (most > 0%s) {\n\t\t\thue = peek(dhue, @%s@);\n" % (dst, " || (%s)" % on if on else "", dst)
+        for amount, colour in also:
+            o += "\t\t\tx = %s;\n\t\t\tif (x > most) {\n\t\t\t\tmost = x;\n\t\t\t\thue = %s;\n\t\t\t}\n" % (amount, colour)
+        o += "\t\t\tto = travel(%s, %g, %.12g, %.12g) + 128 * hue;\n\t\t\tmoving = 1;\n\t\t}\n\t\tpoke(lfob, to, %d);\n" % (x, lo, hi, 1 / ex, METERS_AT + 2 + i)
+    return o
 
 
 def pack(x, y, curve):
@@ -96,7 +143,7 @@ def buffer_start():
     b[MATRIX + (MATRIX_ROWS - 1) * 3 + 2] = 50
     b[RATES_AT:RATES_AT + len(RATES)] = RATES
     b[RATIOS_AT:RATIOS_AT + len(RATIOS)] = RATIOS
-    b[FILTERS_AT:] = filter_tables(); assert len(b) == BUFFER_SIZE
+    b[FILTERS_AT:METERS_AT] = filter_tables(); assert len(b) == BUFFER_SIZE
     return b
 
 
@@ -108,11 +155,11 @@ def voice_code():
     names = {"ACID_NORM": norm, "ACID_DC": dc, "ACID_PEAK": 1 / (1 + dc), "TANH08": 1 / math.tanh(0.8), "TANH11": 1 / math.tanh(1.1),
              "TANH13": 1 / math.tanh(1.3), "TUBE": 1 / (1 - bias * bias), "TRIM": TRIM, "SETTINGS": SETTINGS, "MATRIX": MATRIX, "CHANNELS": CHANNELS, "NOTES": NOTES, "TIME": TIME, "PRESSURE": PRESSURE,
              "RATES": RATES_AT, "RATIOS": RATIOS_AT, "T1": 1.12, "T2": 1.12, "T3": 1.6, "T4": 0.86,      # as loud as the Para one at a low resonance
-              "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "DESTS": len(DESTS),
+              "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "DESTS": len(DESTS), "METERS_AT": METERS_AT, "METER_COUNT": len(METERS),
              "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}
     for i, (n, _) in enumerate(DESTS):
         names[re.sub("[ -]", "_", n.upper()).replace("X_MOD", "XMOD")] = i
-    code = open(os.path.join(HERE, "poly_voice.genexpr")).read()
+    code = open(os.path.join(HERE, "poly_voice.genexpr")).read().replace("@METERS@\n", meter_code())
     code = re.sub("@([A-Z0-9_]+)@", lambda m: names[m[1]] if isinstance(names[m[1]], str) else "%.15g" % names[m[1]], code)
     # several results at once go to plain variables first, and from there to the Historys
     histories = {n for d in re.findall(r"^History ([^;]*);", code, re.M) for n in re.findall(r"(\w+)\(", d)}

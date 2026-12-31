@@ -318,8 +318,9 @@ class Translator:
               "template <int N> struct GenData { double x[N] = {}; };",
               "template <int N> static inline double g_peek(const GenData<N>& d, double i) { return i >= 0 && i < N ? d.x[int(i)] : 0; }",
               "template <int N> static inline double g_poke(GenData<N>& d, double v, double i) { if (i >= 0 && i < N) d.x[int(i)] = v; return v; }",
-              "struct GenBuffer { const float* x; int n; };",
-              "static inline double g_peek(const GenBuffer& d, double i) { return i >= 0 && i < d.n ? d.x[int(i)] : 0; }"]
+              "struct GenBuffer { float* x; int n; };",
+              "static inline double g_peek(const GenBuffer& d, double i) { return i >= 0 && i < d.n ? d.x[int(i)] : 0; }",
+              "static inline double g_poke(GenBuffer& d, double v, double i) { if (i >= 0 && i < d.n) d.x[int(i)] = float(v); return v; }"]
         o += functions
         o += ["struct %s {" % struct, "\tdouble sr = 44100;"]
         o += ["\tdouble v_%s = %s;" % x for x in list(self.params.items()) + list(self.histories.items())]

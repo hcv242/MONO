@@ -104,7 +104,7 @@ connect(TRIG, 0, REFRESH, 0)
 # what never changes in the buffer~: the rates, the ratios of the unison, a tempo to start with, and the source of the mod envelope's own row
 LOADB = newobj("loadbang", 200, 790, 60, outtype=["bang"]); _start = S.buffer_start()
 for _k, (_a, _z) in enumerate(((S.RATES_AT, S.RATIOS_AT + len(S.RATIOS)), (S.TIME + 2, S.TIME + 3), (S.MATRIX + (S.MATRIX_ROWS - 1) * 3, S.MATRIX + (S.MATRIX_ROWS - 1) * 3 + 1))
-    + tuple((_q, min(_q + 100, S.BUFFER_SIZE)) for _q in range(S.FILTERS_AT, S.BUFFER_SIZE, 100))):
+    + tuple((_q, min(_q + 100, S.METERS_AT)) for _q in range(S.FILTERS_AT, S.METERS_AT, 100))):
     _m = message(" ".join("%.8g" % _v for _v in _start[_a:_z]), 200 + _k * 130, 820, 120); connect(LOADB, 0, _m, 0); connect(TRIG, 1, _m, 0); connect(_m, 0, poke_list(_a, 200 + _k * 130, 850), 0)
 
 DB = "expr ($f1 > -59.95) * pow(10.\\, $f1 / 20.)"
@@ -175,7 +175,11 @@ DISC = 29          # black knob disc drawn behind the (transparent) live.dial ar
 # Live sends automation up to about once per ms; without this, every step also computed, formatted and redrew the text. The value sent to the voices is not limited.
 LABEL_MS = 50
 BAND = 5.5                                     # px, the coloured band of a modulated knob
+# measured in a picture of Live: live.dial turns 300 degrees around a point 13.9 below its top, and Max's dial draws its slice with 0.757 of its
+# box, so the box is larger than the disc. The knob's outline is drawn again over the slices, which hides their edge whatever its exact size
 DIAL_DOWN, TRAVEL, SLICE, COVER_MORE = 1.4, 300, 34, 5
+METER_KNOBS = [_m[0] for _m in S.METERS]       # the knobs that the matrix, the LFOs and the envelopes can move
+METERS = {}                                    # name of the knob -> its band along the knob's edge (two slices), the knob, and its least, most and exponent
 
 def knob(name, short, mn, mx, init, rect, unitstyle, units=None, exponent=1.0, saved_style=None, inf_at=None, whole=False, snap=None):
     rx, ry, rw, rh = rect
@@ -187,6 +191,17 @@ def knob(name, short, mn, mx, init, rect, unitstyle, units=None, exponent=1.0, s
          "rounded": int(dsz), "border": 2, "bordercolor": KNOBRING,
          "bgcolor": KNOB, "bgfillcolor_type": "color", "bgfillcolor_color": KNOB})
     x, y = pslot()
+    if name in METER_KNOBS:                    # a band along the edge, from the knob's setting to where the modulation has it: Max's own dial, as
+        # a slice from the start of the travel to the higher of the two, a black one over it to the lower (it starts a little earlier, or the
+        # first one's edge would show), and a black middle
+        psz = SLICE * rw / 39.0
+        pie, cover = [add({"maxclass": "dial", "varname": _q + name, "patching_rect": [x, y + 160, 40, 40], "presentation": 1,
+             "presentation_rect": [round(cx - _z / 2, 1), round(cy - _z / 2, 1), round(_z, 1), round(_z, 1)], "ignoreclick": 1,
+             "numinlets": 1, "numoutlets": 1, "outlettype": ["float"], "parameter_enable": 0, "mode": 2, "thickness": 100.0, "degrees": TRAVEL + _m, "size": _s,
+             "bgcolor": NOFOCUS, "outlinecolor": NOFOCUS, "needlecolor": _c}) for _q, _z, _c, _m, _s in (("Pie ", psz, NOFOCUS, 0, 100.0), ("Cover ", psz + 1, KNOB, 2 * COVER_MORE, 10.0 * (TRAVEL + 2 * COVER_MORE)))]
+        psz = dsz - 4 - 2 * BAND
+        panel([round(cx - psz / 2, 1), round(cy - psz / 2, 1), round(psz, 1), round(psz, 1)], KNOB); boxes[-1]["box"].update(background=0, shape=1, rounded=int(psz) + 1)
+        panel([round(cx - dsz / 2, 1), round(cy - dsz / 2, 1), round(dsz, 1), round(dsz, 1)], NOFOCUS); boxes[-1]["box"].update(background=0, shape=1, rounded=int(dsz), border=2, bordercolor=KNOBRING)
     d = add({"maxclass": "live.dial", "varname": name,
              "patching_rect": [x, y, 44, 48], "presentation": 1, "presentation_rect": [rect[0], round(rect[1] - DIAL_DOWN, 1)] + list(rect[2:]),
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", "float"], "parameter_enable": 1,
@@ -203,6 +218,7 @@ def knob(name, short, mn, mx, init, rect, unitstyle, units=None, exponent=1.0, s
     if snap: src, note = snap(src)             # a cutoff: outlet 0 while it has no scale, else its note goes to the label
     lab = value_label(src, rx, ry, rw, unitstyle, units, x + 130, y, inf_at, shared=not snap)
     if snap: connect(note, 0, lab, 0); box_of(d)["value_label"] = lab
+    if name in METER_KNOBS: METERS[name] = (pie, cover, d, mn, mx, exponent)     # see METERS below
     return d
 
 FORMATS = {}                                   # what a value's text depends on -> the box that takes "value number", the gate to the labels, the labels
@@ -1859,6 +1875,37 @@ for _q in lfo_query(600, LFO_FAST): connect(PCT, 1, _q, 0)
 PCMENU = pobj("qlim 100 @defer 1", 1950, 615, 110, ins=2); connect(PCT, 0, PCMENU, 0); connect(PCMENU, 0, RCSHOW, 0)     # the menu shows the number meanwhile
 PCNOW = pobj("i 1", 1750, 615, 40, ins=2, outtype=["int"]); PCWAIT = pobj("delay 300", 1750, 590, 70, ins=2, outtype=["bang"]); PCDL = pobj("deferlow", 1750, 640, 60); PCB = pobj("t b i", 1700, 565, 40, outs=2, outtype=["bang", "int"])
 connect(PCT, 0, PCB, 0); connect(PCB, 1, PCNOW, 1); connect(PCB, 0, PCWAIT, 0); connect(PCWAIT, 0, PCDL, 0); connect(PCDL, 0, PCNOW, 0); connect(PCNOW, 0, RC, 0)
+
+# ---- METERS: the coloured bands. 25 times a second the device looks in the buffer~ if a knob is being moved (the voice of the newest note writes that
+# there, see meter_code in poly_spec.py), and if so, or if there was one the last time, at all the knobs' places. Only what has changed goes on. All of
+# it runs on the main thread (qmetro). Only what is drawn changes: no control gets a value, so nothing reaches Live's parameters, automation or undo
+if [(_m[0], _m[2], _m[3]) for _m in S.METERS] != [(_n,) + METERS[_n][3:5] for _n in METER_KNOBS if _n in METERS]: sys.exit("a meter has no knob, or another range")
+if any(abs(_m[4] / METERS[_m[0]][5] - 1) > 1e-6 for _m in S.METERS): sys.exit("a meter has another curve than its knob")
+MX, MY, NK = 30000, 700, len(S.METERS)
+def mobj(text, dx, dy, w=110, ins=1, outs=1, outtype=None): return newobj(text, MX + dx, MY + dy, w, ins=ins, outs=outs, outtype=outtype)
+def mmsg(text, dx, dy, w=110): return message(text, MX + dx, MY + dy, w)
+MDEL = mobj("delay 2000", 0, 0, 70, ins=2, outtype=["bang"]); MONE = mmsg("1", 0, 25, 30); MMET = mobj("qmetro 40", 0, 50, 70, ins=2, outtype=["bang"])
+connect(THIS, 0, MDEL, 0); connect(MDEL, 0, MONE, 0); connect(MONE, 0, MMET, 0)
+MFL = mmsg("%d" % (S.METERS_AT + 1), 0, 75, 40); MFP = mobj("peek~ ---polydata", 0, 100, 110, ins=3, outtype=["float"]); MFT = mobj("t f f", 0, 125, 40, outs=2, outtype=["float", "float"])
+MFX = mobj("expr ($f1 > 0.) || ($f2 > 0.)", 0, 150, 170, ins=2, outtype=["int"]); MSEL = mobj("sel 1", 0, 200, 40, ins=2, outs=2, outtype=["bang", ""])
+MUZ = mobj("uzi %d" % NK, 0, 225, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
+# the second inlet keeps the answer for the next time, after it has been used
+connect(MMET, 0, MFL, 0); connect(MFL, 0, MFP, 0); connect(MFP, 0, MFT, 0); connect(MFT, 1, MFX, 0); connect(MFT, 0, MFX, 1); connect(MFX, 0, MSEL, 0); connect(MSEL, 0, MUZ, 0)
+MI = mobj("t i i i i", 0, 250, 70, outs=4, outtype=["int"] * 4); MIA = mobj("+ %d" % (S.METERS_AT + 1), 0, 275, 60, ins=2, outtype=["int"]); MPK = mobj("peek~ ---polydata", 0, 300, 110, ins=3, outtype=["float"])
+MIN_ = mobj("expr int($f1 + 0.5)", 0, 325, 120, outtype=["int"]); MSRC = mobj("gate %d 0" % NK, 0, 350, 600, ins=2, outs=NK); CGT = mobj("gate %d 0" % NK, 700, 550, 600, ins=2, outs=NK); MPL = mobj("gate %d 0" % NK, 0, 550, 600, ins=2, outs=NK)
+connect(MUZ, 2, MI, 0); connect(MI, 3, MSRC, 0); connect(MI, 2, CGT, 0); connect(MI, 1, MPL, 0); connect(MI, 0, MIA, 0); connect(MIA, 0, MPK, 0); connect(MPK, 0, MIN_, 0); connect(MIN_, 0, MSRC, 1)
+# a knob's place that has changed: first where, then its colour. 100 is "nothing moves it"
+MNEW = mobj("t i i", 0, 400, 50, outs=2, outtype=["int"] * 2); MWH = mobj("expr $i1 % 128", 0, 425, 100, outtype=["int"]); MIS = mobj("split 0 99", 0, 450, 70, ins=3, outs=2, outtype=["int", "int"])
+MHU = mobj("expr ($i1 != 100) * ($i1 / 128) - ($i1 == 100)", 700, 425, 250, outtype=["int"]); CSS = mobj("sel " + " ".join(map(str, range(13))), 700, 450, 200, outs=14, outtype=["bang"] * 13 + [""]); OHIDE = mmsg("needlecolor 0. 0. 0. 0.", 2200, 500, 130)
+connect(MNEW, 1, MWH, 0); connect(MWH, 0, MIS, 0); connect(MIS, 0, MPL, 1); connect(MNEW, 0, MHU, 0); connect(MHU, 0, CSS, 0); connect(CSS, 13, OHIDE, 0); connect(OHIDE, 0, CGT, 1)
+for k, _c in enumerate([ORANGE] + LFO_HUES + ENV_HUES):
+    _m = mmsg("needlecolor %g %g %g 1." % tuple(_c[:3]), 700 + k * 110, 500, 100); connect(CSS, k, _m, 0); connect(_m, 0, CGT, 1)
+for k, _n in enumerate(METER_KNOBS):
+    _pie, _cover, _knob, _mn, _mx, _ex = METERS[_n]; connect(CGT, k, _pie, 0)
+    _c = mobj("change 100", k * 100, 375, 70, outs=3, outtype=["", "int", "int"]); connect(MSRC, k, _c, 0); connect(_c, 0, MNEW, 0)
+    for _q, (_o, _b, _by, _from) in enumerate((("max", _pie, 1, 0), ("min", _cover, 3000 / 99 * (1 - 0.1 / (TRAVEL + 2 * COVER_MORE)), 10 * COVER_MORE + 0.5))):          # the setting is only kept here until the band moves
+        _e = mobj("expr int(%s($i1\\, int(pow(max(0.\\, ($f2 - (%g)) / %g)\\, %g) * 99. + 0.5)) * %.4f + %g)" % (_o, _mn, _mx - _mn, 1.0 / _ex, _by, _from), k * 100, 600 + _q * 25, 95, ins=2, outtype=["int"])
+        connect(MPL, k, _e, 0); connect(_knob, 0, _e, 1); connect(_e, 0, _b, 0)
 
 patcher = {
     "patcher": {

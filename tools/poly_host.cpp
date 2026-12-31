@@ -38,4 +38,6 @@ int main(int argc, char** argv)
             *p = x;
         }
     }
+    // the buffer~ as it is at the end
+    if (argc > 2) { f = fopen(argv[2], "wb"); if (!f) return 5; fwrite(shared, 4, BUFFER_SIZE, f); fclose(f); }
 }

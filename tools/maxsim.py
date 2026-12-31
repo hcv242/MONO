@@ -63,7 +63,7 @@ class Device:
         pos = lambda i: self.box[i]["patching_rect"]
         for c in self.W.values(): c.sort(key=lambda t: (-pos(t[0])[0], -pos(t[0])[1], -t[1]))     # Max: right to left, then bottom to top
         self.S = {}; self.Q = []; self.now = 0; self.vst = []; self.coll = {}; self.depth = 0; self.width = self.P["devicewidth"]; self.menu = {}
-        self.voices = []; self.rnd = 1; self.transport = (0, 0, 120)
+        self.voices = []; self.peek = {}; self.rnd = 1; self.transport = (0, 0, 120)
         self.asked = 0; self.index = {}; self.reply = {}; self.dialog = None                  # what the plugin answers to "get", by name (0..1); the file chosen in the dialog
         self.at = {n: list(self.box[i]["presentation_rect"]) for n, i in self.name.items() if self.box[i].get("presentation")}
         self.T = {}; stored = stored or {}
@@ -275,6 +275,7 @@ class Device:
             for k, q in enumerate(m): out(0, [k + num(t[1]), q])
         # what POLY has instead of a plugin: everything that goes to the voices ends up in self.voices, in order
         elif op == "s": self.voices.append(("all", m))
+        elif op == "peek~" and len(m) == 1: assert n == 0 and type(m[0]) == int, m; out(0, [float(self.peek.get(m[0], 0))])      # what the voices have written
         elif op == "peek~": assert len(m) == 2 and m[0] == int(m[0]), m; self.voices.append(("poke", m))
         elif op == "poly~": self.voices.append(("poly", m))
         elif op == "random": self.rnd = (self.rnd * 1103515245 + 12345) % 2 ** 31; out(0, [self.rnd // 7 % int(t[1])])

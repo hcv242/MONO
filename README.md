@@ -395,7 +395,7 @@ O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (a
   * `Para` (por defeito): do tipo Korg35, LP de 36 dB/oitava, HP de 24.
   * `Juno`, `Jupiter-8`, `Prophet-5`, `Minimoog` (1.1.0): os filtros analógicos do [Pulp](https://github.com/Generous-Corp/pulp/blob/main/docs/guides/analog-vcf.md), de 24 dB/oitava, com as curvas de ressonância, nível e saturação medidas nesses sintetizadores. O CUTOFF continua em Hz.
 * **LFOs** (1.1.0): o menu TO de cada LFO escolhe o que ele move, com os mesmos destinos e a mesma escala da Mod Matrix. Por defeito: 1 Cutoff, 2 Resonance, 3 Osc 2 FM, 4 Osc 2 X-Mod, 5 Filter FM, 6 Pitch, 7 Osc Level, 8 Filter Env.
-* **Resto**: DRIVE, TONE, MUD, os quatro envelopes, os desenhos dos LFOs, a Mod Matrix, os 32 presets com Program Change e o MPE vêm do MONO. Os knobs não mostram as faixas coloridas da modulação.
+* **Resto**: DRIVE, TONE, MUD, os quatro envelopes, os desenhos dos LFOs, a Mod Matrix, os 32 presets com Program Change e o MPE vêm do MONO. As faixas coloridas à volta dos knobs mostram, como no MONO, onde a modulação os tem: a cor é a do LFO ou do envelope mais forte (laranja para o resto), e com várias notas mostra-se a mais nova.
 * **CPU**: cada voz corre a 4x a taxa do projecto; as vozes paradas desligam-se. `POLY VOICES` (módulo PLAY) limita quantas tocam.
 
 O número de versão está em `m4l/poly_spec.py`. Gerar e testar (precisa de `python3` e de um compilador C++):

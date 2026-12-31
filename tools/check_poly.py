@@ -140,7 +140,29 @@ d = e; recall(d, 1); recall(d, 7); assert same()
 d.set("Filter Type", 2); d.set("Filter Model", 4); d.flush(); d.take(); assert d.value("Filter Type") == 14 and d.value("Filter Model") == 0 and d.par["ftype"] == 14, "a sound of 1.1.0"
 print("the LFO panel and the presets: save, recall, program change, set opened again")
 
+# ---- the coloured bands on the knobs: what the voices write in the buffer~ is drawn from the knob's own place to there, in the colour of what moves it
+d = new(); at = S.METERS_AT; names = [m[0] for m in S.METERS]; metro = d.find("qmetro 40")[0]; count = [0]; send0 = d._send
+def counted(i, n, m): count[0] += 1; send0(i, n, m)
+d._send = counted
+def tick(): count[0] = 0; d.out(metro, 0, "bang"); return count[0]
+def band(n): return d.S.get(d.name["Pie " + n], {}).get("v"), d.S.get(d.name["Cover " + n], {}).get("v"), d.box[d.name["Pie " + n]]["needlecolor"]
+def colour(k): return [float(q) for q in d.box[d.W[(d.find("sel 0 1 2 3 4 5 6 7 8 9 10 11 12")[0], k)][0][0]]["text"].split()[1:]]
+assert tick() < 9, "nothing sounds: hardly any work"; assert len({tuple(colour(k)) for k in range(13)}) == 5
+assert not d.take(), "looking sends nothing to the voices"
+mods = dict(zip(names, range(len(names)))); d.peek = {at + 2 + k: 100 for k in mods.values()}; d.peek[at + 1] = 1
+for k, n in enumerate(names):                    # each one by itself, above and below its setting
+    _, _, lo, hi, ex = S.METERS[k][:5]; own = int(max(0, (d.value(n) - lo) / (hi - lo)) ** (1 / ex) * 99 + .5)
+    for place, hue in ((99, 1 + k % 12), (0, 0), (own, 3)):
+        d.peek[at + 2 + k] = place + 128 * hue; tick(); pie, cover, c = band(n); assert pie == max(place, own) and c == colour(hue), (n, own, place, pie, c)
+        assert abs(cover - (min(place, own) * 3000 / 99 * (1 - .1 / 310) + 50.5)) <= 1.01, (n, cover)
+        assert all(q == n or band(q)[2][3] == 0 for q in names), n
+    d.peek[at + 2 + k] = 100; tick(); assert band(n)[2] == [0, 0, 0, 0], n
+d.peek[at + 2] = 50 + 128; tick(); assert band("Tune")[2][3] == 1; busy = tick(); assert busy < 700, busy
+d.peek[at + 2] = 100; d.peek[at + 1] = 0; tick(); assert band("Tune")[2][3] == 0 and tick() < 9, "after the last note the bands go"; assert not d.take()
+print("the bands: %d knobs, each in its colour and place" % len(names))
+
 # ---- the sound: a chord, stolen voices, a mono line, all through the device
+ends = []                                       # the buffer~ after the last play()
 def play(events, seconds, controls={}):
     with tempfile.TemporaryDirectory() as t:
         open(t + "/poly_voice.hpp", "w").write(hpp); open(t + "/zero", "wb").write(bytes(4 * S.BUFFER_SIZE))
@@ -151,7 +173,8 @@ def play(events, seconds, controls={}):
         d.flush(); d.take()
         for tm, *b in sorted(events): d.clock = tm; d.midi(*b)
         text = "".join("%.6f %s %s %.9g\n" % q for q in d.log) + "end %g\n" % seconds
-        r = subprocess.run([exe, t + "/zero"], input=text.encode(), capture_output=True); assert r.returncode == 0, r.stderr
+        r = subprocess.run([exe, t + "/zero", t + "/end"], input=text.encode(), capture_output=True); assert r.returncode == 0, r.stderr
+        ends[:] = struct.unpack("<%df" % S.BUFFER_SIZE, open(t + "/end", "rb").read())
         a = array.array("f"); a.frombytes(r.stdout); return a[::2], a[1::2], [int(q) for q in r.stderr.split()]
 def level(x, hz, a, b):
     a, b = int(a * 48000), int(b * 48000); c = s = 0
@@ -162,6 +185,10 @@ L, R, busy = play([(.1, 0x90, 48, 100), (.1, 0x90, 55, 100), (.1, 0x90, 64, 100)
 assert busy[0] == 8 and busy[-1] == 0, busy
 ch = [level(L, hz(k), .4, 1) for k in (48, 55, 64)]; assert min(ch) > .05 and level(L, hz(50), .4, 1) < .003, ch
 assert peak(L[:4700]) == 0 and peak(L[int(1.5 * 48000):]) < 1e-6 and max(peak(L), peak(R)) < 1.4, peak(L); print("a chord: %s, peak %.2f, voices running each second %s" % (" ".join("%.2f" % q for q in ch), peak(L), busy))
+# the bands with real voices, that go to sleep after their note
+modded = {"L1 Depth": 50.0}; notes = [(.1, 0x90, 60, 100), (.15, 0x90, 64, 100), (.6, 0x80, 64, 0), (.8, 0x80, 60, 0)]; lit = lambda: {names[k]: int(ends[at + 2 + k]) // 128 for k in range(len(names)) if ends[at + 2 + k] != 100}
+play(notes, .5, modded); assert ends[at + 1] == 1 and lit() == {"Cutoff Hz": 1}, (ends[at:at + 2], lit())
+play(notes, 2, modded); assert ends[at] == 0 and ends[at + 1] == 0 and lit() == {}, (ends[at:at + 2], lit()); print("the bands with real notes: LFO 1 on the cutoff, and none after them")
 L, R, busy = play([(.1, 0x90, 60, 100), (.5, 0x90, 67, 100), (.9, 0x80, 67, 0), (1.3, 0x80, 60, 0)], 1.8, {"Play Mode": 0, "Wave": 11})
 assert [max((level(L, hz(k), *t), k) for k in range(55, 72))[1] for t in ((.2, .45), (.6, .85), (1, 1.25))] == [60, 67, 60]; print("legato: up and back")
 ev = []; line = [(0, 45), (0, 57), (0, 60), (0, 64), (1, 43), (1, 59), (1, 62), (1, 67), (2, 41), (2, 57), (2, 60), (2, 65), (3, 40), (3, 56), (3, 62), (3, 64)]

@@ -2,6 +2,7 @@
 // Run by tools/poly_test.py, which makes poly_voice.hpp.
 #include "../plugins/MONO/MonoDSP.hpp"
 #include "poly_voice.hpp"
+#include "meters.hpp"
 #include <chrono>
 #include <complex>
 #include <cstdio>
@@ -205,6 +206,31 @@ int main()
         Note a; a.set("cutoff", std::log2(1000.0)).set("snapmask", 0xAB5).on(60); a.run(0.05); const double n = 69 + 12 * std::log2(a.v.v_cutnow / 440);
         report("cutoff in a scale", std::fabs(n - 83) < 0.01, num(n));
     }
+    // ---- the bands on the knobs: what the voice says about each, place + 128 x colour, 100 = nothing moves it
+    {
+        auto slot = [](Note& a, const std::string& n) { for (int i = 0; i < METER_COUNT; ++i) if (n == METER_NAMES[i]) return int(a.shared.x[size_t(METERS_AT + 2 + i)]); printf("no meter %s\n", n.c_str()); exit(2); };
+        auto shown = [](Note& a) { int n = 0; for (int i = 0; i < METER_COUNT; ++i) n += int(a.shared.x[size_t(METERS_AT + 2 + i)]) != 100; return n; };
+        auto flag = [](Note& a) { return a.shared.x[METERS_AT + 1]; };
+        auto place = [](double x, double lo, double hi, double ex) { return int(std::floor(std::pow(std::min(1.0, std::max(0.0, (x - lo) / (hi - lo))), 1 / ex) * 99 + 0.5)); };
+        { Note a; a.on(60); a.run(0.05); report("bands: none by itself", shown(a) == 0 && flag(a) == 0 && a.shared.x[METERS_AT] == 1, std::to_string(shown(a))); }
+        {
+            Note a; a.set("cutoff", std::log2(1000.0)).lfo(2, 10, 0, 50, 13); a.on(60); int lo = 999, hi = -1, dst = -1, others = 0;      // whichever destination 13 is, one knob follows it, in the colour of LFO 3
+            for (int k = 0; k < 40; ++k) { a.run(0.02); for (int i = 0; i < METER_COUNT; ++i) { const int v = int(a.shared.x[size_t(METERS_AT + 2 + i)]); if (v == 100) continue; if (v / 128 != 3) ++others; if (dst < 0) dst = i; if (i != dst) ++others; lo = std::min(lo, v % 128); hi = std::max(hi, v % 128); } }
+            report("bands: an LFO moves one, in its colour", dst >= 0 && others == 0 && hi - lo > 10 && hi < 100 && flag(a) == 1, (dst < 0 ? "none" : METER_NAMES[dst]) + std::string(" ") + std::to_string(lo) + ".." + std::to_string(hi));
+        }
+        {
+            Note a; a.set("cutoff", std::log2(200.0)).set("filenv", 24).set("f_at", 0).set("f_su", 100); a.on(60); a.run(0.06); const int v = slot(a, "Cutoff Hz");
+            report("bands: the filter envelope on the cutoff", v / 128 == 10 && std::abs(v % 128 - place(a.v.v_cutnow, 20, 20000, 4)) <= 1 && v % 128 > place(200, 20, 20000, 4) + 5, std::to_string(v % 128) + ", at rest " + std::to_string(place(200, 20, 20000, 4)));
+            a.lfo(0, 10, 0, 90, CUTOFF_DEST); a.run(0.05); report("bands: the strongest gives the colour", slot(a, "Cutoff Hz") / 128 == 1, std::to_string(slot(a, "Cutoff Hz") / 128));
+        }
+        { Note a; a.set("q_depth", 12).set("q_at", 0).set("q_su", 100); a.on(60); a.run(0.06); const int v = slot(a, "Tune"); report("bands: the pitch envelope on the tuning", v / 128 == 11 && v % 128 == 99, std::to_string(v % 128)); }
+        {
+            // two voices, one buffer~: the newest note's show; when it is over the other goes on, and at the end nothing is left
+            Note a, b; b.v.d_lfob = a.v.d_lfob; a.lfo(0, 10, 0, 50, CUTOFF_DEST); auto both = [&](double t) { for (int i = 0; i < int(t * SR); ++i) { a.next(); b.next(); } }; const float& owner = a.shared.x[METERS_AT];
+            a.set("a_re", 5); b.set("a_re", 5); a.on(60); both(0.03); const float first = owner; b.trig = 1; b.on(64); both(0.03); const float second = owner; b.off(); both(0.1); const float third = owner; const bool lit = shown(a) == 1; a.off(); both(0.1);
+            report("bands: the newest note's, then none", first == 1 && second == 2 && third == 1 && lit && owner == 0 && flag(a) == 0 && shown(a) == 0, num(first) + " " + num(second) + " " + num(third) + " " + num(owner));
+        }
+    }
     // ---- anything goes: random settings at three sample rates stay finite and below a sane level
     {
         std::mt19937 rnd(7); auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rnd); };
@@ -221,6 +247,7 @@ int main()
             for (int l = 0; l < 8; ++l) if (u(0, 1) < 0.4) a.lfo(l, int(u(0, 25)), int(u(0, 3)), u(-100, 100), int(u(0, DESTS)));
             for (int i = 0; i < 7; ++i) if (u(0, 1) < 0.5) a.row(i, int(u(0, 11)), int(u(0, DESTS)), u(-100, 100));
             a.on(u(12, 110), u(1, 127)); const Buf b = a.run(0.08); if (k % 2) a.on(u(12, 110)); else a.off(); const Buf c = a.run(0.08);
+            for (int i = 0; i < METER_COUNT; ++i) { const int q = int(a.shared.x[size_t(METERS_AT + 2 + i)]); ok = ok && q >= 0 && q <= 99 + 12 * 128 + 1 && q % 128 <= 100; }
             const double m = std::max(peak(b), peak(c)); most = std::max(most, m); for (double x : b) ok = ok && std::isfinite(x); for (double x : c) ok = ok && std::isfinite(x);
             if ((!ok || m > 60) && bad < 0) bad = k;
         }

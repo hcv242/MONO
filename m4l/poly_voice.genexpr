@@ -214,6 +214,16 @@ keyhigh(x, gi, g1, k, al, s1, s2, s3) {
 	return h / k, c / k * 1.5, s1, s2, s3;
 }
 
+// a level in dB, -60 for nothing
+indb(x) {
+	return x < 0.001 ? -60 : 8.68588963806504 * log(x);
+}
+
+// where x is in the travel of a knob, 0..99
+travel(x, lo, hi, ex) {
+	return floor(pow(clip((x - lo) / (hi - lo), 0, 1), ex) * 99 + 0.5);
+}
+
 // The analog filters: four one-poles in one loop with a gain k and the clipping at its input. The loop has no delay: three steps of Newton's method
 // find the output. From Pulp's ota_cascade_filter.hpp (MIT, Daniel Raffel, see THIRD_PARTY_NOTICES.md)
 cascade(x, g, k, sat, cross, type, s1, s2, s3, s4) {
@@ -250,6 +260,7 @@ Data dmod(@DESTS@);			// what the modulation adds to each destination now
 Data dscale(@DESTS@);			// how much 100 % is there
 Data dsrc(11);				// the matrix's sources now
 Data damt(15), dwas(15);		// amounts, smoothed, and what they were for
+Data ddeep(@DESTS@), dhue(@DESTS@);	// for the bands on the knobs: the largest amount that goes to each destination, and whose it is
 Data dlaw(7);				// what the resonance knob does in an analog filter now
 Data lpos(8), lslip(8), lout(8), lraw(8);
 Data uon(7), ugain(7), uoff(7), uinc(7), urat(7);
@@ -284,7 +295,7 @@ History ph1(0), sub1(0), ph2(0), sub2(0), turn(0), locked(0), lp1(0), hp1(0), lp
 History fmo1(0), fmo2(0), other(0), otherdt(0), restarted(0), lastosc(0), heal(0), ms808(0);
 // filter, drive, tone, mud, and the end
 History z1(0), z2(0), z3(0), z4(0), z5(0), z6(0);
-History model(0), mtype(0), kfeed(0), ksat(1), kcross(0), klevel(1), kpole(1), swapped(0), swapfade(1), dcut(0), dfeed(0), dseed(0), dwait(0), lfotime(0);
+History model(0), mtype(0), kfeed(0), ksat(1), kcross(0), klevel(1), kpole(1), swapped(0), swapfade(1), dcut(0), dfeed(0), dseed(0), dwait(0), lfotime(0), mwait(0);
 History da(0), db(0), ddx(0), ddy(0), dprev(0), dhx(0), dhy(0), kg(1), kwet(0), kda(0.1), kdb(0.1), kdec1(1), kdec2(0), kdec3(1);
 History toa(0), tob(0), tos(0), kboost(1), klow(1), kdark(0), kshelf(0.05);
 History b0(1), b1(0), b2(0), ba1(0), ba2(0), bz1(0), bz2(0), bellon(0);
@@ -490,6 +501,33 @@ if (hcount <= 0) {
 	for (i = 0; i < @DESTS@; i += 1) {
 		poke(dmod, 0, i);
 	}
+	// The newest note that sounds shows on the device's knobs what is being moved, every 20 ms. It has the highest number; when it is over the next one goes on
+	showing = 0;
+	x = peek(lfob, @METERS_AT@);
+	if (ast > 0 && p_trig > x) {
+		poke(lfob, p_trig, @METERS_AT@);
+		x = p_trig;
+		mwait = 0;
+	}
+	if (x == p_trig && x > 0) {
+		if (ast == 0) {
+			for (i = 0; i < @METER_COUNT@; i += 1) {
+				poke(lfob, 100, @METERS_AT@ + 2 + i);
+			}
+			poke(lfob, 0, @METERS_AT@ + 1);
+			poke(lfob, 0, @METERS_AT@);
+		} else {
+			mwait -= ms;
+			if (mwait <= 0) {
+				mwait = 20;
+				showing = 1;
+				for (i = 0; i < @DESTS@; i += 1) {
+					poke(ddeep, 0, i);
+					poke(dhue, 0, i);
+				}
+			}
+		}
+	}
 	// the matrix: six rows and the mod envelope's own
 	for (i = 0; i < 7; i += 1) {
 		src = peek(lfob, @MATRIX@ + i * 3);
@@ -504,6 +542,12 @@ if (hcount <= 0) {
 			poke(dwas, src * 1000 + dst, i);
 			poke(damt, amt, i);
 			poke(dmod, peek(dmod, dst) + amt * peek(dsrc, src), dst);
+			if (showing) {
+				if (to != 0 && abs(to) >= peek(ddeep, dst)) {
+					poke(ddeep, abs(to), dst);
+					poke(dhue, src == 1 ? 9 : (src == 2 ? 10 : (src == 3 ? 11 : (src == 10 ? 12 : 0))), dst);
+				}
+			}
 		} else {
 			poke(dwas, 0, i);
 		}
@@ -617,6 +661,13 @@ if (hcount <= 0) {
 				}
 			}
 			poke(lraw, raw, l);
+			if (showing) {
+				v = abs(to) * 0.01 * peek(dscale, dst);
+				if (v > 0 && v >= peek(ddeep, dst)) {
+					poke(ddeep, v, dst);
+					poke(dhue, 1 + l, dst);
+				}
+			}
 		}
 		poke(lpos, peek(lpos, l) + cyc * bytime, l);
 		v = peek(lslip, l);
@@ -877,6 +928,7 @@ if (hcount <= 0) {
 		snapon = 0;
 	}
 	v = clip(v, 0, 14.6);
+	cutoct = v;
 	if (model > 0) {
 		at = min(floor(kres * 20), 19);
 		by = kres * 20 - at;
@@ -995,6 +1047,12 @@ if (hcount <= 0) {
 	v = (1 + span) * 0.785398163397448;
 	kpanl = 1.4142135623731 * cos(v);
 	kpanr = 1.4142135623731 * sin(v);
+	if (showing) {
+		depthnow = clip(q_depth + peek(dmod, @PITCH_DEPTH@), -48, 48);
+		moving = 0;
+@METERS@
+		poke(lfob, moving, @METERS_AT@ + 1);
+	}
 	hms += ms;
 }
 hcount -= 1;

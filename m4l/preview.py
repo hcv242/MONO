@@ -9,12 +9,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from maxsim import Device, LIVE, load
 src, out = sys.argv[1], sys.argv[2]
 P = load(src); D = Device(P).start()
-METER_AT = {}; HUES = [D.box[D.W[(D.find("sel 0 1 2 3 4 5 6 7 8 9 10 11 12")[0], k)][0][0]]["text"] for k in range(13)] if any("Pie " in n for n in D.name) else []      # POLY has no such bands
+METER_AT = {}; HUES = [D.box[D.W[(D.find("sel 0 1 2 3 4 5 6 7 8 9 10 11 12")[0], k)][0][0]]["text"] for k in range(13)] if any("Pie " in n for n in D.name) else []
 for a in sys.argv[3:]:
     if a == "all":
         for n in list(D.name):
             if n.endswith(" Open"): D.set(n, 1)
-    elif a.startswith("Meter "): n, v = a.split("="); v, h = (v + ":0").split(":")[:2]; METER_AT[n] = float(v), tuple(int(float(q) * 255) for q in HUES[int(h)].split()[:3])
+    elif a.startswith("Meter "): n, v = a.split("="); v, h = (v + ":0").split(":")[:2]; METER_AT[n] = float(v), tuple(int(float(q) * 255) for q in HUES[int(h)].replace("needlecolor ", "").split()[:3])
     elif a.startswith("Shape="): D.out([i for i, b in D.box.items() if (b.get("items") or [""])[0] == "SHAPES"][0], 0, [int(a[6:])])
     else: n, v = a.split("="); D.set(n, float(v) if "." in v else int(v))
     D.flush()
