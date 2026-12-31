@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.7.3"
+VERSION = "1.7.4"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -13,17 +13,20 @@ WAVES = ["Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw"
 
 # the matrix. Sets and presets store the place in these lists
 SOURCES = ["Off", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide", "Mod Env"]
-ST = 100 / 12     # octaves: an amount for these is in semitones, not in per cent (see unit_of in make_poly)
-DESTS = [   # with what 100 % adds there, in the units of the voice; in the order of the panel
-    ("Off", 0), ("Pitch", 12), ("Osc Level", 1), ("Sub Level", 1), ("Osc Phase", 0.5), ("Wave", len(WAVES) - 1),
-    ("O2 Level", 1), ("O2 Tune", 24), ("O2 FM", 1), ("O2 X-Mod", 1), ("O2 AM", 1),
-    ("Uni Phase", 0.5), ("Uni Detune", 50), ("Uni Blend", 1), ("Glide", 1), ("Spread", 1),
-    ("Cutoff", ST), ("Resonance", 1), ("Filter FM", 1), ("Filter Sat", 1), ("Filter Env", 96), ("Filter Vel", 100), ("Filter Key", 100),
-    ("F2 Cutoff", ST), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Sat", 1), ("F2 Env", 96), ("F2 Vel", 100), ("F2 Key", 100), ("HP Freq", ST),
-    ("Drive", 36), ("Drive Tone", 100), ("Volume", 1), ("Mud", 24),
+# An amount is a number from -100 to 100 in the unit of what it moves, if that has one: 12 for Pitch is 12 st, for Drive 12 dB. The others are in per cent.
+OCT, TURN = 100 / 12, 100 / 360     # 100 st in octaves, 100 degrees in turns
+UNITS = {"Pitch": "st.", "O2 Tune": "st.", "Cutoff": "st", "F2 Cutoff": "st", "HP Freq": "st", "Filter Env": "st", "F2 Env": "st", "Pitch Depth": "st",
+         "Drive": "dB", "Mud": "dB", "Osc Phase": "deg", "Uni Phase": "deg", "Uni Detune": "ct", "Wave": "wav"}     # st.: with decimals
+DESTS = [   # with what 100 adds there, in the units of the voice; in the order of the panel
+    ("Off", 0), ("Pitch", 100), ("Osc Level", 1), ("Sub Level", 1), ("Osc Phase", TURN), ("Wave", 100),
+    ("O2 Level", 1), ("O2 Tune", 100), ("O2 FM", 1), ("O2 X-Mod", 1), ("O2 AM", 1),
+    ("Uni Phase", TURN), ("Uni Detune", 100), ("Uni Blend", 1), ("Glide", 1), ("Spread", 1),
+    ("Cutoff", OCT), ("Resonance", 1), ("Filter FM", 1), ("Filter Sat", 1), ("Filter Env", 100), ("Filter Vel", 100), ("Filter Key", 100),
+    ("F2 Cutoff", OCT), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Sat", 1), ("F2 Env", 100), ("F2 Vel", 100), ("F2 Key", 100), ("HP Freq", OCT),
+    ("Drive", 100), ("Drive Tone", 100), ("Volume", 1), ("Mud", 100),
     ("Amp Attack", 1), ("Amp Decay", 4), ("Amp Sustain", 1), ("Amp Release", 1), ("Amp A Curve", 1), ("Amp D Curve", 1), ("Amp R Curve", 1),
     ("Flt Attack", 1), ("Filter Decay", 4), ("Flt Sustain", 1), ("Flt Release", 1), ("Flt A Curve", 1), ("Flt D Curve", 1), ("Flt R Curve", 1),
-    ("Pitch Depth", 48), ("Pit Attack", 1), ("Pit Decay", 1), ("Pit Sustain", 1), ("Pit Release", 1), ("Pit A Curve", 1), ("Pit D Curve", 1), ("Pit R Curve", 1),
+    ("Pitch Depth", 100), ("Pit Attack", 1), ("Pit Decay", 1), ("Pit Sustain", 1), ("Pit Release", 1), ("Pit A Curve", 1), ("Pit D Curve", 1), ("Pit R Curve", 1),
     ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1), ("Env Time", 4), ("LFO Time", 4),
 ] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)]      # these 15 stay together: see dhold
 # what the menus call them: the two filters alike

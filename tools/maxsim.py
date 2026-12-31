@@ -107,7 +107,7 @@ class Device:
                 if m != "bang": s[m[0]] = m[1:]; s["n"] = s.get("n", 0) + 1            # an orange needle
                 return
             if m != "bang" and str(m[0]).endswith("color"): assert len(m) == 5, m; b[m[0]] = m[1:]; return
-            if m != "bang" and m[0] == "_parameter_unitstyle": b["saved_attribute_attributes"]["valueof"]["parameter_unitstyle"] = m[1]; return
+            if m != "bang" and m[0] in ("_parameter_unitstyle", "_parameter_units"): b["saved_attribute_attributes"]["valueof"][m[0][1:]] = m[1]; return
             v = b["saved_attribute_attributes"]["valueof"]; quiet = m != "bang" and m[0] == "set"
             x = (1 - s["v"] if mc == "live.text" and b.get("mode") == 1 else s["v"]) if m == "bang" else m[1] if quiet else m[0]
             if "parameter_enum" in v: lo, hi = 0, len(v["parameter_enum"]) - 1

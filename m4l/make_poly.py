@@ -406,14 +406,18 @@ def numbox(name, short, mn, mx, init, rect, units, taper=0):
     wire_param(n, name, x, y)
     return n, x, y
 
+# the unit of an amount -> the unit style of Live, and the text of Live's "custom" style (9), which a message can change like all else
+UNIT_STYLES = {"%": (5, None), "st": (7, None), "dB": (4, None), "st.": (9, "%.2f st"), "deg": (9, "%.0f deg"), "ct": (9, "%.0f ct"), "wav": (9, "%.1f wav")}
 def unit_of(amount, to):
-    """the amount of a modulation is in semitones when it moves a frequency of a filter, else in per cent: the box says which. The number is the
-    same for Live, the presets and the voice, where 100 is 100 st (S.ST)"""
-    x, y = pslot(); st = [k for k, d in enumerate(S.DESTS) if d[1] == S.ST]
-    e = newobj("expr " + " || ".join("$i1 == %d" % k for k in st), x, y, 200); c = newobj("change -1", x, y + 25, 70, outs=3, outtype=["", "int", "int"]); q = newobj("sel 0 1", x, y + 50, 60, outs=3, outtype=["bang", "bang", ""])
+    """the box of an amount shows the unit of what it moves (S.UNITS). The number is the same for Live, the presets and the voice"""
+    x, y = pslot(); kinds = list(UNIT_STYLES); of = [kinds.index(S.UNITS.get(d[0], "%")) for d in S.DESTS]
+    e = newobj("expr " + " + ".join("%d * (%s)" % (k, " || ".join("$i1 == %d" % q for q, u in enumerate(of) if u == k)) for k in range(1, len(kinds))), x, y, 400)
+    c = newobj("change -1", x, y + 25, 70, outs=3, outtype=["", "int", "int"]); q = newobj("sel " + " ".join(map(str, range(len(kinds)))), x, y + 50, 120, outs=len(kinds) + 1, outtype=["bang"] * len(kinds) + [""])
     connect(to, 0, e, 0); connect(e, 0, c, 0); connect(c, 0, q, 0)
-    for k, style in enumerate((5, 7)): m = message("_parameter_unitstyle %d" % style, x + k * 150, y + 75, 140); connect(q, k, m, 0); connect(m, 0, amount, 0)
-    if box_of(to)["saved_attribute_attributes"]["valueof"]["parameter_initial"][0] in st: box_of(amount)["saved_attribute_attributes"]["valueof"]["parameter_unitstyle"] = 7
+    for k, (style, text) in enumerate(UNIT_STYLES.values()):
+        m = message(('_parameter_units "%s", ' % text if text else "") + "_parameter_unitstyle %d" % style, x + k * 150, y + 75, 140); connect(q, k, m, 0); connect(m, 0, amount, 0)
+    v = box_of(amount)["saved_attribute_attributes"]["valueof"]; style, text = UNIT_STYLES[kinds[of[box_of(to)["saved_attribute_attributes"]["valueof"]["parameter_initial"][0]]]]
+    v["parameter_unitstyle"] = style; v["parameter_units"] = text or "%.2f st"
 
 def HUE_BOX(c): return {"bgcolor": c, "activebgcolor": c, "textcolor": INK, "activetextcolor": INK, "tricolor": INK}
 def curve_box(name, short, init, rect, is_decay, hue=SLATE):
@@ -1368,8 +1372,8 @@ for _t, _x, _w in (("SOURCE", M0, 62), ("DESTINATION", M1, 72), ("AMOUNT", M2 - 
 for _k in range(1, 7):
     _y = MOD_Y + (_k - 1) * MOD_STEP
     menu("Mod %d From" % _k, "Mod%d Src" % _k, S.SOURCES, 0, [M0, _y, 62, 16], fontsize=8.5)
-    _to = menu("Mod %d To" % _k, "Mod%d Dst" % _k, S.DEST_NAMES, 0, [M1, _y, 72, 16], fontsize=8.5)
-    unit_of(numbox("Mod %d Amount" % _k, "Mod%d Amt" % _k, -100, 100, 0, [M2, _y, 38, 16], None)[0], _to)
+    _to = menu("Mod %d To" % _k, "Mod%d Dst" % _k, S.DEST_NAMES, 0, [M1, _y, 69, 16], fontsize=8.5)
+    _amt = numbox("Mod %d Amount" % _k, "Mod%d Amt" % _k, -100, 100, 0, [M2 - 3, _y, 41, 16], None)[0]; box_of(_amt)["fontsize"] = 8.0; unit_of(_amt, _to)
 end_module()
 
 finish_folds()

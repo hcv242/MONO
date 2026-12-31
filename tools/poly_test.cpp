@@ -218,7 +218,7 @@ int main()
     }
     // ---- the matrix
     {
-        Note a; a.row(0, 4, 1, 100); a.set("oscwave", 11).on(60, 127); a.run(0.05); report("Velocity to Pitch, 100 % is 12 semitones", std::fabs(1200 * std::log2(pitch(a.run(0.3)) / midi(72))) < 0.2);
+        Note a; a.row(0, 4, 1, 12); a.set("oscwave", 11).on(60, 127); a.run(0.05); report("Velocity to Pitch, 12 is 12 semitones", std::fabs(1200 * std::log2(pitch(a.run(0.3)) / midi(72))) < 0.2);
         Note b; b.row(6, 7, DEST_VOLUME, -100); b.shared.x[CHANNELS + 1] = 1; b.on(60); report("Mod Wheel to Volume, -100 %", peak(b.run(0.1), 1000) < 1e-6);
     }
     // ---- clicks
@@ -300,6 +300,19 @@ int main()
             const double got = 12 * (hi - std::log2(200.0)); text += num(got) + " "; if (std::fabs(got - st) > 0.5) bad += " " + std::to_string(k) + "/" + num(st);
         }
         report("filter amounts are semitones", bad.empty(), text + bad);
+    }
+    // ---- so are the other units: the amount is what the knob would be turned by
+    {
+        struct U { const char* text; int to; double amount; const char* par; double from; } const all[] = {
+            { "dB of drive", DEST_DRIVE, 12, "drive", 6 }, { "dB of mud", DEST_MUD, -9, "mud", -6 }, { "st of filter envelope", DEST_FILTER_ENV, 24, "filenv", 12 }, { "st of pitch envelope", DEST_PITCH_DEPTH, 7, "q_depth", 5 },
+            { "degrees of phase", DEST_OSC_PHASE, 90, "ophase", 45 }, { "degrees of unison phase", DEST_UNI_PHASE, 90, "uphase", 45 }, { "cents of detune", DEST_UNI_DETUNE, 20, "udetune", 10 }, { "waves", DEST_WAVE, 3, "oscwave", 2 }, { "st of osc 2", DEST_O2_TUNE, 7, "semi2", 5 } };
+        for (const U& q : all)
+        {
+            Note a, b, c; double far = 0, moved = 0; for (Note* n : { &a, &b, &c }) { n->set("lev2", 0.7).set("cutoff", 8).set("f_su", 100).set("umode", 2).set("uvoices", 4).set("drive", 3).set(q.par, q.from); }
+            a.row(0, 4, q.to, q.amount); b.set(q.par, q.from + q.amount); a.on(48, 127); b.on(48, 127); c.on(48, 127);
+            for (int i = 0; i < 24000; ++i) { const double x = b.next(); far = std::max(far, std::fabs(a.next() - x)); moved = std::max(moved, std::fabs(c.next() - x)); }
+            report((std::string("amounts are ") + q.text).c_str(), far < 0.02 * moved && moved > 1e-3, num(far) + " off, of " + num(moved));
+        }
     }
     // ---- the high pass at the end: off at 20 Hz, 3 dB down at its frequency, 6 dB per octave below, and for the whole sound, drive and all
     {
