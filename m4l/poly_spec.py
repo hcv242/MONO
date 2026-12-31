@@ -107,7 +107,7 @@ def voice_code():
     bias = math.tanh(0.35)
     names = {"ACID_NORM": norm, "ACID_DC": dc, "ACID_PEAK": 1 / (1 + dc), "TANH08": 1 / math.tanh(0.8), "TANH11": 1 / math.tanh(1.1),
              "TANH13": 1 / math.tanh(1.3), "TUBE": 1 / (1 - bias * bias), "TRIM": TRIM, "SETTINGS": SETTINGS, "MATRIX": MATRIX, "CHANNELS": CHANNELS, "NOTES": NOTES, "TIME": TIME, "PRESSURE": PRESSURE,
-             "RATES": RATES_AT, "RATIOS": RATIOS_AT, "T1": 1.26, "T2": 1.26, "T3": 1.6, "T4": 1.26,      # as loud as the Para one at a low resonance
+             "RATES": RATES_AT, "RATIOS": RATIOS_AT, "T1": 1.12, "T2": 1.12, "T3": 1.6, "T4": 0.86,      # as loud as the Para one at a low resonance
               "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "DESTS": len(DESTS),
              "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}
     for i, (n, _) in enumerate(DESTS):

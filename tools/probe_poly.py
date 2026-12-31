@@ -6,6 +6,8 @@ Max can open the last session's windows again, and the old probe would then run 
 import json, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "m4l"))
+import poly_spec as S
 out = Path(sys.argv[1]).resolve(); out.mkdir(parents=True, exist_ok=True)
 def files(path):
     """the files inside a frozen device"""
@@ -45,6 +47,22 @@ R = {"fileversion": 1, "rect": [80, 80, 500, 300], "boxes": [], "lines": []}
 add(R, "js", 'js probe.js "%s"' % out); add(R, "lb", "loadbang", 1, 1); add(R, "in", "r probe_in", 0, 1); add(R, "er", "error", 1, 1); add(R, "ep", "prepend said")
 cord(R, "lb", 0, "js", 0); cord(R, "in", 0, "js", 0); cord(R, "er", 0, "ep", 0); cord(R, "ep", 0, "js", 0); add(R, "on", "1", 2, 1, "message"); add(R, "lb2", "loadbang", 1, 1); cord(R, "lb2", 0, "on", 0); cord(R, "on", 0, "er", 0)
 (out / "probe.maxpat").write_text(json.dumps({"patcher": R}))
+# every filter model, and every LFO: depth 100 % to Volume as a gate, so that a note starts at nothing and gets loud in the middle of the cycle
+more = ""
+for k in range(1, len(S.FILTERS)): more += """    [500, function () { messnamed("---poly", "fmodel", %d); messnamed("probe_note", 144, 60, 100); }],
+    [600, function () { levels("filter %s, one note"); messnamed("probe_note", 128, 60, 0); }],
+    [100, function () { peaks = {}; }],
+""" % (k, S.FILTERS[k])
+more += """    [100, function () { messnamed("---poly", "fmodel", 0); var b = new Buffer("---polydata"), t = []; for (var l = 0; l < 8; l++) t.push(b.peek(1, %d + l * 8 + 7)); say("the LFOs go to " + t.join(" ")); }],
+""" % S.SETTINGS
+for l in range(S.LFOS):
+    at = S.SETTINGS + l * 8
+    more += """    [400, function () { var b = new Buffer("---polydata"); b.poke(1, %d, [20, 1, 0, 0, 0, 0, 100, 12]); messnamed("probe_note", 144, 60, 100); }],
+    [250, function () { peaks = {}; }],
+    [310, function () { levels("LFO %d on Volume, the middle of the cycle"); }],
+    [110, function () { peaks = {}; }],
+    [400, function () { levels("LFO %d on Volume, the end of the cycle"); messnamed("probe_note", 128, 60, 0); new Buffer("---polydata").poke(1, %d, [0, 0]); }],
+""" % (at, l + 1, l + 1, at + 6)
 (out / "probe.js").write_text("""outlets = 0;
 var dir = jsarguments[1], log = [], peaks = {}, step = 0, task = new Task(run, this);
 function say(t) { log.push(t); var f = new File(dir + "/probe.txt", "write", "TEXT"); f.eof = 0; for (var i = 0; i < log.length; i++) f.writeline(log[i]); f.close(); }
@@ -63,7 +81,8 @@ var steps = [
     [700, function () { levels("device, one note"); messnamed("probe_note", 144, 64, 100, 144, 67, 100); }],
     [700, function () { levels("device, three notes"); messnamed("probe_note", 128, 60, 0, 128, 64, 0, 128, 67, 0); }],
     [1500, function () { peaks = {}; }],
-    [500, function () { levels("device, after the notes"); messnamed("dsp", "stop"); say("done"); messnamed("max", "quit"); }]];
+    [500, function () { levels("device, after the notes"); }],
+MORE    [300, function () { messnamed("dsp", "stop"); say("done"); messnamed("max", "quit"); }]];
 function run() { steps[step][1](); if (++step < steps.length) task.schedule(steps[step - 1][0]); }
-""")
+""".replace("MORE", more))
 print("wrote", out / "probe.maxpat")
