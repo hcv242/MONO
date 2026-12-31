@@ -4,31 +4,31 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 VOICES = 8
 OVERSAMPLING = 4
 
 WAVES = ["Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
          "MS-20 Saw", "MS-20 Square", "808 Sine", "Sine"]
 
-# the matrix. The lists only grow at their ends: sets and presets store the place in them
+# the matrix. Sets and presets store the place in these lists
 SOURCES = ["Off", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide", "Mod Env"]
-DESTS = [   # with what 100 % adds there, in the units of the voice
-    ("Off", 0), ("Pitch", 12), ("Osc Level", 1), ("Sub Level", 1), ("Cutoff", 5), ("Resonance", 1), ("Filter FM", 1),
-    ("Filter Env", 96), ("Filter Decay", 4), ("Drive", 36), ("Drive Tone", 100), ("Amp Decay", 4), ("Volume", 1),
-    ("Uni Phase", 0.5), ("Uni Detune", 50), ("Uni Blend", 1),
-    ("Osc Phase", 0.5), ("Glide", 1), ("Filter Key", 100), ("Filter Vel", 100), ("Mud", 24),
-    ("Amp Attack", 1), ("Flt Attack", 1), ("Pit Attack", 1), ("Pit Decay", 1), ("Pitch Depth", 48),
-    ("Amp A Curve", 1), ("Amp D Curve", 1), ("Amp R Curve", 1), ("Flt A Curve", 1), ("Flt D Curve", 1), ("Flt R Curve", 1),
-    ("Pit A Curve", 1), ("Pit D Curve", 1), ("Pit R Curve", 1),
-    ("Amp Sustain", 1), ("Amp Release", 1), ("Flt Sustain", 1), ("Flt Release", 1), ("Pit Sustain", 1), ("Pit Release", 1),
-    ("Spread", 1), ("Wave", len(WAVES) - 1),
+DESTS = [   # with what 100 % adds there, in the units of the voice; in the order of the panel
+    ("Off", 0), ("Pitch", 12), ("Osc Level", 1), ("Sub Level", 1), ("Osc Phase", 0.5), ("Wave", len(WAVES) - 1),
     ("O2 Level", 1), ("O2 Tune", 24), ("O2 FM", 1), ("O2 X-Mod", 1), ("O2 AM", 1),
-    ("Env Time", 4), ("LFO Time", 4),
-    ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1),
-] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)] + [      # the 15 depths stay together: see dhold
-    ("HP Freq", 5), ("F2 Cutoff", 5), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Env", 96), ("F2 Key", 100), ("F2 Vel", 100), ("Filter Sat", 1), ("F2 Sat", 1)]
-DEST_NAMES = [d[0].replace("O2 ", "Osc 2 ") for d in DESTS]
+    ("Uni Phase", 0.5), ("Uni Detune", 50), ("Uni Blend", 1), ("Glide", 1), ("Spread", 1),
+    ("Cutoff", 5), ("Resonance", 1), ("Filter FM", 1), ("Filter Sat", 1), ("Filter Env", 96), ("Filter Vel", 100), ("Filter Key", 100),
+    ("F2 Cutoff", 5), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Sat", 1), ("F2 Env", 96), ("F2 Vel", 100), ("F2 Key", 100), ("HP Freq", 5),
+    ("Drive", 36), ("Drive Tone", 100), ("Volume", 1), ("Mud", 24),
+    ("Amp Attack", 1), ("Amp Decay", 4), ("Amp Sustain", 1), ("Amp Release", 1), ("Amp A Curve", 1), ("Amp D Curve", 1), ("Amp R Curve", 1),
+    ("Flt Attack", 1), ("Filter Decay", 4), ("Flt Sustain", 1), ("Flt Release", 1), ("Flt A Curve", 1), ("Flt D Curve", 1), ("Flt R Curve", 1),
+    ("Pitch Depth", 48), ("Pit Attack", 1), ("Pit Decay", 1), ("Pit Sustain", 1), ("Pit Release", 1), ("Pit A Curve", 1), ("Pit D Curve", 1), ("Pit R Curve", 1),
+    ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1), ("Env Time", 4), ("LFO Time", 4),
+] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)]      # these 15 stay together: see dhold
+# what the menus call them: the two filters alike
+_SHOWN = {"Cutoff": "Flt1 Cutoff", "Resonance": "Flt1 Res", "Filter FM": "Flt1 FM", "Filter Sat": "Flt1 Sat", "Filter Env": "Flt1 Env", "Filter Vel": "Flt1 Vel", "Filter Key": "Flt1 Key",
+          "F2 Resonance": "Flt2 Res", "Filter Decay": "Flt Decay"}
+DEST_NAMES = [_SHOWN.get(d[0], d[0].replace("O2 ", "Osc 2 ").replace("F2 ", "Flt2 ")) for d in DESTS]
 
 LFOS, LFO_POINTS = 8, 32
 LFO_TO = ["Cutoff", "Resonance", "O2 FM", "O2 X-Mod", "Filter FM", "Pitch", "Osc Level", "Filter Env"]      # where each LFO goes in a new device, by its name in DESTS

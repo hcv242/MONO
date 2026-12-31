@@ -208,7 +208,7 @@ int main()
         std::string bad;
         for (int to = 1; to < DESTS; ++to)
         {
-            if (to == 2 || to == 12 || to == 16 || to == 49 || (to >= LFO_DEPTH && to < LFO_DEPTH + 15)) continue;      // the levels, the phase and LFO Time have ways of their own; the depths: below
+            if (to == DEST_OSC_LEVEL || to == DEST_VOLUME || to == DEST_OSC_PHASE || to == DEST_LFO_TIME || (to >= LFO_DEPTH && to < LFO_DEPTH + 15)) continue;      // the levels, the phase and LFO Time have ways of their own; the depths: below
             Note a, b; for (Note* n : { &a, &b }) n->set("lev2", 0.5).set("filenv", 20).set("p_rand", 1).set("oscwave", 4);
             for (int i = 0; i < 32; ++i) a.shared.x[size_t(i)] = i < 2 ? float(1 + i * 768 * 2121 + 100 * 21 + 10) : 0;       // a flat line at the top
             a.lfo(0, 8, 0, 40, to); b.row(0, 6, to, 40); a.on(50); b.on(50); double worst = 0; for (int i = 0; i < 9000; ++i) worst = std::max(worst, std::fabs(a.next() - b.next()));
@@ -219,7 +219,7 @@ int main()
     // ---- the matrix
     {
         Note a; a.row(0, 4, 1, 100); a.set("oscwave", 11).on(60, 127); a.run(0.05); report("Velocity to Pitch, 100 % is 12 semitones", std::fabs(1200 * std::log2(pitch(a.run(0.3)) / midi(72))) < 0.2);
-        Note b; b.row(6, 7, 12, -100); b.shared.x[CHANNELS + 1] = 1; b.on(60); report("Mod Wheel to Volume, -100 %", peak(b.run(0.1), 1000) < 1e-6);
+        Note b; b.row(6, 7, DEST_VOLUME, -100); b.shared.x[CHANNELS + 1] = 1; b.on(60); report("Mod Wheel to Volume, -100 %", peak(b.run(0.1), 1000) < 1e-6);
     }
     // ---- clicks
     {
@@ -250,7 +250,7 @@ int main()
         auto place = [](double x, double lo, double hi, double ex) { return int(std::floor(std::pow(std::min(1.0, std::max(0.0, (x - lo) / (hi - lo))), 1 / ex) * 99 + 0.5)); };
         { Note a; a.on(60); a.run(0.05); report("bands: none by itself", shown(a) == 0 && flag(a) == 0 && a.shared.x[METERS_AT] == 1, std::to_string(shown(a))); }
         {
-            Note a; a.set("cutoff", std::log2(1000.0)).lfo(2, 10, 0, 50, 13); a.on(60); int lo = 999, hi = -1, dst = -1, others = 0;      // whichever destination 13 is, one knob follows it, in the colour of LFO 3
+            Note a; a.set("cutoff", std::log2(1000.0)).lfo(2, 10, 0, 50, DEST_UNI_PHASE); a.on(60); int lo = 999, hi = -1, dst = -1, others = 0;      // one knob follows it, in the colour of LFO 3
             for (int k = 0; k < 40; ++k) { a.run(0.02); for (int i = 0; i < METER_COUNT; ++i) { const int v = int(a.shared.x[size_t(METERS_AT + 2 + i)]); if (v == 100) continue; if (v / 128 != 3) ++others; if (dst < 0) dst = i; if (i != dst) ++others; lo = std::min(lo, v % 128); hi = std::max(hi, v % 128); } }
             report("bands: an LFO moves one, in its colour", dst >= 0 && others == 0 && hi - lo > 10 && hi < 100 && flag(a) == 1, (dst < 0 ? "none" : METER_NAMES[dst]) + std::string(" ") + std::to_string(lo) + ".." + std::to_string(hi));
         }
@@ -306,8 +306,8 @@ int main()
         double same = 0; std::string text;      // the same settings in either, beside None in the other
         for (int type : { 0, 1, 2, 3, 7, 11, 12, 15, 17, 19, 21, 22 }) { const double w = worst([&](Note& a) { a.set("lev2", 0.3).set("semi2", 7); for (int k = 0; k < 9; ++k) a.set(one[k], at[k]); a.set("ftype", type).set("froute", 1); }, [&](Note& b) { b.set("lev2", 0.3).set("semi2", 7).set("ftype", 23); for (int k = 0; k < 9; ++k) b.set((std::string(one[k]) + "_2").c_str(), at[k]); b.set("ftype_2", type).set("froute", 1); }); same = std::max(same, w); text += num(w) + " "; }
         report("filter 2 is filter 1", same < 1e-9, text);
-        const int mine[] = { CUTOFF_DEST, CUTOFF_DEST + 1, CUTOFF_DEST + 2, CUTOFF_DEST + 3, 18, 19 }; text = ""; bool ok = true;
-        for (int k = 0; k < 6; ++k) { const double w = worst([&](Note& a) { a.set("cutoff", 9).set("filenv", 20).set("reso", 30).set("froute", 1); a.lfo(0, 10, 0, 45, mine[k]); }, [&](Note& b) { b.set("ftype", 23).set("ftype_2", 0).set("cutoff_2", 9).set("filenv_2", 20).set("reso_2", 30).set("froute", 1); b.lfo(0, 10, 0, 45, F2_DEST + k); }); ok = ok && w < 1e-9; text += num(w) + " "; }
+        const int mine[] = { DEST_CUTOFF, DEST_RESONANCE, DEST_FILTER_FM, DEST_FILTER_SAT, DEST_FILTER_ENV, DEST_FILTER_VEL, DEST_FILTER_KEY }, theirs[] = { DEST_F2_CUTOFF, DEST_F2_RESONANCE, DEST_F2_FM, DEST_F2_SAT, DEST_F2_ENV, DEST_F2_VEL, DEST_F2_KEY }; text = ""; bool ok = true;
+        for (int k = 0; k < 7; ++k) { const double w = worst([&](Note& a) { a.set("cutoff", 9).set("filenv", 20).set("reso", 30).set("froute", 1); a.lfo(0, 10, 0, 45, mine[k]); }, [&](Note& b) { b.set("ftype", 23).set("ftype_2", 0).set("cutoff_2", 9).set("filenv_2", 20).set("reso_2", 30).set("froute", 1); b.lfo(0, 10, 0, 45, theirs[k]); }); ok = ok && w < 1e-9; text += num(w) + " "; }
         report("... with destinations of its own", ok, text);
         const F lp = [](Note& a) { a.set("cutoff", 9.5).set("reso", 50); }, both = [](Note& a) { a.set("cutoff", 9.5).set("reso", 50).set("ftype_2", 0).set("cutoff_2", 9.5).set("reso_2", 50).set("froute", 1); };
         report("in parallel two equal ones add up", worst(lp, both, 1.2) < 1e-9);
