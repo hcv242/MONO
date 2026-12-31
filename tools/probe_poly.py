@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Plays POLY in the real Max and writes down what Max says about it.
 python3 tools/probe_poly.py OUT_DIR [POLY.amxd]; then, on a Mac: open -n -a ".../Max.app" OUT_DIR/probe.maxpat
-It writes OUT_DIR/probe.txt (Max's errors and how loud the voice alone and the whole device are) and quits. Nothing is sent to the speakers."""
+It writes OUT_DIR/probe.txt (Max's errors and how loud the voice alone and the whole device are) and quits. Nothing is sent to the speakers.
+Max can open the last session's windows again, and the old probe would then run and quit it: use a new OUT_DIR each time and rename it after use."""
 import json, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
