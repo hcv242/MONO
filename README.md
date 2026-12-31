@@ -394,7 +394,12 @@ O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (a
 * **Filtro**: um só, em vez dos filtros do MONO. FM: o osc 2 mexe no cutoff. Um menu escolhe o modelo e o modo, LP, BP ou HP (por exemplo `Juno LP`):
   * `Para` (por defeito): do tipo Korg35, LP de 36 dB/oitava, HP de 24.
   * `Juno`, `Jupiter-8`, `Prophet-5`, `Minimoog` (1.1.0): os filtros analógicos do [Pulp](https://github.com/Generous-Corp/pulp/blob/main/docs/guides/analog-vcf.md), de 24 dB/oitava, com as curvas de ressonância, nível e saturação medidas nesses sintetizadores. O CUTOFF continua em Hz.
-* **LFOs** (1.1.0): o menu TO de cada LFO escolhe o que ele move, com os mesmos destinos e a mesma escala da Mod Matrix. Por defeito: 1 Cutoff, 2 Resonance, 3 Osc 2 FM, 4 Osc 2 X-Mod, 5 Filter FM, 6 Pitch, 7 Osc Level, 8 Filter Env.
+  * Os esquisitos (1.3.0), por voz como os outros:
+    * `Comb`, `Comb Odd`: um atraso afinado pelo CUTOFF, com todos os harmónicos ou só os ímpares. RES: quanto tempo ressoa. Com KEYTRK a 100 % segue a nota.
+    * `Phaser 4`, `Phaser 8` (andares) e `Flanger`, `Flanger Neg`: o CUTOFF é o centro e RES o feedback. Movem-se devagar sozinhos (0,31 e 0,19 Hz), e a faixa do CUTOFF mostra-o.
+    * `Distressor`: um passa-baixo no CUTOFF e, depois do envelope AMP, um compressor duro com distorção, no espírito do aparelho (não é uma emulação medida). RES: quanto aperta.
+    * `Vowel`: o CUTOFF vai de U a I, passando por O, A e E; RES estreita os formantes.
+* **LFOs** (1.1.0; painel com dois terços da largura desde a 1.3.0): o menu TO de cada LFO escolhe o que ele move, com os mesmos destinos e a mesma escala da Mod Matrix. Por defeito: 1 Cutoff, 2 Resonance, 3 Osc 2 FM, 4 Osc 2 X-Mod, 5 Filter FM, 6 Pitch, 7 Osc Level, 8 Filter Env.
 * **Resto**: DRIVE, TONE, MUD, os quatro envelopes, os desenhos dos LFOs, a Mod Matrix, os 32 presets com Program Change e o MPE vêm do MONO. As faixas coloridas à volta dos knobs mostram, como no MONO, onde a modulação os tem: a cor é a do LFO ou do envelope mais forte (laranja para o resto), e com várias notas mostra-se a mais nova.
 * **CPU**: cada voz corre a 4x a taxa do projecto; as vozes paradas desligam-se. `POLY VOICES` (módulo PLAY) limita quantas tocam.
 

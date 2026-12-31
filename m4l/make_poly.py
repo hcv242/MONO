@@ -693,7 +693,7 @@ toggle("Glide Mode", "Glide All", "GLIDE ALL", 0, [x + 6, KEY_Y, w - 12, 12], si
 x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w, ENV_HUES[1])
-FTYPES = ["%s %s" % (_m, _t) for _m in S.FILTERS for _t in ("LP", "BP", "HP")]      # Para's multi filter, and the four from Pulp
+FTYPES = ["%s %s" % (_m, _t) for _m in S.FILTERS for _t in ("LP", "BP", "HP")] + S.ODD      # Para's multi filter, and the four from Pulp
 FTYPEM = menu("Filter Type", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(FTYPEM, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 # Scale snap: a click on the word CUTOFF, or on the value over it, opens a menu with the key and the scale. The voice does the snapping, after the
@@ -1035,35 +1035,34 @@ LFO_PRESETS = [
 ]
 LFO_DEFAULT = lfo_shape([(0, 0), (8, 1), (16, 0)])        
 
-w = 368
+w = 245                                        # two thirds of MONO's, so the settings have two rows
 x = fold_module("LFO", "LFOs Open", "LFO Open", w)
 section("LFO", x, w)
-EW = 356                                       # the editor, and the settings below it
+EW, EH, EY = 233, 56, 87                       # the editor, and the y of the buttons below it
 LTAB = page_tab("LFO Tab", "LFO Tab", [str(_k + 1) for _k in range(LFOS)], [x + 44, 7, EW - 38, 18])
 LHUE = hue_tabs(LTAB, LFO_HUES, [x + 44, 7, EW - 38, 18])
-label("CLICK: ADD   SHIFT: DELETE   ALT: CURVE", [x + EW - 162, 151, 170, 12], size=7.5, just=2, color=hexc("5E5E5A"))
-panel([x + 5, 27, EW + 2, 74], BORDER)
+panel([x + 5, 27, EW + 2, EH + 2], BORDER)
 LFN = add({"maxclass": "function", "varname": "LFO Editor", "patching_rect": [12000, 1300, 250, 60], "presentation": 1,
-           "presentation_rect": [x + 6, 28, EW, 72], "numinlets": 1, "numoutlets": 4, "outlettype": ["float", "", "", "bang"],
+           "presentation_rect": [x + 6, 28, EW, EH], "hint": "Click: add a point. Shift-click: delete it. Alt-drag: curve", "numinlets": 1, "numoutlets": 4, "outlettype": ["float", "", "", "bang"],
            "parameter_enable": 0, "domain": 16.0, "range": [0.0, 1.0], "mode": 1, "classic_curve": 1, "clicksustain": 0, "autosustain": 0,
            "legend": 1, "grid": 3, "gridstep_x": 1.0, "gridstep_y": 0.25, "snap2grid": 0, "pointsize": 4.0, "linethickness": 1.5,
            "fontname": FONT, "fontsize": 8.0, "bgcolor": DARKBTN, "gridcolor": hexc("5A5A58"), "linecolor": LFO_HUES[0], "textcolor": TITLE})
 for _k, _c in enumerate(LFO_HUES):
     _m = message("linecolor %g %g %g 1." % tuple(_c[:3]), 12300 + _k * 130, 1300, 120); connect(LHUE, _k, _m, 0); connect(_m, 0, LFN, 0)
-LSEL, LSX = action_menu("SHAPES", [q for q, _ in LFO_PRESETS], [x + 6, 104, 70, 16])
+LSEL, LSX = action_menu("SHAPES", [q for q, _ in LFO_PRESETS], [x + 6, EY, 70, 16])
 # GRID: the lines in the editor, and what SNAP pulls the points to
 NOT_IN_PRESETS += ["LFO Grid", "LFO Snap"]
 LFO_GRIDS = [4, 6, 8, 12, 16, 24, 32]
-label("GRID", [x + 128, 105, 28, 13], size=8.0, just=0)
+label("GRID", [x + 128, EY + 1, 28, 13], size=8.0, just=0)
 LROT = [x + 81, x + 102]                       # the arrows that turn the shape: see below
 LGRID = add({"maxclass": "live.menu", "varname": "LFO Grid", "patching_rect": [12000, 40, 60, 15], "presentation": 1,
-             "presentation_rect": [x + 154, 104, 38, 16], "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
+             "presentation_rect": [x + 154, EY, 38, 16], "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
              "fontname": FONT, "fontsize": 9.0, "bgcolor": SLATE, "activebgcolor": SLATE, "bgfillcolor_type": "color", "bgfillcolor_color": SLATE,
              "textcolor": INK, "activetextcolor": INK, "tricolor": INK, "arrowcolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS,
              "saved_attribute_attributes": saved("LFO Grid", "Grid", 2, 0, len(LFO_GRIDS) - 1, LFO_GRIDS.index(16), 0, enum=[str(_g) for _g in LFO_GRIDS])})
 boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
 LSNAP = add({"maxclass": "live.text", "varname": "LFO Snap", "mode": 1, "text": "SNAP", "texton": "SNAP",
-             "patching_rect": [12100, 40, 40, 18], "presentation": 1, "presentation_rect": [x + 196, 104, 40, 16],
+             "patching_rect": [12100, 40, 40, 18], "presentation": 1, "presentation_rect": [x + 196, EY, 43, 16],
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1, "fontname": FONT, "fontsize": 8.5,
              "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,
              "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
@@ -1082,10 +1081,12 @@ _sp = newobj("prepend snap2grid", 12700, 130, 110)
 connect(LSNAP, 0, _sv, 0); connect(_sv, 0, SNAPI, 0); connect(SNAPI, 0, _sp, 0); connect(_sp, 0, LFN, 0)
 
 # captions of the settings: the same for all tabs
-_SET = (("RATE", 52), ("MODE", 58), ("TO", 66), ("DEPTH", 40), ("DELAY", 43), ("RISE", 43), ("SMOOTH", 40))       # and BIPOLAR: x of each in _SX
-_SX, _q = [], x + 6
-for _t, _w in _SET:
-    label(_t, [_q - 4, 124, _w + 8, 12], size=8.0); _SX.append((_q, _w)); _q += _w + 2
+_SX = []                                       # the place of each
+for _y, _set in ((104, (("RATE", 52), ("MODE", 58), ("TO", 72), ("DEPTH", 45))), (133, (("DELAY", 56), ("RISE", 56), ("SMOOTH", 56), ("", 59)))):       # the last one is BIPOLAR
+    _q = x + 6
+    for _t, _w in _set:
+        if _t: label(_t, [_q - 4, _y, _w + 8, 12], size=8.0)
+        _SX.append([_q, _y + 12, _w, 16]); _q += _w + 2
 
 # ---- the shared editor
 LX, LY = 12000, 1400
@@ -1159,13 +1160,13 @@ for l in range(LFOS):
     X, Y = 14000 + l * 1700, 1400
     _n = "L%d " % (l + 1)
     _a = len(boxes); ids = []
-    _r = lambda k, wd=None: [_SX[k][0], 137, _SX[k][1], 16]
+    _r = lambda k: list(_SX[k])
     ids.append(menu(_n + "Rate", _n + "Rate", LFO_RATES, LFO_RATES.index("1 Bar"), _r(0), fontsize=8.5))
     ids.append(menu(_n + "Mode", _n + "Mode", LFO_MODES, 0, _r(1), fontsize=8.5))
     _ri = numbox(_n + "Rise", _n + "Rise", 0, 5000, 0, _r(5), "%.0f ms", 3)[0]
     ids += [_ri, numbox(_n + "Delay", _n + "Delay", 0, 5000, 0, _r(4), "%.0f ms", 3)[0], numbox(_n + "Smooth", _n + "Smooth", 0, 500, 0, _r(6), "%.0f ms", 3)[0]]
     # off: the shape goes from 0 up to the amount; on: half of it below, half above
-    ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + EW - 48, 104, 54, 16], size=8.0, offcolor=SLATE, oncolor=LFO_HUES[l]))
+    ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, _r(7), size=8.0, offcolor=SLATE, oncolor=LFO_HUES[l]))
     ids.append(numbox(_n + "Depth", _n + "Depth", -100, 100, 0, _r(3), None)[0]); box_of(ids[-1]).update(HUE_BOX(LFO_HUES[l]))
     ids.append(menu(_n + "To", _n + "To", S.DEST_NAMES, [_d for _d, _ in S.DESTS].index(S.LFO_TO[l]), _r(2), fontsize=8.5))      # 100 % is as much as in the matrix
     _at = range(LFO_NV)                        # the place of each control in the LFO's list
@@ -1251,7 +1252,7 @@ connect(LGRID, 0, RSTEP, 0); connect(RSTEP, 0, RX, 2)
 connect(RGATE, 0, RKEEP, 0); connect(RKEEP, 2, RBASE, 1); connect(RKEEP, 1, RBASE0, 1); connect(RKEEP, 0, RZERO, 0); connect(RZERO, 0, RX, 1)
 for _k, _t in enumerate(("◀", "▶")):
     _b = add({"maxclass": "live.text", "varname": "LFO Turn " + ("Left", "Right")[_k], "mode": 0, "text": _t, "texton": _t,
-              "patching_rect": [RX_ + _k * 100, RY_ - 90, 30, 18], "presentation": 1, "presentation_rect": [LROT[_k], 104, 19, 16],
+              "patching_rect": [RX_ + _k * 100, RY_ - 90, 30, 18], "presentation": 1, "presentation_rect": [LROT[_k], EY, 19, 16],
               "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
               "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,
               "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})

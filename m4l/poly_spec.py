@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -51,6 +51,9 @@ PRESSURE = 512                  # polyphonic pressure for each note
 # Resonance at 0, 5 .. 100 %: feedback, its make-up, headroom, cross-modulation, level (dB), drift of the cutoff (ct) and of the feedback.
 # Then the Minimoog's cutoff: 9 knob positions, log2 of their Hz, and for the knob at 0, 5 .. 100 % its level and its headroom
 FILTERS = ["Para", "Juno", "Jupiter-8", "Prophet-5", "Minimoog"]
+ODD = ["Comb", "Comb Odd", "Phaser 4", "Phaser 8", "Flanger", "Flanger Neg", "Distressor", "Vowel"]      # after them in the menu, one entry each
+COMB_SIZE = 40000              # samples: a period of 20 Hz at 4 x 192 kHz
+VOWELS = [((300, 870, 2240), (1, .45, .2)), ((500, 900, 2400), (1, .5, .2)), ((730, 1090, 2440), (1, .7, .3)), ((530, 1840, 2480), (1, .55, .4)), ((270, 2290, 3010), (1, .4, .35))]       # U O A E I
 FILTERS_AT = 640
 KNOB_AT = FILTERS_AT + (len(FILTERS) - 1) * 7 * 21
 METERS_AT = KNOB_AT + 18 + 42   # what the voices tell the device: whose turn it is, if a knob is being moved, and then METERS
@@ -72,7 +75,7 @@ def _meters():
          ("Unison Phase", "UNI_PHASE", 0, 360, 1, "360 * frac1(phs)", "", []), ("Unison Detune", "UNI_DETUNE", 0, 50, 1, "cents", "", []),
          ("Unison Blend", "UNI_BLEND", 0, 100, 1, "100 * blend", "", []),
          ("Glide", "GLIDE", 0, 2000, 3, "turned(glidems, 0, 2000, peek(dmod, @GLIDE@))", "", []), ("Spread", "SPREAD", 0, 100, 1, "100 * (sspread + peek(dmod, @SPREAD@))", "", []),
-         ("Cutoff Hz", "CUTOFF", 20, 20000, 4, "exp2(cutoct)", "filenv + peek(dmod, @FILTER_ENV@) > 0 || filkey + peek(dmod, @FILTER_KEY@) > 0 || filvel + peek(dmod, @FILTER_VEL@) > 0",
+         ("Cutoff Hz", "CUTOFF", 20, 20000, 4, "exp2(cutoct)", "filenv + peek(dmod, @FILTER_ENV@) > 0 || filkey + peek(dmod, @FILTER_KEY@) > 0 || filvel + peek(dmod, @FILTER_VEL@) > 0 || sway != 0",
           [(own("filenv", "FILTER_ENV") + " / 12", "10"), (own("filkey", "FILTER_KEY") + " * 0.02", "0"), (own("filvel", "FILTER_VEL") + " * 0.04", "0")]),
          ("Resonance", "RESONANCE", 0, 100, 1, "100 * kres", "", []), ("Filter FM", "FILTER_FM", 0, 100, 1, "50 * kffm", "", []),
          ("Filter Env Amount", "FILTER_ENV", 0, 96, 1, "filenv + peek(dmod, @FILTER_ENV@)", "", []), ("Filter Velocity", "FILTER_VEL", 0, 100, 1, "filvel + peek(dmod, @FILTER_VEL@)", "", []),
@@ -155,7 +158,9 @@ def voice_code():
     names = {"ACID_NORM": norm, "ACID_DC": dc, "ACID_PEAK": 1 / (1 + dc), "TANH08": 1 / math.tanh(0.8), "TANH11": 1 / math.tanh(1.1),
              "TANH13": 1 / math.tanh(1.3), "TUBE": 1 / (1 - bias * bias), "TRIM": TRIM, "SETTINGS": SETTINGS, "MATRIX": MATRIX, "CHANNELS": CHANNELS, "NOTES": NOTES, "TIME": TIME, "PRESSURE": PRESSURE,
              "RATES": RATES_AT, "RATIOS": RATIOS_AT, "T1": 1.12, "T2": 1.12, "T3": 1.6, "T4": 0.86,      # as loud as the Para one at a low resonance
-              "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "DESTS": len(DESTS), "METERS_AT": METERS_AT, "METER_COUNT": len(METERS),
+              "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "COMB_SIZE": COMB_SIZE, "TCOMB": 0.54, "TPHASER": 0.62, "TFLANGER": 0.62, "TDISTRESS": 0.95, "TVOWEL": 1.7,      # as loud as the others
+             "VOWELS": "\n".join("\tpoke(vowels, %.6f, %d);" % (x, v * 6 + i) for v, (f, g) in enumerate(VOWELS) for i, x in enumerate([math.log2(q) for q in f] + list(g))),
+             "DESTS": len(DESTS), "METERS_AT": METERS_AT, "METER_COUNT": len(METERS),
              "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}
     for i, (n, _) in enumerate(DESTS):
         names[re.sub("[ -]", "_", n.upper()).replace("X_MOD", "XMOD")] = i

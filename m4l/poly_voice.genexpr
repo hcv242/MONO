@@ -261,6 +261,9 @@ Data dscale(@DESTS@);			// how much 100 % is there
 Data dsrc(11);				// the matrix's sources now
 Data damt(15), dwas(15);		// amounts, smoothed, and what they were for
 Data ddeep(@DESTS@), dhue(@DESTS@);	// for the bands on the knobs: the largest amount that goes to each destination, and whose it is
+Data comb(@COMB_SIZE@);			// the delay line of the combs and flangers
+Data apz(8);				// the stages of the phasers
+Data vowels(30), vowg(3), vowl(3);	// U O A E I: log2 of three formants, and how loud they are; and where between them it is now
 Data dlaw(7);				// what the resonance knob does in an analog filter now
 Data lpos(8), lslip(8), lout(8), lraw(8);
 Data uon(7), ugain(7), uoff(7), uinc(7), urat(7);
@@ -296,6 +299,7 @@ History fmo1(0), fmo2(0), other(0), otherdt(0), restarted(0), lastosc(0), heal(0
 // filter, drive, tone, mud, and the end
 History z1(0), z2(0), z3(0), z4(0), z5(0), z6(0);
 History model(0), mtype(0), kfeed(0), ksat(1), kcross(0), klevel(1), kpole(1), swapped(0), swapfade(1), dcut(0), dfeed(0), dseed(0), dwait(0), lfotime(0), mwait(0);
+History combat(0), combfill(0), kdamp(0.4), kfb(0), kin(1), kq(1), kpush(1), kslope(0), katt(0), krel(0), kblock(0);
 History da(0), db(0), ddx(0), ddy(0), dprev(0), dhx(0), dhy(0), kg(1), kwet(0), kda(0.1), kdb(0.1), kdec1(1), kdec2(0), kdec3(1);
 History toa(0), tob(0), tos(0), kboost(1), klow(1), kdark(0), kshelf(0.05);
 History b0(1), b1(0), b2(0), ba1(0), ba2(0), bz1(0), bz2(0), bellon(0);
@@ -313,6 +317,7 @@ t_bpm = t_bpm > 0 ? t_bpm : 120;
 if (hfirst) {
 	hfirst = 0;
 @DSCALES@
+@VOWELS@
 }
 
 // ---- a new note: from the start, or gliding on from the one that sounds
@@ -873,8 +878,8 @@ if (hcount <= 0) {
 	kffm = kffm < 0.0001 ? 0 : 2 * kffm;
 	// another filter in the middle of a note: this one fades out in 2.5 ms, then the other comes in
 	swapped = 0;
-	at = floor(ftype / 3);			// the menu: LP, BP and HP of each model
-	x = ftype - 3 * at;
+	at = ftype < 15 ? floor(ftype / 3) : 5;	// the menu: LP, BP and HP of each model, and then the odd ones
+	x = ftype < 15 ? ftype - 3 * at : ftype - 15;
 	if (at != model || x != mtype) {
 		swapped = 1;
 		if (begin || swapfade == 0) {
@@ -887,12 +892,19 @@ if (hcount <= 0) {
 			z4 = 0;
 			z5 = 0;
 			z6 = 0;
+			combfill = 0;
+			for (i = 0; i < 8; i += 1) {
+				poke(apz, 0, i);
+			}
 		}
+	}
+	if (begin) {
+		combfill = 0;			// what is in the delay line is from another note
 	}
 	swapfade = begin ? 1 : swapfade;
 	// from the cutoff to the poles. As a low pass the poles are higher: together they are 3 dB down at the cutoff
 	kpole = 1;
-	if (model > 0 && mtype != 1) {
+	if (model > 0 && model < 5 && mtype != 1) {
 		kpole = mtype == 0 ? (model == 4 ? 1 / 0.678 : 1 / 0.4346) : (model == 4 ? 0.4345 : 0.4346);
 	}
 	ring = log2(kpole);			// it rings at the poles, so these go to the notes of a scale
@@ -927,9 +939,48 @@ if (hcount <= 0) {
 	} else {
 		snapon = 0;
 	}
-	v = clip(v, 0, 14.6);
+	// phasers and flangers move slowly by themselves, all voices together
+	sway = 0;
+	if (model == 5 && mtype >= 2 && mtype <= 5) {
+		sway = mtype < 4 ? 0.8 * sin(6.28318530717959 * 0.31 * hsecs) : 0.7 * sin(6.28318530717959 * 0.19 * hsecs);
+	}
+	v = clip(v + sway, 0, 14.6);
 	cutoct = v;
-	if (model > 0) {
+	if (model == 5) {
+		if (mtype < 2) {
+			// comb: the resonance is how long it rings
+			kdamp = 1 - exp(-87964.5943005142 / srate);
+			kfb = 1 - 0.7 * exp(-3.9 * kres);
+			kin = @TCOMB@ * (mtype == 1 ? 1.3 : 1) * pow(1 - kfb * kfb, 0.35);
+		} else if (mtype < 6) {
+			kfb = 0.9 * kres;
+			kin = (mtype < 4 ? @TPHASER@ : (mtype == 4 ? @TFLANGER@ : 1.5 * @TFLANGER@)) * sqrt(1 - kfb * kfb);
+		} else if (mtype == 6) {
+			// distressor: how hard it goes into the compressor, and the ratio
+			kpush = 1.5 * exp(3.4 * kres);
+			kslope = -(0.67 + 0.28 * kres);
+			katt = 1 - exp(-500 / srate);
+			krel = 1 - exp(-12 / srate);
+			kblock = 1 - 62.8318530717959 / srate;
+			kin = 0.35 * kres;
+			kfb = tanh(kin);
+		} else {
+			// vowel: the cutoff goes through U O A E I, from 200 to 5000 Hz
+			x = clip((v - 7.64385618977472) / 4.64385618977472, 0, 1) * 4;
+			at = min(floor(x), 3);
+			by = x - at;
+			kq = 1 / (3 + 20 * kres * kres);
+			kin = @TVOWEL@ * pow(kq * 3, -0.4);
+			for (i = 0; i < 3; i += 1) {
+				a = peek(vowels, at * 6 + i);
+				b = peek(vowels, at * 6 + 6 + i);
+				poke(vowg, tan(3.14159265358979 * min(exp2(a + (b - a) * by) / srate, 0.2)), i);
+				a = peek(vowels, at * 6 + 3 + i);
+				b = peek(vowels, at * 6 + 9 + i);
+				poke(vowl, a + (b - a) * by, i);
+			}
+		}
+	} else if (model > 0) {
 		at = min(floor(kres * 20), 19);
 		by = kres * 20 - at;
 		at = @FILTERS@ + (model - 1) * 147 + at;
@@ -1262,7 +1313,99 @@ for (part = 0; part < 2; part += 1) {
 		gi = 1 / (1 + gc);
 		g1 = gc * gi;
 		q = 1 + 10 * kres;
-		if (model > 0) {
+		if (model == 5) {
+			if (mtype < 2 || (mtype > 3 && mtype < 6)) {
+				// a delay of one period of the cutoff; the comb of the odd harmonics turns the sign over and has half of it
+				v = 3.14159265358979 / c;		// c is the cutoff x pi / the sample rate
+				if (mtype == 1) {
+					v = 0.5 * v;
+				}
+				if (mtype < 2) {
+					v = v - (1 - kdamp) / kdamp;
+				}
+				v = clip(v - 1, 0, @COMB_SIZE@ - 4);	// the newest one is one sample old
+				at = floor(v);
+				by = v - at;
+				a = 0;
+				if (at + 2 <= combfill) {
+					n = combat - at;
+					n = n < 0 ? n + @COMB_SIZE@ : n;
+					a = peek(comb, n);
+					n = n < 1 ? n - 1 + @COMB_SIZE@ : n - 1;
+					b = peek(comb, n);
+					a = a + (b - a) * by;
+				}
+				if (mtype < 2) {
+					z1 = z1 + (a - z1) * kdamp;
+					y = sig * kin + (mtype == 1 ? -2 : 2) * tanh(0.5 * kfb * z1);
+					sig = y;
+				} else {
+					a = mtype == 5 ? -a : a;
+					y = sig * kin + 2 * tanh(0.5 * kfb * a);
+					sig = 0.7 * (sig * kin + a);
+				}
+				combat = combat + 1 >= @COMB_SIZE@ ? 0 : combat + 1;
+				poke(comb, y, combat);
+				combfill = min(combfill + 1, @COMB_SIZE@);
+				sig = sig * ampnow;
+			} else if (mtype < 4) {
+				// four or eight allpasses, 90 degrees each at the cutoff, next to the sound as it was
+				a = sig * kin + 2 * tanh(0.5 * kfb * z1);
+				n = mtype == 2 ? 4 : 8;
+				for (i = 0; i < n; i += 1) {
+					b = peek(apz, i);
+					v = (a - b) * g1;
+					y = v + b;
+					poke(apz, y + v, i);
+					a = 2 * y - a;
+				}
+				z1 = a;
+				sig = 0.7 * (sig * kin + a) * ampnow;
+			} else if (mtype == 6) {
+				// a low pass, then the note with its envelope into a hard compressor: 2 ms attack, 80 ms release, then its distortion
+				k = 1.4142135623731;
+				a = 1 / (1 + gc * (gc + k));
+				b = sig - z2;
+				v = a * (z1 + gc * b);
+				y = z2 + gc * v;
+				z1 = 2 * v - z1;
+				z2 = 2 * y - z2;
+				u = y * ampnow * kpush;
+				a = abs(u);
+				z3 = z3 + (a - z3) * (a > z3 ? katt : krel);
+				if (z3 > 0.25) {
+					u = u * pow(z3 * 4, kslope);
+				}
+				y = tanh(1.6 * u + kin) - kfb;
+				z5 = y - z4 + kblock * z5;
+				z4 = y;
+				sig = z5 * @TDISTRESS@ * min(ampnow * 50, 1);
+			} else {
+				n = max(1 + tone2 * kffm, 0.1);
+				y = 0;
+				for (i = 0; i < 3; i += 1) {
+					a = i == 0 ? z1 : (i == 1 ? z3 : z5);
+					b = i == 0 ? z2 : (i == 1 ? z4 : z6);
+					v = min(peek(vowg, i) * n, 4);
+					u = (a + v * (sig - b)) / (1 + v * (v + kq));
+					by = b + v * u;
+					a = 2 * u - a;
+					b = 2 * by - b;
+					y += u * kq * peek(vowl, i);
+					if (i == 0) {
+						z1 = a;
+						z2 = b;
+					} else if (i == 1) {
+						z3 = a;
+						z4 = b;
+					} else {
+						z5 = a;
+						z6 = b;
+					}
+				}
+				sig = y * kin * ampnow;
+			}
+		} else if (model > 0) {
 			sig, z1, z2, z3, z4 = cascade(sig, g1, kfeed, ksat, kcross, mtype, z1, z2, z3, z4);
 			sig = sig * klevel * ampnow;
 		} else if (mtype == 0) {

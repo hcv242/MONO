@@ -114,6 +114,42 @@ int main()
         Note b; b.set("oscwave", 11).set("a_at", 5).on(48); b.run(0.1); const double calm = jump(b.run(0.05)); b.set("ftype", 3 * m); const double sw = jump(b.run(0.05)); b.set("ftype", 3 * m + 2); double sw2 = jump(b.run(0.05)); b.set("ftype", 3 * m); sw2 = std::max(sw2, jump(b.run(0.05))); b.set("ftype", 0); sw2 = std::max(sw2, jump(b.run(0.05)));
         report("... and comes in without a click", sw < calm * 6 && sw2 < calm * 6, num(calm) + ", " + num(sw) + ", " + num(sw2));
     }
+    // ---- the odd ones, 15 to 22: how loud, where their peaks are, that they ring and stop, and no click
+    {
+        const char* names[] = { "comb", "comb odd", "phaser 4", "phaser 8", "flanger", "flanger neg", "distressor", "vowel" };
+        auto level = [](int type, double res, double cut) { Note a; a.set("ftype", type).set("reso", res).set("cutoff", std::log2(cut)).on(45); a.run(0.1); const Buf b = a.run(0.6); return std::pair<double, double>(dB(rms(b)), dB(peak(b))); };
+        for (int t = 0; t < 8; ++t)
+        {
+            std::string text; double most = -99, least = 99, top = -99;
+            for (double res : { 0.0, 20.0, 60.0, 100.0 }) { for (double cut : { 300.0, 1000.0, 4000.0 }) { const auto l = level(15 + t, res, cut); most = std::max(most, l.first); least = std::min(least, l.first); top = std::max(top, l.second); text += num(std::round(l.first * 10) / 10) + " "; } text += "| "; }
+            report(names[t], most < -2.5 && least > -24 && top < 8, text + "peak " + num(top) + " dB");
+            Note b; b.set("oscwave", 11).set("a_at", 5).on(48); b.run(0.1); const double calm = jump(b.run(0.05)); b.set("ftype", 15 + t); double sw = jump(b.run(0.05)); b.set("ftype", 0); sw = std::max(sw, jump(b.run(0.05))); b.set("ftype", 22 - t); sw = std::max(sw, jump(b.run(0.05)));
+            report("... comes in without a click", sw < calm * 8, num(calm) + ", " + num(sw));
+            Note c; c.set("ftype", 15 + t).set("reso", 90).set("a_re", 20).on(48); c.run(0.3); c.off(); const Buf e = c.run(0.3); report("... is silent after the note", peak(e, 40000) == 0, num(peak(e, 40000)));
+        }
+        printf("   for comparison: Para %.1f, Juno %.1f, Prophet-5 %.1f dB at 1 kHz\n", level(0, 20, 1000).first, level(3, 20, 1000).first, level(9, 20, 1000).first);
+        auto gain = [](int type, double hz, double cut, double res) { Note a; a.set("oscwave", 11).set("lev1", 0.01).set("ftype", type).set("cutoff", std::log2(cut)).set("reso", res).on(69 + 12 * std::log2(hz / 440)); a.run(0.3); return dB(tone(a.run(0.2), hz) / 0.01); };
+        // the peaks: every multiple of the cutoff; every odd one
+        report("comb: peaks at the harmonics", gain(15, 500, 500, 60) - gain(15, 750, 500, 60) > 10 && gain(15, 1000, 500, 60) - gain(15, 1250, 500, 60) > 10, num(gain(15, 500, 500, 60)) + ", between " + num(gain(15, 750, 500, 60)));
+        report("comb odd: at the odd ones", gain(16, 500, 500, 60) - gain(16, 1000, 500, 60) > 10 && gain(16, 1500, 500, 60) - gain(16, 1000, 500, 60) > 8, num(gain(16, 500, 500, 60)) + ", between " + num(gain(16, 1000, 500, 60)));
+        double best = -99, bestAt = 0; for (double hz = 490; hz <= 510; hz += 0.5) { const double g = gain(15, hz, 500, 100); if (g > best) { best = g; bestAt = hz; } } report("comb: in tune", std::fabs(1200 * std::log2(bestAt / 500)) < 4, num(bestAt) + " Hz for 500");
+        for (int t = 2; t < 6; ++t)
+        {
+            // they move by themselves: a tone in the middle comes and goes
+            Note a; a.set("oscwave", 11).set("ftype", 15 + t).set("cutoff", std::log2(1500.0)).set("reso", 50).on(84); a.run(0.1); double lo = 99, hi = -99; for (int i = 0; i < 40; ++i) { const double g = dB(rms(a.run(0.1))); lo = std::min(lo, g); hi = std::max(hi, g); }
+            report((std::string(names[t]) + ": moves").c_str(), hi - lo > 6, num(lo) + " to " + num(hi) + " dB");
+        }
+        {
+            // the distressor: a soft and a loud note come closer
+            auto out = [](double res, double lev) { Note a; a.set("ftype", 21).set("reso", res).set("cutoff", 14).set("lev1", lev).on(45); a.run(0.3); return dB(rms(a.run(0.2))); };
+            const double range = out(70, 1) - out(70, 0.1); report("distressor: 20 dB become few", range > 0 && range < 5, num(range) + " dB");
+        }
+        {
+            std::string text; bool ok = true; const double cut[] = { 200, 447, 1000, 2236, 5000 }, f1[] = { 300, 500, 730, 530, 270 };
+            for (int v = 0; v < 5; ++v) { const double at = gain(22, f1[v], cut[v], 80), off = gain(22, f1[v] * 1.45, cut[v], 80); ok = ok && at > off + 3; text += num(std::round(at - off)) + " "; }
+            report("vowel: the first formant of U O A E I", ok, text + "dB over what is beside it");
+        }
+    }
     // ---- drive, tone and mud, against MONO's: the same note without them goes through MONO's
     for (int type = 0; type < 11; ++type)
     {
@@ -236,7 +272,7 @@ int main()
         std::mt19937 rnd(7); auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rnd); };
         struct R { const char* n; double lo, hi; bool whole; }; static const R knobs[] = {
             { "oscwave", 0, 11, true }, { "lev1", 0, 2, false }, { "lev2", 0, 2, false }, { "levsub", 0, 2, false }, { "tune", -12, 12, false }, { "ophase", 0, 360, true }, { "semi2", -12, 12, true }, { "sync2", 0, 1, true },
-            { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 14, true }, { "cutoff", 4, 14.6, false },
+            { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 22, true }, { "cutoff", 4, 14.6, false },
             { "reso", 0, 100, false }, { "filfm", 0, 100, false }, { "filenv", 0, 96, false }, { "filvel", 0, 100, false }, { "filkey", 0, 100, false }, { "dtype", 0, 10, true }, { "drive", 0, 36, false }, { "dtone", -100, 100, false },
             { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
         double most = 0; bool ok = true; int bad = -1;
@@ -254,12 +290,12 @@ int main()
         report("400 random sounds stay finite", ok && most < 60, "peak " + num(most) + (bad >= 0 ? ", first in " + std::to_string(bad) : ""));
     }
     // ---- time
-    for (int k = 0; k < 4; ++k)
+    for (int k = 0; k < 6; ++k)
     {
-        Note a; if (k == 3) a.set("ftype", 12).set("reso", 80); else if (k) a.set("lev2", 1).set("filfm", 20).set("drive", 6); if (k == 2) { a.set("umode", 2).set("uvoices", 8); for (int l = 0; l < 8; ++l) a.lfo(l, 10, 0, 20, l + 1); }
+        Note a; if (k > 3) a.set("ftype", k == 4 ? 18 : 22); else if (k == 3) a.set("ftype", 12).set("reso", 80); else if (k) a.set("lev2", 1).set("filfm", 20).set("drive", 6); if (k == 2) { a.set("umode", 2).set("uvoices", 8); for (int l = 0; l < 8; ++l) a.lfo(l, 10, 0, 20, l + 1); }
         a.on(48); const auto t = std::chrono::steady_clock::now(); double sum = 0; for (int i = 0; i < int(SR); ++i) sum += a.next();
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
-        printf("   %s: %.1f %% of a core for a voice%s\n", k == 0 ? "one oscillator" : k == 1 ? "two, FM and drive" : k == 2 ? "8 x unison and all LFOs" : "one oscillator, Minimoog filter", s * 100, sum == 12345 ? "!" : "");
+        printf("   %s: %.1f %% of a core for a voice%s\n", k == 0 ? "one oscillator" : k == 1 ? "two, FM and drive" : k == 2 ? "8 x unison and all LFOs"   : k == 3 ? "one oscillator, Minimoog filter" : k == 4 ? "one oscillator, phaser 8" : "one oscillator, vowel", s * 100, sum == 12345 ? "!" : "");
     }
     printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures != 0;
