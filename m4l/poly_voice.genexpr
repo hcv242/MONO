@@ -214,11 +214,43 @@ keyhigh(x, gi, g1, k, al, s1, s2, s3) {
 	return h / k, c / k * 1.5, s1, s2, s3;
 }
 
+// The analog filters: four one-poles in one loop with a gain k and the clipping at its input. The loop has no delay: three steps of Newton's method
+// find the output. From Pulp's ota_cascade_filter.hpp (MIT, Daniel Raffel, see THIRD_PARTY_NOTICES.md)
+cascade(x, g, k, sat, cross, type, s1, s2, s3, s4) {
+	n1 = (1 - g) * s1;
+	n2 = (1 - g) * s2;
+	n3 = (1 - g) * s3;
+	n4 = (1 - g) * s4;
+	all = g * g * g * g;
+	b = g * (g * (g * n1 + n2) + n3) + n4;
+	y = (all * x + b) / (1 + k * all);
+	for (i = 0; i < 3; i += 1) {
+		th = tanh((x - k * y) / sat);
+		y = y - (y - all * sat * th - b) / (1 + all * k * (1 - th * th));
+	}
+	u = sat * tanh((x - k * y) / sat);
+	t1 = g * u + n1;
+	t2 = g * t1 + n2;
+	t3 = g * t2 + n3;
+	t4 = g * t3 + n4;
+	y = t4;
+	if (type == 1) {
+		y = 4 * (t2 - 2 * t3 + t4);
+	} else if (type == 2) {
+		y = u - 4 * t1 + 6 * t2 - 4 * t3 + t4;
+	}
+	if (cross > 0) {
+		y = y * (1 + cross * tanh(2 * x));
+	}
+	return y, 2 * t1 - s1, 2 * t2 - s2, 2 * t3 - s3, 2 * t4 - s4;
+}
+
 Buffer lfob("lfob");			// the LFOs and the matrix, see make_poly.py: what is in which place
 Data dmod(@DESTS@);			// what the modulation adds to each destination now
 Data dscale(@DESTS@);			// how much 100 % is there
 Data dsrc(11);				// the matrix's sources now
 Data damt(15), dwas(15);		// amounts, smoothed, and what they were for
+Data dlaw(7);				// what the resonance knob does in an analog filter now
 Data lpos(8), lslip(8), lout(8), lraw(8);
 Data uon(7), ugain(7), uoff(7), uinc(7), urat(7);
 Data ulead(14), ulp(14), uhp(14), ubase(7), uwas(7);
@@ -230,7 +262,7 @@ Param oscwave, lev1(1), lev2, levsub, tune, velsens(50), ophase, subwave(1), one
 Param semi2, cents2, sync2, fm2, xmod, am2;
 Param umode, uvoices(3), uphase(60), udetune(12), urate(3), ublend(100);
 Param glidems, spread;
-Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask;
+Param fmodel, ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask;
 Param dtype, drive, dtone, dpost(1), outgain(1), outphase, mud;
 Param a_at(0.5), a_de(2000), a_su(100), a_re(3), a_ca, a_cd, a_cr;
 Param f_at(0.5), f_de(200), f_su, f_re(200), f_ca, f_cd, f_cr;
@@ -252,6 +284,7 @@ History ph1(0), sub1(0), ph2(0), sub2(0), turn(0), locked(0), lp1(0), hp1(0), lp
 History fmo1(0), fmo2(0), other(0), otherdt(0), restarted(0), lastosc(0), heal(0), ms808(0);
 // filter, drive, tone, mud, and the end
 History z1(0), z2(0), z3(0), z4(0), z5(0), z6(0);
+History model(0), mtype(0), kfeed(0), ksat(1), kcross(0), klevel(1), kpole(1), swapped(0), swapfade(1), dcut(0), dfeed(0), dseed(0), dwait(0), lfotime(0);
 History da(0), db(0), ddx(0), ddy(0), dprev(0), dhx(0), dhy(0), kg(1), kwet(0), kda(0.1), kdb(0.1), kdec1(1), kdec2(0), kdec3(1);
 History toa(0), tob(0), tos(0), kboost(1), klow(1), kdark(0), kshelf(0.05);
 History b0(1), b1(0), b2(0), ba1(0), ba2(0), bz1(0), bz2(0), bellon(0);
@@ -477,10 +510,13 @@ if (hcount <= 0) {
 	}
 	// the LFOs
 	bytime = 1;
-	if (peek(dmod, @LFO_TIME@) != 0) {
-		bytime = exp2(-clip(peek(dmod, @LFO_TIME@), -8, 8));
+	ltwas = peek(dmod, @LFO_TIME@);
+	x = ltwas + (begin ? 0 : lfotime);			// what the LFOs themselves do to it counts from the next round on
+	if (x != 0) {
+		bytime = exp2(-clip(x, -8, 8));
 	}
 	levelgain = 1;
+	volgain = 1;
 	ahead = 0;
 	for (l = 0; l < 8; l += 1) {
 		at = @SETTINGS@ + l * 8;
@@ -501,7 +537,8 @@ if (hcount <= 0) {
 		if (begin) {
 			poke(lslip, (bytime - 1) * song, l);
 		}
-		if (amt != 0) {
+		dst = peek(lfob, at + 7);
+		if (amt != 0 && dst > 0) {
 			x = peek(lpos, l);
 			if (lmode == 0) {
 				x = song + peek(lslip, l);
@@ -563,26 +600,23 @@ if (hcount <= 0) {
 			ri = peek(lfob, at + 2);
 			depth = hms < dl ? 0 : (ri < 0.05 ? 1 : min(1, (hms - dl) / ri));
 			depth = depth * amt;
-			if (l == 0) {
+			// in the units of what it moves
+			depth = depth * 0.01 * peek(dscale, dst);
+			if (dst == @OSC_LEVEL@ || dst == @VOLUME@) {
 				// a level is a factor. From 0 to 1 the LFO is a gate, a bipolar one makes it louder and quieter
-				depth = depth * 0.01;
-				levelgain = max(0, 1 + (depth > 0 && !bi ? y - 1 : y) * depth);
-			} else if (l == 1) {
-				poke(dmod, peek(dmod, @PITCH@) + y * depth, @PITCH@);
-			} else if (l == 2) {
-				poke(dmod, peek(dmod, @O2_TUNE@) + y * depth, @O2_TUNE@);
-			} else if (l == 3) {
-				poke(dmod, peek(dmod, @OSC_PHASE@) + y * depth * 0.01, @OSC_PHASE@);
-				ahead = 3.6 * (raw - y) * depth;
-			} else if (l == 4) {
-				poke(dmod, peek(dmod, @FILTER_FM@) + y * depth * 0.01, @FILTER_FM@);
-			} else if (l == 5) {
-				poke(dmod, peek(dmod, @CUTOFF@) + y * depth / 12, @CUTOFF@);
-			} else if (l == 6) {
-				poke(dmod, peek(dmod, @RESONANCE@) + y * depth * 0.01, @RESONANCE@);
+				v = max(0, 1 + (depth > 0 && !bi ? y - 1 : y) * depth);
+				if (dst == @VOLUME@) {
+					volgain = volgain * v;
+				} else {
+					levelgain = levelgain * v;
+				}
 			} else {
-				poke(dmod, peek(dmod, @FILTER_ENV@) + y * depth, @FILTER_ENV@);
+				poke(dmod, peek(dmod, dst) + y * depth, dst);
+				if (dst == @OSC_PHASE@) {
+					ahead += 360 * (raw - y) * depth;
+				}
 			}
+			poke(lraw, raw, l);
 		}
 		poke(lpos, peek(lpos, l) + cyc * bytime, l);
 		v = peek(lslip, l);
@@ -593,6 +627,8 @@ if (hcount <= 0) {
 			poke(lslip, abs(v) < 0.000001 ? 0 : v * exp(-ms / 50), l);
 		}
 	}
+
+	lfotime = peek(dmod, @LFO_TIME@) - ltwas;
 
 	// the envelopes, with what the matrix does to them
 	by = exp2(clip(peek(dmod, @ENV_TIME@), -16, 16));
@@ -647,7 +683,12 @@ if (hcount <= 0) {
 	if (lock) {
 		if (!locked) {
 			v = v + ahead;
-			poke(lout, peek(lout, 3) + (abs(peek(damt, 10)) > 0 ? ahead / 3.6 / peek(damt, 10) : 0), 3);
+			for (i = 0; i < 8; i += 1) {
+				dst = peek(lfob, @SETTINGS@ + i * 8 + 7);
+				if (dst == @OSC_PHASE@) {
+					poke(lout, peek(lraw, i), i);
+				}
+			}
 			ph1 = 0;
 			sub1 = 0;
 			ph2 = 0;
@@ -779,12 +820,35 @@ if (hcount <= 0) {
 	kres = clip(sres + peek(dmod, @RESONANCE@), 0, 1);
 	kffm = clip(sffm + peek(dmod, @FILTER_FM@), 0, 1);
 	kffm = kffm < 0.0001 ? 0 : 2 * kffm;
+	// another filter in the middle of a note: this one fades out in 2.5 ms, then the other comes in
+	swapped = 0;
+	if (fmodel != model || ftype != mtype) {
+		swapped = 1;
+		if (begin || swapfade == 0) {
+			swapped = 0;
+			model = fmodel;
+			mtype = ftype;
+			z1 = 0;
+			z2 = 0;
+			z3 = 0;
+			z4 = 0;
+			z5 = 0;
+			z6 = 0;
+		}
+	}
+	swapfade = begin ? 1 : swapfade;
+	// from the cutoff to the poles. As a low pass the poles are higher: together they are 3 dB down at the cutoff
+	kpole = 1;
+	if (model > 0 && mtype != 1) {
+		kpole = mtype == 0 ? (model == 4 ? 1 / 0.678 : 1 / 0.4346) : (model == 4 ? 0.4345 : 0.4346);
+	}
+	ring = log2(kpole);			// it rings at the poles, so these go to the notes of a scale
 	v = scut + clip(filkey + peek(dmod, @FILTER_KEY@), 0, 100) * 0.01 * (pitchnow - 60) / 12
 		+ fv * clip(filenv + peek(dmod, @FILTER_ENV@), 0, 96) / 12
 		+ (p_vel / 127 - 1) * clip(filvel + peek(dmod, @FILTER_VEL@), 0, 100) * 0.04 + peek(dmod, @CUTOFF@);
 	if (snapmask > 0) {
 		// after everything that moves the cutoff: to the nearest note of the scale, in about 1 ms. Bit 0 of the mask is C
-		n = clip((v - 8.78135971352466) * 12 + 69, -120, 400);
+		n = clip((v + ring - 8.78135971352466) * 12 + 69, -120, 400);
 		at = floor(n);
 		lo = -1;
 		hi = -1;
@@ -803,14 +867,71 @@ if (hcount <= 0) {
 			}
 		}
 		n = n - (at - lo) < at + hi - n ? at - lo : at + hi;
-		v = (n - 69) / 12 + 8.78135971352466;
+		v = (n - 69) / 12 + 8.78135971352466 - ring;
 		snapat = snapon ? snapat + (v - snapat) * (1 - exp(-ms)) : v;
 		snapon = 1;
 		v = snapat;
 	} else {
 		snapon = 0;
 	}
-	v = exp2(clip(v, 0, 14.6));
+	v = clip(v, 0, 14.6);
+	if (model > 0) {
+		at = min(floor(kres * 20), 19);
+		by = kres * 20 - at;
+		at = @FILTERS@ + (model - 1) * 147 + at;
+		for (i = 0; i < 7; i += 1) {
+			a = peek(lfob, at + i * 21);
+			poke(dlaw, a + (peek(lfob, at + i * 21 + 1) - a) * by, i);
+		}
+		kfeed = peek(dlaw, 0);
+		ksat = peek(dlaw, 2);
+		kcross = peek(dlaw, 3);
+		klevel = mtype == 2 ? 1 : 1 + peek(dlaw, 1) * kfeed;
+		if (model == 4) {
+			// the Minimoog's level and headroom depend on where its cutoff knob would be
+			x = 0;
+			for (i = 0; i < 8; i += 1) {
+				lo = peek(lfob, @KNOB@ + 9 + i);
+				hi = peek(lfob, @KNOB@ + 10 + i);
+				if (v > lo) {
+					a = peek(lfob, @KNOB@ + i);
+					x = a + (peek(lfob, @KNOB@ + 1 + i) - a) * min((v - lo) / (hi - lo), 1);
+				}
+			}
+			at = min(floor(x * 20), 19);
+			by = x * 20 - at;
+			at = @KNOB@ + 18 + at;
+			a = peek(lfob, at);
+			klevel = (a + (peek(lfob, at + 1) - a) * by) * exp(peek(dlaw, 4) * 0.115129254649702);
+			a = peek(lfob, at + 21);
+			ksat = ksat * (a + (peek(lfob, at + 22) - a) * by);
+			// ... and with much resonance it drifts, less so above 900 Hz: two slow random walks, for each voice its own
+			if (begin) {
+				dseed = p_rand;
+				dcut = 0;
+				dfeed = 0;
+				dwait = 0;
+			}
+			dwait -= 1;
+			if (dwait < 0) {
+				dwait = 7;
+				dseed = frac1(dseed * 997.13 + 0.377);
+				a = max(dseed, 0.000001);
+				dseed = frac1(dseed * 997.13 + 0.377);
+				a = sqrt(-2 * log(a)) * 0.5;
+				b = 6.28318530717959 * dseed;
+				x = min(6.28318530717959 * 1.5 * ms * 0.008, 0.5);
+				dcut = clip(dcut * (1 - x) + sqrt(2 * x) * a * cos(b), -1.5, 1.5);
+				x = min(6.28318530717959 * 10 * ms * 0.008, 0.5);
+				dfeed = clip(dfeed * (1 - x) + sqrt(2 * x) * a * sin(b), -1.5, 1.5);
+			}
+			x = clip((3000 - exp2(v)) / 2100, 0, 1);
+			kfeed = kfeed * (1 + peek(dlaw, 6) * x * dfeed);
+			v += peek(dlaw, 5) * x * dcut / 1200;
+		}
+		klevel = klevel * (model == 1 ? @T1@ : (model == 2 ? @T2@ : (model == 3 ? @T3@ : @T4@)));
+	}
+	v = exp2(v);
 	if (begin) {
 		cutnow = v;
 	}
@@ -865,7 +986,7 @@ if (hcount <= 0) {
 	sout += (outgain * (outphase ? -1 : 1) - sout) * ka;
 	v = 1 - velsens * 0.01 * (1 - p_vel / 127);
 	svel += (v - svel) * ka;
-	kgain = svel * clip(1 + peek(dmod, @VOLUME@), 0, 2) * sout * @TRIM@;
+	kgain = svel * volgain * clip(1 + peek(dmod, @VOLUME@), 0, 2) * sout * @TRIM@;
 	sspread += (spread * 0.01 - sspread) * ka;
 	v = splace * clip(sspread + peek(dmod, @SPREAD@), 0, 1);
 	span = begin ? v : span + (v - span) * (1 - exp(-ms / 10));
@@ -1073,15 +1194,18 @@ for (part = 0; part < 2; part += 1) {
 		}
 	}
 	if (part == 0) {
-		// the multi filter: two stages. Osc 2 can move its cutoff
+		// osc 2 can move the cutoff
 		c = cutnow + tone2 * kffm * cutnow;
-		c = 3.14159265358979 * min(abs(c), 26000) / srate;
+		c = 3.14159265358979 * (model > 0 ? clip(abs(c) * kpole, 2, 0.1125 * srate) : min(abs(c), 26000)) / srate;
 		v = c * c;
 		gc = c * (0.999999492001 - 0.096524608111 * v) / (1 + v * (0.009981877999 * v - 0.429867256894));
 		gi = 1 / (1 + gc);
 		g1 = gc * gi;
 		q = 1 + 10 * kres;
-		if (ftype == 0) {
+		if (model > 0) {
+			sig, z1, z2, z3, z4 = cascade(sig, g1, kfeed, ksat, kcross, mtype, z1, z2, z3, z4);
+			sig = sig * klevel * ampnow;
+		} else if (mtype == 0) {
 			k = 0.1 + 0.19 * q;
 			al = 1 / (1 - k * g1 * (1 - g1));
 			a, z1, z2, z3 = keylow(sig * 0.25, gi, g1, k, al, z1, z2, z3);
@@ -1090,10 +1214,14 @@ for (part = 0; part < 2; part += 1) {
 			k = 0.01 + 0.199 * q;
 			al = 1 / (1 - k * g1 * (1 - g1));
 			a, b, z1, z2, z3 = keyhigh(sig * 0.25, gi, g1, k, al, z1, z2, z3);
-			a, b, z4, z5, z6 = keyhigh((ftype == 1 ? b : a) * 0.25, gi, g1, k, al, z4, z5, z6);
-			sig = ftype == 1 ? b : a;
+			a, b, z4, z5, z6 = keyhigh((mtype == 1 ? b : a) * 0.25, gi, g1, k, al, z4, z5, z6);
+			sig = mtype == 1 ? b : a;
 		}
-		sig = sig / (1 + max(q - 7, 0) * 1.2) * 10 * ampnow;
+		if (model == 0) {
+			sig = sig / (1 + max(q - 7, 0) * 1.2) * 10 * ampnow;
+		}
+		swapfade = clip(swapfade + (swapped ? -400 : 400) / srate, 0, 1);
+		sig = sig * swapfade;
 	}
 }
 if (bellon) {

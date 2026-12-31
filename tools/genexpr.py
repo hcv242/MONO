@@ -15,7 +15,7 @@ twopi vectorsize voice voicecount wave wrap xor dimensions""".split())
 KEYWORDS = set("""local end function repeat until then do nil true false while elseif auto bool break case char class const continue default delete double enum
 extern float goto inline int long new operator private public register short signed sizeof static struct template this typedef union unsigned using void
 volatile""".split())
-USED = {"abs", "sin", "cos", "tan", "tanh", "atan", "exp", "exp2", "log", "sqrt", "pow", "floor", "min", "max", "clip", "peek", "poke"}
+USED = {"abs", "sin", "cos", "tan", "tanh", "atan", "exp", "exp2", "log", "log2", "sqrt", "pow", "floor", "min", "max", "clip", "peek", "poke"}
 TOKEN = re.compile(r"\s+|//[^\n]*|(\d+\.\d*|\.\d+|\d+)|([A-Za-z_]\w*)|(\+=|-=|\*=|/=|<=|>=|==|!=|&&|\|\||\"[^\"]*\"|[-+*/%<>=!?:;,(){}\[\]])")
 
 
@@ -309,6 +309,7 @@ class Translator:
              "static inline double g_abs(double x) { return std::fabs(x); }"]
         o += ["static inline double g_%s(double x) { return std::%s(x); }" % (f, f) for f in ("sin", "cos", "tan", "tanh", "atan", "exp", "exp2", "floor")]
         o += ["static inline double g_log(double x) { return x <= 0 ? 0 : std::log(x); }",
+              "static inline double g_log2(double x) { return x <= 0 ? 0 : std::log2(x); }",
               "static inline double g_sqrt(double x) { return x <= 0 ? 0 : std::sqrt(x); }",
               "static inline double g_pow(double x, double y) { return x < 0 && y != std::floor(y) ? 0 : std::pow(x, y); }",
               "static inline double g_min(double a, double b) { return a < b ? a : b; }",

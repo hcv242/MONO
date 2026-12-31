@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -30,10 +30,8 @@ DESTS = [   # with what 100 % adds there, in the units of the voice
 DEST_NAMES = [d[0].replace("O2 ", "Osc 2 ") for d in DESTS]
 
 LFOS, LFO_POINTS = 8, 32
-# (what it moves, the unit of its amount, the most of it), in the order of the voice
-LFO_TO = [("Level", "%", 100), ("Pitch", "st", 24), ("Osc 2 Tune", "st", 24), ("Phase", "%", 100),
-          ("Filter FM", "%", 100), ("Cutoff", "st", 96), ("Resonance", "%", 100), ("Filter Env", "st", 96)]
-LFO_FIELDS = ["rate", "mode", "rise", "delay", "smooth", "bipolar", "amount"]
+LFO_TO = ["Cutoff", "Resonance", "O2 FM", "O2 X-Mod", "Filter FM", "Pitch", "Osc Level", "Filter Env"]      # where each LFO goes in a new device, by its name in DESTS
+LFO_FIELDS = ["rate", "mode", "rise", "delay", "smooth", "bipolar", "depth", "to"]
 RATE_NAMES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
               "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
 RATES = [32, 16, 8, 4, 3, 2, 1.5, 4 / 3, 1, 0.75, 2 / 3, 0.5, 0.375, 1 / 3, 0.25, 1 / 6, 0.125, 0.1, 0.25, 0.5, 1, 2, 4, 6, 10]   # quarters, then Hz
@@ -49,13 +47,40 @@ CHANNELS = 400                  # for each MIDI channel: bend in semitones, mod 
 NOTES = 464                     # for each voice its key (channel * 128 + note + 1), then for each if it is held
 TIME = 480                      # the song's place in quarters, the time in seconds, the tempo, the number of the last note
 PRESSURE = 512                  # polyphonic pressure for each note
-BUFFER_SIZE = 640
+# the four analog filters (a cascade of four poles): what their knobs do, as measured by the Pulp project. For each model 7 rows of 21 numbers, for
+# Resonance at 0, 5 .. 100 %: feedback, its make-up, headroom, cross-modulation, level (dB), drift of the cutoff (ct) and of the feedback.
+# Then the Minimoog's cutoff: 9 knob positions, log2 of their Hz, and for the knob at 0, 5 .. 100 % its level and its headroom
+FILTERS = ["Para", "Juno", "Jupiter-8", "Prophet-5", "Minimoog"]
+FILTERS_AT = 640
+KNOB_AT = FILTERS_AT + (len(FILTERS) - 1) * 7 * 21
+BUFFER_SIZE = KNOB_AT + 18 + 42
 TRIM = 0.4                      # the level of a voice: room for chords. A single note peaks near -10 dB, a chord of three near -3
 
 
 def pack(x, y, curve):
     """a point of an LFO: x in 1/768 of the cycle, y in 0..100, the curve of the line that ends there in -10..10"""
     return 1 + x * 2121 + y * 21 + curve + 10
+
+
+def filter_tables():
+    """from core/signal/include/pulp/signal/analog_vcf.hpp of https://github.com/Generous-Corp/pulp, MIT, see THIRD_PARTY_NOTICES.md.
+    All its knob positions are multiples of 5 %, so straight lines between 21 numbers give the same curves"""
+    def grid(knots, values, by=1.0):
+        r = []
+        for i in range(21):
+            x = min(max(i / 20, knots[0]), knots[-1]); k = next(k for k in range(1, len(knots)) if x <= knots[k] + 1e-9)
+            r.append(by * (values[k - 1] + (x - knots[k - 1]) / (knots[k] - knots[k - 1]) * (values[k] - values[k - 1])))
+        return r
+    same, seven, law = (lambda v: [v] * 21), [0, .25, .5, .6, .75, .9, 1], [0, .6, .9, 1]
+    t = [grid([0, .2, .3, .4, .5, .6, .7, .8, .85, .9, .95, 1], [0, .213, .314, .407, .490, .573, .653, .743, .775, .870, .93, 1], 4.3),
+         same(.21), same(1), same(0), same(0), same(0), same(0),
+         grid(seven, [0, .349, .579, .622, .793, .921, 1], 3.53), same(.14), same(1.5), same(0), same(0), same(0), same(0),
+         grid(seven, [0, .583, .7634, .963, .975, .99, 1], 4.3), grid(law, [0, 0, .066, .083]), grid(law, [1, 1, 1.9, 2.21]), grid(law, [0, 0, .3, .33]), same(0), same(0), same(0),
+         grid(seven, [.079, .079, .079, .52, .9, .97, 1], 4.3), same(0), grid(law, [1, 1, 1.3, 1.421]), grid(law, [0, 0, .26, .29]), grid(law, [0, 0, -2.3, -3.07]),
+         grid(law, [0, 0, 12, 13]), grid(law, [0, 0, .0015, .0017]),
+         [0, .35, .45, .55, .65, .75, .85, .95, 1], [math.log2(f) for f in (20, 126, 347, 821, 1641, 3414, 7393, 12975, 17187)],
+         grid([0, .1, .3, 1], [1, 1, 1.3396, 1.3396]), grid([.35, .55, .65, .75, .85, .95, 1], [1, .72, 1.163, 1.7, .92, .752, .752], 1 / 1.3396)]
+    return [v for row in t for v in row]
 
 
 def buffer_start():
@@ -65,11 +90,13 @@ def buffer_start():
         for i, p in enumerate((pack(0, 0, 0), pack(384, 100, 0), pack(768, 0, 0))):
             b[l * LFO_POINTS + i] = p
         b[SETTINGS + l * 8] = 3
+        b[SETTINGS + l * 8 + 7] = [d[0] for d in DESTS].index(LFO_TO[l])
     b[TIME + 2] = 120
     b[MATRIX + (MATRIX_ROWS - 1) * 3] = SOURCES.index("Mod Env")
     b[MATRIX + (MATRIX_ROWS - 1) * 3 + 2] = 50
     b[RATES_AT:RATES_AT + len(RATES)] = RATES
     b[RATIOS_AT:RATIOS_AT + len(RATIOS)] = RATIOS
+    b[FILTERS_AT:] = filter_tables(); assert len(b) == BUFFER_SIZE
     return b
 
 
@@ -80,7 +107,8 @@ def voice_code():
     bias = math.tanh(0.35)
     names = {"ACID_NORM": norm, "ACID_DC": dc, "ACID_PEAK": 1 / (1 + dc), "TANH08": 1 / math.tanh(0.8), "TANH11": 1 / math.tanh(1.1),
              "TANH13": 1 / math.tanh(1.3), "TUBE": 1 / (1 - bias * bias), "TRIM": TRIM, "SETTINGS": SETTINGS, "MATRIX": MATRIX, "CHANNELS": CHANNELS, "NOTES": NOTES, "TIME": TIME, "PRESSURE": PRESSURE,
-             "RATES": RATES_AT, "RATIOS": RATIOS_AT, "DESTS": len(DESTS),
+             "RATES": RATES_AT, "RATIOS": RATIOS_AT, "T1": 1.26, "T2": 1.26, "T3": 1.6, "T4": 1.26,      # as loud as the Para one at a low resonance
+              "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "DESTS": len(DESTS),
              "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}
     for i, (n, _) in enumerate(DESTS):
         names[re.sub("[ -]", "_", n.upper()).replace("X_MOD", "XMOD")] = i

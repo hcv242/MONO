@@ -119,7 +119,7 @@ for k in range(1, " ".join(d.box[menu]["items"]).count(",") + 1): d.out(menu, 0,
 assert len(shapes) == 34; draw(d, [[0, 1, 0], [4, .25, -.5], [16, 0, 1]])
 
 # ---- presets: save, recall, program change on the MIDI thread, and the set that is opened again
-d.set("Wave", 5); d.set("Mod 2 From", 4); d.set("Mod 2 To", 4); d.set("Mod 2 Amount", 33); d.set("L3 Rate", 20); d.set("L3 Osc 2 Tune", 7.0); d.set("Cutoff Hz", 333.0); d.set("Play Mode", 0); d.flush(); d.take()
+d.set("Wave", 5); d.set("Mod 2 From", 4); d.set("Mod 2 To", 4); d.set("Mod 2 Amount", 33); d.set("L3 Rate", 20); d.set("L3 To", 1); d.set("L3 Depth", 7.0); d.set("L4 To", 30); d.set("Filter Model", 3); d.set("Cutoff Hz", 333.0); d.set("Play Mode", 0); d.flush(); d.take()
 bang = lambda n: [i for i, b in d.box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] == n][0]
 sound = dict(d.par), {k: v for k, v in d.buf.items() if k < S.RATES_AT}
 d.out(bang("SAVE"), 0, [7]); d.flush(); d.take(); assert d.coll["---polypresets"][7][0] == "Juno-60 Square - LP", d.coll["---polypresets"][7][:3]

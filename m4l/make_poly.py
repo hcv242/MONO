@@ -103,7 +103,8 @@ REFRESH = newobj("t b", 20, 850, 30, outtype=["bang"])         # every control s
 connect(TRIG, 0, REFRESH, 0)
 # what never changes in the buffer~: the rates, the ratios of the unison, a tempo to start with, and the source of the mod envelope's own row
 LOADB = newobj("loadbang", 200, 790, 60, outtype=["bang"]); _start = S.buffer_start()
-for _k, (_a, _z) in enumerate(((S.RATES_AT, S.RATIOS_AT + len(S.RATIOS)), (S.TIME + 2, S.TIME + 3), (S.MATRIX + (S.MATRIX_ROWS - 1) * 3, S.MATRIX + (S.MATRIX_ROWS - 1) * 3 + 1))):
+for _k, (_a, _z) in enumerate(((S.RATES_AT, S.RATIOS_AT + len(S.RATIOS)), (S.TIME + 2, S.TIME + 3), (S.MATRIX + (S.MATRIX_ROWS - 1) * 3, S.MATRIX + (S.MATRIX_ROWS - 1) * 3 + 1))
+    + tuple((_q, min(_q + 100, S.BUFFER_SIZE)) for _q in range(S.FILTERS_AT, S.BUFFER_SIZE, 100))):
     _m = message(" ".join("%.8g" % _v for _v in _start[_a:_z]), 200 + _k * 130, 820, 120); connect(LOADB, 0, _m, 0); connect(TRIG, 1, _m, 0); connect(_m, 0, poke_list(_a, 200 + _k * 130, 850), 0)
 
 DB = "expr ($f1 > -59.95) * pow(10.\\, $f1 / 20.)"
@@ -112,7 +113,7 @@ WIRES = {                                      # control -> Param of the voice, 
     "Sub Wave": "subwave", "O2 Level dB": ("lev2", DB), "O2 Semi": "semi2", "O2 Cents": "cents2", "O2 Sync": "sync2", "O2 FM": "fm2", "O2 X-Mod": "xmod", "O2 AM": "am2",
     "Unison": "umode", "Unison Voices": ("uvoices", "expr $i1 + 2"), "Unison Phase": "uphase", "Unison Detune": "udetune", "Unison Rate": ("urate", "expr $i1 + 1"),
     "Unison Blend": "ublend", "Glide": "glidems", "Spread": "spread",
-    "Filter Type": "ftype", "Cutoff Hz": ("cutoff", "expr log(max($f1\\, 1.)) / log(2.)"), "Resonance": "reso", "Filter FM": "filfm", "Filter Env Amount": "filenv",
+    "Filter Type": "ftype", "Filter Model": "fmodel", "Cutoff Hz": ("cutoff", "expr log(max($f1\\, 1.)) / log(2.)"), "Resonance": "reso", "Filter FM": "filfm", "Filter Env Amount": "filenv",
     "Filter Velocity": "filvel", "Filter Key Track": "filkey", "Drive Type": "dtype", "Drive": "drive", "Drive Tone": "dtone", "Drive Position": "dpost",
     "Output": ("outgain", DB), "Output Phase": "outphase", "Bell Gain": "mud", "Ignore Note Off": "oneshot", "Pitch Env Depth": "q_depth"}
 for _e, _p in (("Amp", "a_"), ("Filter", "f_"), ("Pitch", "q_"), ("Mod", "n_")):
@@ -122,7 +123,7 @@ PLACES = {"Mod Env To": S.MATRIX + (S.MATRIX_ROWS - 1) * 3 + 1, "Mod Env Amount"
 for _k in range(6):
     for _q, _n in enumerate(("From", "To", "Amount")): PLACES["Mod %d %s" % (_k + 1, _n)] = S.MATRIX + _k * 3 + _q
 for _l in range(S.LFOS):
-    for _q, _n in enumerate(("Rate", "Mode", "Rise", "Delay", "Smooth", "Bipolar", S.LFO_TO[_l][0])): PLACES["L%d %s" % (_l + 1, _n)] = S.SETTINGS + _l * 8 + _q
+    for _q, _n in enumerate(("Rate", "Mode", "Rise", "Delay", "Smooth", "Bipolar", "Depth", "To")): PLACES["L%d %s" % (_l + 1, _n)] = S.SETTINGS + _l * 8 + _q
 HERE_ONLY = ["Play Mode", "Poly Voices", "Glide Mode", "Scale Key", "F1 Scale"]     # these work in the device, see TAKES
 TAKES = {}                                     # control -> the box that takes its value; a preset called by a program change comes in there too
 def wire_param(ui_id, name, x, y, refresh=True):
@@ -677,6 +678,7 @@ x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w, ENV_HUES[1])
 FTYPES = ["LP", "BP", "HP"]
+menu("Filter Model", "Model", S.FILTERS, 0, [x + w - 71, TOP + 5, 66, 16], fontsize=9.0)      # Para's multi filter, or one of the four from Pulp
 tab("Filter Type", "Filter", FTYPES, 0, [x + 6, 29, w - 12, 17])
 # Scale snap: a click on the word CUTOFF, or on the value over it, opens a menu with the key and the scale. The voice does the snapping, after the
 # LFOs, the envelopes and everything else; the device keeps the choice in two hidden controls, and shows the knob's note in place of Hz.
@@ -1010,13 +1012,13 @@ LFO_PRESETS = [
 ]
 LFO_DEFAULT = lfo_shape([(0, 0), (8, 1), (16, 0)])        
 
-w = 300
+w = 368
 x = fold_module("LFO", "LFOs Open", "LFO Open", w)
 section("LFO", x, w)
-EW = 288                                       # the editor, and the settings below it
+EW = 356                                       # the editor, and the settings below it
 LTAB = page_tab("LFO Tab", "LFO Tab", [str(_k + 1) for _k in range(LFOS)], [x + 44, 7, EW - 38, 18])
 LHUE = hue_tabs(LTAB, LFO_HUES, [x + 44, 7, EW - 38, 18])
-label("CLICK: ADD   SHIFT: DELETE   ALT: CURVE", [x + 126, 151, 170, 12], size=7.5, just=2, color=hexc("5E5E5A"))
+label("CLICK: ADD   SHIFT: DELETE   ALT: CURVE", [x + EW - 162, 151, 170, 12], size=7.5, just=2, color=hexc("5E5E5A"))
 panel([x + 5, 27, EW + 2, 74], BORDER)
 LFN = add({"maxclass": "function", "varname": "LFO Editor", "patching_rect": [12000, 1300, 250, 60], "presentation": 1,
            "presentation_rect": [x + 6, 28, EW, 72], "numinlets": 1, "numoutlets": 4, "outlettype": ["float", "", "", "bang"],
@@ -1057,7 +1059,7 @@ _sp = newobj("prepend snap2grid", 12700, 130, 110)
 connect(LSNAP, 0, _sv, 0); connect(_sv, 0, SNAPI, 0); connect(SNAPI, 0, _sp, 0); connect(_sp, 0, LFN, 0)
 
 # captions of the settings: the same for all tabs
-_SET = (("RATE", 52), ("MODE", 58), ("DEPTH", 40), ("DELAY", 43), ("RISE", 43), ("SMOOTH", 40))       # and BIPOLAR: x of each in _SX
+_SET = (("RATE", 52), ("MODE", 58), ("TO", 66), ("DEPTH", 40), ("DELAY", 43), ("RISE", 43), ("SMOOTH", 40))       # and BIPOLAR: x of each in _SX
 _SX, _q = [], x + 6
 for _t, _w in _SET:
     label(_t, [_q - 4, 124, _w + 8, 12], size=8.0); _SX.append((_q, _w)); _q += _w + 2
@@ -1118,9 +1120,7 @@ for _i, (_name, _pts) in enumerate(LFO_PRESETS):
 LRED = newobj("sel " + " ".join(str(_k + 1) for _k in range(LFOS)), LX + 1100, LY + 50, 120, outs=LFOS + 1, outtype=["bang"] * LFOS + [""])   # another tab: draw its points
 
 # ---- the eight LFOs
-# what each LFO moves (S.LFO_TO): name, most, unit, what the line at the bottom says
-LFO_KNOBS = [(_n, _m, None if _u == "%" else "%.2f st" if _m < 50 else "%.0f st", _n.upper() if _n != "Phase" else "THE PHASE") for _n, _u, _m in S.LFO_TO]
-LFO_NV = 7                                     # places in an LFO's list for its Live controls, as S.LFO_FIELDS
+LFO_NV = 8                                     # places in an LFO's list for its Live controls, as S.LFO_FIELDS
 def lfo_page(pg, which):
     """boxes in view while the LFO panel is open and which (of $i1, the tab) is true"""
     others = folds[:-1]                        # the panels to the left of this one can be open or closed
@@ -1128,7 +1128,7 @@ def lfo_page(pg, which):
     chooser([LTAB, folds[-1]["button"]] + [f["button"] for f in others], "(%s) * $i2 * (1 + %s)" % (which, " + ".join("$i%d * %d" % (i + 3, 1 << i) for i in range(len(others)))), st)
 lfo_ctrls = []                                 # their ids, for the preset code
 LFO_RECALL, LFO_FAST, LFO_SAVE, LFO_LIST = [], [], [], []       # per LFO: takes a stored list (main thread; MIDI thread), takes a number and gives it back
-                                               # with the 39 values behind it (from LFO_LIST)
+                                               # with the 40 values behind it (from LFO_LIST)
 LFO_PAT = []
 LFO_OPEN = []                                  # per LFO: gives its points while its tab is chosen
 LFO_DEFAULTS = []
@@ -1139,13 +1139,12 @@ for l in range(LFOS):
     _r = lambda k, wd=None: [_SX[k][0], 137, _SX[k][1], 16]
     ids.append(menu(_n + "Rate", _n + "Rate", LFO_RATES, LFO_RATES.index("1 Bar"), _r(0), fontsize=8.5))
     ids.append(menu(_n + "Mode", _n + "Mode", LFO_MODES, 0, _r(1), fontsize=8.5))
-    _ri = numbox(_n + "Rise", _n + "Rise", 0, 5000, 0, _r(4), "%.0f ms", 3)[0]
-    ids += [_ri, numbox(_n + "Delay", _n + "Delay", 0, 5000, 0, _r(3), "%.0f ms", 3)[0], numbox(_n + "Smooth", _n + "Smooth", 0, 500, 0, _r(5), "%.0f ms", 3)[0]]
+    _ri = numbox(_n + "Rise", _n + "Rise", 0, 5000, 0, _r(5), "%.0f ms", 3)[0]
+    ids += [_ri, numbox(_n + "Delay", _n + "Delay", 0, 5000, 0, _r(4), "%.0f ms", 3)[0], numbox(_n + "Smooth", _n + "Smooth", 0, 500, 0, _r(6), "%.0f ms", 3)[0]]
     # off: the shape goes from 0 up to the amount; on: half of it below, half above
-    ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + 240, 104, 54, 16], size=8.0, offcolor=SLATE, oncolor=LFO_HUES[l]))
-    _t, _m, _u, _cap = LFO_KNOBS[l]
-    label("LFO %d MOVES %s" % (l + 1, _cap), [x + 6, 151, 140, 12], size=7.5, just=0)
-    ids.append(numbox(_n + _t, _n + _t, -_m, _m, 0, _r(2), _u)[0]); box_of(ids[-1]).update(HUE_BOX(LFO_HUES[l]))
+    ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, [x + EW - 48, 104, 54, 16], size=8.0, offcolor=SLATE, oncolor=LFO_HUES[l]))
+    ids.append(numbox(_n + "Depth", _n + "Depth", -100, 100, 0, _r(3), None)[0]); box_of(ids[-1]).update(HUE_BOX(LFO_HUES[l]))
+    ids.append(menu(_n + "To", _n + "To", S.DEST_NAMES, [_d for _d, _ in S.DESTS].index(S.LFO_TO[l]), _r(2), fontsize=8.5))      # 100 % is as much as in the matrix
     _at = range(LFO_NV)                        # the place of each control in the LFO's list
     NOT_IN_PRESETS += [q["box"]["varname"] for q in boxes[_a:] if q["box"].get("parameter_enable")]
     lfo_ctrls.append(ids)
@@ -1473,7 +1472,8 @@ PRESET_ORDER = [
     "Filter Type", "Cutoff Hz", "Resonance", "Filter FM", "Filter Env Amount", "Filter Velocity", "Filter Key Track", "Scale Key", "F1 Scale",
     "Drive Type", "Drive", "Drive Tone", "Drive Position", "Output", "Output Phase", "Bell Gain"] + [
     "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch", "Mod") for _n in ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve", "Release Curve")] + [
-    "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")]
+    "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")] + [
+    "Filter Model"]                            # what came after 1.0.1
 PRESET_FIRST = 91                              # number of values in the oldest presets, those of 1.0.0
 _found = {}
 for _b in boxes:
@@ -1699,14 +1699,15 @@ connect(LPG, 0, LRT, 0); connect(LRT, 1, LRL, 0); connect(LRL, 0, LRO, 0); conne
 connect(LRI, 0, LWT, 0)
 def lfo_query(dx, targets):
     """returns a box: a preset number into it sends each of that preset's LFOs to its target"""
-    assert len(set(LFO_DEFAULTS)) == 1
     cx = LFX + dx; cy = LFY + 700
     n = pobj("t b i", cx, cy, 40, outs=2, outtype=["bang", "int"]); u = pobj("uzi %d" % LFOS, cx, cy + 25, 60, ins=2, outs=3, outtype=["bang", "bang", "int"])
-    q = pobj("t b i i b", cx, cy + 50, 70, outs=4, outtype=["bang", "int", "int", "bang"]); d = pmsg(LFO_DEFAULTS[0], cx + 220, cy + 75, 100)
+    q = pobj("t b i i i", cx, cy + 50, 70, outs=4, outtype=["bang", "int", "int", "int"]); d = pobj("sel " + " ".join(str(k + 1) for k in range(LFOS)), cx + 220, cy + 50, 100, outs=LFOS + 1, outtype=["bang"] * LFOS + [""])
     e = pobj("expr ($i2 - 1) * %d + $i1" % LFOS, cx + 60, cy + 100, 130, ins=2, outtype=["int"]); c = pobj("coll ---polylfos", cx + 60, cy + 125, 100, outs=4, outtype=["", "", "", "bang"])
     s = pobj("zl slice 1", cx + 60, cy + 150, 60, ins=2, outs=2); r = pobj("zl reg", cx, cy + 175, 50, ins=2, outs=2); g = pobj("gate %d 0" % LFOS, cx, cy + 200, 120, ins=2, outs=LFOS)
     connect(n, 1, e, 1); connect(n, 0, u, 0); connect(u, 2, q, 0)
-    connect(q, 3, d, 0); connect(d, 0, r, 1); connect(q, 2, g, 0); connect(q, 1, e, 0); connect(e, 0, c, 0); connect(c, 0, s, 0); connect(s, 1, r, 1); connect(q, 0, r, 0); connect(r, 0, g, 1)
+    connect(q, 3, d, 0)
+    for k, v in enumerate(LFO_DEFAULTS): m = pmsg(v, cx + 220, cy + 75 + k * 22, 100); connect(d, k, m, 0); connect(m, 0, r, 1)
+    connect(q, 2, g, 0); connect(q, 1, e, 0); connect(e, 0, c, 0); connect(c, 0, s, 0); connect(s, 1, r, 1); connect(q, 0, r, 0); connect(r, 0, g, 1)
     for l, t in enumerate(targets): connect(g, l, t, 0)
     return [n]
 

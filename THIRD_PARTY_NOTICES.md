@@ -27,6 +27,33 @@ The LP / BP / HP filter in `m4l/poly_voice.genexpr` is a new implementation of t
 structures (Will Pirkle, application notes AN-5 and AN-6). Its response is matched to the multi filter of Para, a Max for Live device by Fors.
 No file or code of Para is included.
 
+## POLY analog filters: Pulp (Daniel Raffel)
+The Juno, Jupiter-8, Prophet-5 and Minimoog filters in `m4l/poly_voice.genexpr` (`cascade` and where its settings are worked out) and their tables in
+`m4l/poly_spec.py` (`filter_tables`) are adapted from `core/signal/include/pulp/signal/ota_cascade_filter.hpp` and `analog_vcf.hpp` of
+https://github.com/Generous-Corp/pulp. Changes: rewritten in GenExpr, the cutoff in Hz, no oversampler of its own, levels matched, another random source for the drift.
+
+MIT License
+
+Copyright (c) 2026 Daniel Raffel
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## SH-101 filter: sh101-vcf
 From https://github.com/bk40-home/sh101-vcf, `sh101_vcf.h`, used in `plugins/MONO/MonoDSP.hpp` (`SH101Filter`).
 Copyright (C) 2026 Kris Bishop (bk40-home). GPL-3.0-only (the full text is MONO's `LICENSE-GPL-3.0`).
