@@ -208,7 +208,7 @@ int main()
         std::string bad;
         for (int to = 1; to < DESTS; ++to)
         {
-            if (to == 2 || to == 12 || to == 16 || to == 49 || to >= LFO_DEPTH) continue;      // the levels, the phase and LFO Time have ways of their own; the depths: below
+            if (to == 2 || to == 12 || to == 16 || to == 49 || (to >= LFO_DEPTH && to < LFO_DEPTH + 15)) continue;      // the levels, the phase and LFO Time have ways of their own; the depths: below
             Note a, b; for (Note* n : { &a, &b }) n->set("lev2", 0.5).set("filenv", 20).set("p_rand", 1).set("oscwave", 4);
             for (int i = 0; i < 32; ++i) a.shared.x[size_t(i)] = i < 2 ? float(1 + i * 768 * 2121 + 100 * 21 + 10) : 0;       // a flat line at the top
             a.lfo(0, 8, 0, 40, to); b.row(0, 6, to, 40); a.on(50); b.on(50); double worst = 0; for (int i = 0; i < 9000; ++i) worst = std::max(worst, std::fabs(a.next() - b.next()));
@@ -284,6 +284,15 @@ int main()
         Note d, e; d.set("ftype", 23).set("cutoff", 5).set("reso", 100).on(45); e.set("ftype", 23).on(45); Note f; f.on(45); d.run(0.1); e.run(0.1); f.run(0.1); const Buf x = d.run(0.3), y = e.run(0.3), z = f.run(0.3);
         double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(x[i] - y[i])); report("no filter: the knobs do nothing", worst < 1e-9, num(dB(rms(x))) + " dB, open Para " + num(dB(rms(z))) + " dB");
     }
+    // ---- the high pass at the end: off at 20 Hz, 3 dB down at its frequency, 6 dB per octave below, and for the whole sound, drive and all
+    {
+        auto gain = [](double hz, double cut, double drive) { auto one = [&](double c) { Note a; a.set("oscwave", 11).set("lev1", 0.3).set("ftype", 23).set("dtype", 0).set("drive", drive).set("hpcut", std::log2(c)).on(69 + 12 * std::log2(hz / 440)); a.run(0.3); return dB(tone(a.run(0.3), hz)); }; return one(cut) - one(20); };
+        const double at = gain(400, 400, 0), low = gain(50, 400, 0) - gain(100, 400, 0), up = gain(6000, 400, 0), driven = gain(400, 400, 12);
+        report("high pass at the end", std::fabs(at + 3) < 0.1 && std::fabs(low + 6) < 0.4 && std::fabs(up) < 0.1 && std::fabs(driven + 3) < 0.1, num(at) + " dB at it, " + num(low) + " an octave, " + num(up) + " above, driven " + num(driven));
+        Note a, b; b.set("hpcut", std::log2(20.0)); a.on(30); b.on(30); double worst = 0; for (int i = 0; i < 50000; ++i) worst = std::max(worst, std::fabs(a.next() - b.next())); report("... and nothing at 20 Hz", worst < 1e-12, num(worst));
+        Note c; c.set("oscwave", 11).set("a_at", 5).on(48); c.run(0.1); const double calm = jump(c.run(0.05)); c.set("hpcut", std::log2(500.0)); double sw = jump(c.run(0.05)); c.set("hpcut", std::log2(20.0)); sw = std::max(sw, jump(c.run(0.05))); report("... comes in without a click", sw < calm * 2, num(calm) + ", " + num(sw));
+        Note d; d.set("hpcut", std::log2(60.0)).set("a_re", 5).on(30); d.run(0.3); d.off(); const Buf e = d.run(0.3); report("... silent when the voice stops", peak(e, size_t(0.053 * SR)) < 1e-4, num(peak(e, size_t(0.053 * SR))));
+    }
     // ---- anything goes: random settings at three sample rates stay finite and below a sane level
     {
         std::mt19937 rnd(7); auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rnd); };
@@ -291,7 +300,7 @@ int main()
             { "oscwave", 0, 11, true }, { "lev1", 0, 2, false }, { "lev2", 0, 2, false }, { "levsub", 0, 2, false }, { "tune", -12, 12, false }, { "ophase", 0, 360, true }, { "semi2", -12, 12, true }, { "sync2", 0, 1, true },
             { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 23, true }, { "cutoff", 4, 14.6, false },
             { "reso", 0, 100, false }, { "filfm", 0, 100, false }, { "filenv", 0, 96, false }, { "filvel", 0, 100, false }, { "filkey", 0, 100, false }, { "dtype", 0, 10, true }, { "drive", 0, 36, false }, { "dtone", -100, 100, false },
-            { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
+            { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "hpcut", 4.4, 11, false }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
         double most = 0; bool ok = true; int bad = -1;
         for (int k = 0; k < 400; ++k)
         {

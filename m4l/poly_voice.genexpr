@@ -279,7 +279,7 @@ Param semi2, cents2, sync2, fm2, xmod, am2;
 Param umode, uvoices(3), uphase(60), udetune(12), urate(3), ublend(100);
 Param glidems, spread;
 Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask;
-Param dtype, drive, dtone, dpost(1), outgain(1), outphase, mud;
+Param dtype, drive, dtone, dpost(1), outgain(1), outphase, mud, hpcut(4.32192809488736);
 Param a_at(0.5), a_de(2000), a_su(100), a_re(3), a_ca, a_cd, a_cr;
 Param f_at(0.5), f_de(200), f_su, f_re(200), f_ca, f_cd, f_cr;
 Param q_at, q_de(60), q_su, q_re(60), q_ca, q_cd, q_cr, q_depth;
@@ -305,6 +305,7 @@ History combat(0), combfill(0), kdamp(0.4), kfb(0), kin(1), kq(1), kpush(1), ksl
 History da(0), db(0), ddx(0), ddy(0), dprev(0), dhx(0), dhy(0), kg(1), kwet(0), kda(0.1), kdb(0.1), kdec1(1), kdec2(0), kdec3(1);
 History toa(0), tob(0), tos(0), kboost(1), klow(1), kdark(0), kshelf(0.05);
 History b0(1), b1(0), b2(0), ba1(0), ba2(0), bz1(0), bz2(0), bellon(0);
+History shp(4.32192809488736), khp(0), khpon(0), hps(0), hpg(0), hpon(0);
 History lastl(0), lastr(0), heall(0), healr(0), hnotes(0), splace(0);
 
 nothing = in1;
@@ -388,6 +389,7 @@ if (p_trig != htrig || (p_glide != hglide && ast == 0)) {
 	tob = 0;
 	tos = 0;
 	bz1 = 0;
+	hps = 0;
 	bz2 = 0;
 	snapon = 0;
 	umodenow = umode;
@@ -1118,6 +1120,16 @@ if (hcount <= 0) {
 		ba2 = (1 - al / a) / n;
 	}
 
+	// the high pass at the end, 6 dB per octave as the Juno's: comes in from 20 Hz, where it is off
+	shp += (hpcut - shp) * ka;
+	v = clip(shp + peek(dmod, @HP_FREQ@), 4.32192809488736, 13);
+	khpon = min((v - 4.32192809488736) * 4, 1);
+	khp = onepole(exp2(v));
+	if (begin) {
+		hpg = khp;
+		hpon = khpon;
+	}
+
 	// the end: velocity, volume, and the place in the chord
 	sout += (outgain * (outphase ? -1 : 1) - sout) * ka;
 	v = 1 - velsens * 0.01 * (1 - p_vel / 127);
@@ -1466,6 +1478,12 @@ if (bellon) {
 	bz2 = b2 * sig - ba2 * y;
 	sig = y;
 }
+hpg += (khp - hpg) * 2000 / srate;		// without steps
+hpon += (khpon - hpon) * 2000 / srate;
+v = (sig - hps) * hpg;
+y = v + hps;
+hps = y + v;
+sig = sig - y * hpon;
 sig = sig * kgain;
 
 lastl = sig * kpanl + heall;

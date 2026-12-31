@@ -115,7 +115,7 @@ WIRES = {                                      # control -> Param of the voice, 
     "Unison Blend": "ublend", "Glide": "glidems", "Spread": "spread",
     "Filter": ("ftype", "expr ($i1 < 15) * (($i1 % 5) * 3 + $i1 / 5) + ($i1 >= 15) * $i1"), "Cutoff Hz": ("cutoff", "expr log(max($f1\\, 1.)) / log(2.)"), "Resonance": "reso", "Filter FM": "filfm", "Filter Env Amount": "filenv",
     "Filter Velocity": "filvel", "Filter Key Track": "filkey", "Drive Type": "dtype", "Drive": "drive", "Drive Tone": "dtone", "Drive Position": "dpost",
-    "Output": ("outgain", DB), "Output Phase": "outphase", "Bell Gain": "mud", "Ignore Note Off": "oneshot", "Pitch Env Depth": "q_depth"}
+    "Output": ("outgain", DB), "Output Phase": "outphase", "Bell Gain": "mud", "HP Freq": ("hpcut", "expr log(max($f1\\, 1.)) / log(2.)"), "Ignore Note Off": "oneshot", "Pitch Env Depth": "q_depth"}
 for _e, _p in (("Amp", "a_"), ("Filter", "f_"), ("Pitch", "q_"), ("Mod", "n_")):
     for _n, _q in (("Attack", "at"), ("Decay", "de"), ("Sustain", "su"), ("Release", "re"), ("Attack Curve", "ca"), ("Decay Curve", "cd"), ("Release Curve", "cr")):
         WIRES["%s %s" % (_e, _n)] = _p + _q
@@ -696,6 +696,8 @@ section("FILTER", x, w, ENV_HUES[1])
 # all low passes, then the band passes, the high passes and the odd ones: Para's multi filter and the four from Pulp in each. The voice counts them
 # model by model, see WIRES
 FTYPES = ["%s %s" % (_m, _t) for _t in ("LP", "BP", "HP") for _m in S.FILTERS] + S.ODD
+label("HP", [x + w - 65, 8.5, 18, 13], size=9.0, color=INK, just=0)
+numbox("HP Freq", "HP", 20, 2000, 20, [x + w - 49, 7, 43, 16], "%.0f Hz", 3)      # in the title bar: a gentle high pass at the end of each voice; at 20 Hz it is off
 FTYPEM = menu("Filter", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(FTYPEM, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 # Scale snap: a click on the word CUTOFF, or on the value over it, opens a menu with the key and the scale. The voice does the snapping, after the
@@ -1515,7 +1517,7 @@ PRESET_ORDER = [
     "Drive Type", "Drive", "Drive Tone", "Drive Position", "Output", "Output Phase", "Bell Gain"] + [
     "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch", "Mod") for _n in ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve", "Release Curve")] + [
     "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")] + [
-    "Filter Model", "Filter"]                  # what came after 1.0.1, and after 1.3.1
+    "Filter Model", "Filter", "HP Freq"]       # what came after 1.0.1, 1.3.1 and 1.4.0
 PRESET_FIRST = 91                              # number of values in the oldest presets, those of 1.0.0
 _found = {}
 for _b in boxes:

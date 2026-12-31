@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -26,7 +26,8 @@ DESTS = [   # with what 100 % adds there, in the units of the voice
     ("O2 Level", 1), ("O2 Tune", 24), ("O2 FM", 1), ("O2 X-Mod", 1), ("O2 AM", 1),
     ("Env Time", 4), ("LFO Time", 4),
     ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1),
-] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)]      # these 15 stay together: see dhold
+] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)] + [      # the 15 depths stay together: see dhold
+    ("HP Freq", 5)]
 DEST_NAMES = [d[0].replace("O2 ", "Osc 2 ") for d in DESTS]
 
 LFOS, LFO_POINTS = 8, 32
