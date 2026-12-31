@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -27,7 +27,7 @@ DESTS = [   # with what 100 % adds there, in the units of the voice
     ("Env Time", 4), ("LFO Time", 4),
     ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1),
 ] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)] + [      # the 15 depths stay together: see dhold
-    ("HP Freq", 5)]
+    ("HP Freq", 5), ("F2 Cutoff", 5), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Env", 96), ("F2 Key", 100), ("F2 Vel", 100)]
 DEST_NAMES = [d[0].replace("O2 ", "Osc 2 ") for d in DESTS]
 
 LFOS, LFO_POINTS = 8, 32
@@ -61,6 +61,15 @@ METERS_AT = KNOB_AT + 18 + 42   # what the voices tell the device: whose turn it
 TRIM = 0.4                      # the level of a voice: room for chords. A single note peaks near -10 dB, a chord of three near -3
 
 
+# what a filter has for itself; filter 2 is the same code with _2 after these names, and destinations of its own
+FILTER_OWN = """ftype cutoff reso filfm filenv filvel filkey snapmask scut sres sffm snapat snapon cutnow cutby kres kffm z1 z2 z3 z4 z5 z6 model mtype kfeed ksat kcross klevel
+    kpole swapped swapfade dcut dfeed dseed dwait combat combfill kdamp kfb kin kq kpush kslope katt krel kblock comb apz vowg vowl dlaw cutoct noteoct sway""".split()
+FILTER_DESTS = {"CUTOFF": "F2_CUTOFF", "RESONANCE": "F2_RESONANCE", "FILTER_FM": "F2_FM", "FILTER_ENV": "F2_ENV", "FILTER_KEY": "F2_KEY", "FILTER_VEL": "F2_VEL"}
+def second(code):
+    code = re.sub(r"\b(%s)\b" % "|".join(FILTER_OWN), r"\1_2", code)
+    return re.sub(r"@(%s)@" % "|".join(FILTER_DESTS), lambda m: "@%s@" % FILTER_DESTS[m[1]], code)
+
+
 # the knobs that can be moved: name, destination, the least, the most and the exponent of its travel; where the modulation has it now, in its own unit;
 # if it is moved although nothing in the matrix or from an LFO goes there; and what else could be the strongest (amount, colour).
 # Colours: 0 other, 1..8 the LFOs, 9..12 the envelopes
@@ -89,6 +98,8 @@ def _meters():
               (name + " Decay", dec, 1, longest, 3, v + "de", timed + (" && ade < 9999.5" if v == "a" else ""), also_time(1 if v in "af" else 0.25)),
               (name + " Sustain", d + "_SUSTAIN", 0, 100, 1, "100 * (%s + peek(dmod, @%s_SUSTAIN@))" % (q, d), "", []),
               (name + " Release", d + "_RELEASE", 0, 5000 if v == "q" else 10000, 3, v + "re", timed, also_time(0.25))]
+    names = {"Cutoff Hz": "F2 Cutoff Hz", "Resonance": "F2 Resonance", "Filter FM": "F2 FM", "Filter Env Amount": "F2 Env Amount", "Filter Velocity": "F2 Velocity", "Filter Key Track": "F2 Key Track"}
+    m += [(names[q[0]], FILTER_DESTS[q[1]]) + q[2:5] + (second(q[5]), second(q[6]), [(second(a), h) for a, h in q[7]]) for q in m if q[0] in names]
     return m + [("Pitch Env Depth", "PITCH_DEPTH", -48, 48, 1, "depthnow", "", []), ("O2 FM", "O2_FM", 0, 100, 1, "100 * (sfm + peek(dmod, @O2_FM@))", "", []),
                 ("O2 X-Mod", "O2_XMOD", 0, 100, 1, "100 * (sxm + peek(dmod, @O2_XMOD@))", "", []), ("O2 AM", "O2_AM", 0, 100, 1, "100 * (sam + peek(dmod, @O2_AM@))", "", [])]
 
@@ -100,8 +111,8 @@ BUFFER_SIZE = METERS_AT + 2 + len(METERS)
 def meter_code():
     """each knob's place in 0..99 of its travel + 128 x its colour, or 100 if nothing moves it"""
     o = ""
-    for i, (_, dst, lo, hi, ex, x, on, also) in enumerate(METERS):
-        o += "\t\tto = 100;\n\t\tmost = peek(ddeep, @%s@);\n\t\tif (most > 0%s) {\n\t\t\thue = peek(dhue, @%s@);\n" % (dst, " || (%s)" % on if on else "", dst)
+    for i, (name, dst, lo, hi, ex, x, on, also) in enumerate(METERS):
+        o += "\t\tto = 100;\n\t\tmost = peek(ddeep, @%s@);\n\t\tif (%s(most > 0%s)) {\n\t\t\thue = peek(dhue, @%s@);\n" % (dst, "f2on && " if name.startswith("F2 ") else "", " || (%s)" % on if on else "", dst)      # none on a second filter at rest
         for amount, colour in also:
             o += "\t\t\tx = %s;\n\t\t\tif (x > most) {\n\t\t\t\tmost = x;\n\t\t\t\thue = %s;\n\t\t\t}\n" % (amount, colour)
         o += "\t\t\tto = travel(%s, %g, %.12g, %.12g) + 128 * hue;\n\t\t\tmoving = 1;\n\t\t}\n\t\tpoke(lfob, to, %d);\n" % (x, lo, hi, 1 / ex, METERS_AT + 2 + i)
@@ -151,6 +162,19 @@ def buffer_start():
     return b
 
 
+def two_filters(code):
+    """//[FILTER ... //] is there for both; the copy goes where the next //(FILTER 2) is"""
+    state = ""
+    for kind in ("Param", "History", "Data"):
+        for line in re.findall(r"^%s ([^;]*);" % kind, code, re.M):
+            for q in re.findall(r"(\w+)(\([^)]*\))?", line):
+                if q[0] in FILTER_OWN: state += "%s %s_2%s;\n" % (kind, q[0], q[1] if q[0] != "ftype" else "(%d)" % (14 + len(ODD)))
+    code = code.replace("//(FILTER 2 STATE)\n", state)
+    parts = re.split(r"^//\[FILTER\n(.*?)^//\]\n(.*?)^//\(FILTER 2\)\n", code, flags=re.M | re.S)
+    assert len(parts) == 1 + 3 * 3, len(parts)
+    return parts[0] + "".join(parts[k] + parts[k + 1] + second(parts[k]) + parts[k + 2] for k in range(1, len(parts), 3))
+
+
 def voice_code():
     """poly_voice.genexpr with its constants"""
     norm = 1 / (1 - math.exp(-1.6))
@@ -165,7 +189,7 @@ def voice_code():
              "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}
     for i, (n, _) in enumerate(DESTS):
         names[re.sub("[ -]", "_", n.upper()).replace("X_MOD", "XMOD")] = i
-    code = open(os.path.join(HERE, "poly_voice.genexpr")).read().replace("@METERS@\n", meter_code())
+    code = open(os.path.join(HERE, "poly_voice.genexpr")).read().replace("@METERS@\n", meter_code()); code = two_filters(code)
     code = re.sub("@([A-Z0-9_]+)@", lambda m: names[m[1]] if isinstance(names[m[1]], str) else "%.15g" % names[m[1]], code)
     # several results at once go to plain variables first, and from there to the Historys
     histories = {n for d in re.findall(r"^History ([^;]*);", code, re.M) for n in re.findall(r"(\w+)\(", d)}

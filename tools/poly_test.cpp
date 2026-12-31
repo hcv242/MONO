@@ -26,7 +26,7 @@ typedef std::vector<double> Buf;
 struct Shared { std::vector<float> x; Shared() { FILE* f = fopen(BUFFER_FILE, "rb"); x.resize(BUFFER_SIZE); if (!f || fread(x.data(), 4, x.size(), f) != x.size()) exit(2); fclose(f); } };
 
 struct Note {
-    PolyVoice v; Shared shared; double out[3] = {}; double trig = 0;
+    std::unique_ptr<PolyVoice> mem{ new PolyVoice }; PolyVoice& v = *mem; Shared shared; double out[3] = {}; double trig = 0;
     Note(double sr = SR) { v.sr = sr; v.d_lfob = { shared.x.data(), int(shared.x.size()) }; set("a_at", 0); set("velsens", 0); set("ophase", 1); set("cutoff", 14.6); set("a_de", 10000); }
     Note& set(const char* n, double x) { double* p = v.param(n); if (!p) { printf("no Param %s\n", n); exit(2); } *p = x; return *this; }
     double get(const char* n) { return *v.param(n); }
@@ -299,6 +299,32 @@ int main()
         Note c; c.set("oscwave", 11).set("a_at", 5).on(48); c.run(0.1); const double calm = jump(c.run(0.05)); c.set("hpcut", std::log2(500.0)); double sw = jump(c.run(0.05)); c.set("hpcut", std::log2(20.0)); sw = std::max(sw, jump(c.run(0.05))); report("... comes in without a click", sw < calm * 2, num(calm) + ", " + num(sw));
         Note d; d.set("hpcut", std::log2(60.0)).set("a_re", 5).on(30); d.run(0.3); d.off(); const Buf e = d.run(0.3); report("... silent when the voice stops", peak(e, size_t(0.053 * SR)) < 1e-4, num(peak(e, size_t(0.053 * SR))));
     }
+    // ---- the second filter
+    {
+        typedef std::function<void(Note&)> F; auto worst = [](F f, F g, double by = 1) { Note a, b; f(a); g(b); a.on(50, 90); b.on(50, 90); double w = 0, sum = 0; for (int i = 0; i < 40000; ++i) { const double x = a.next(); sum += std::fabs(x); w = std::max(w, std::fabs(x * by - b.next())); } return sum > 100 ? w : 99; };
+        const char* one[] = { "ftype", "cutoff", "reso", "filfm", "filenv", "filvel", "filkey", "snapmask" }; const double at[] = { 0, 9, 60, 30, 30, 40, 70, 0xAB5 };
+        double same = 0; std::string text;      // the same settings in either, beside None in the other
+        for (int type : { 0, 1, 2, 3, 7, 11, 12, 15, 17, 19, 21, 22 }) { const double w = worst([&](Note& a) { a.set("lev2", 0.3).set("semi2", 7); for (int k = 0; k < 8; ++k) a.set(one[k], at[k]); a.set("ftype", type).set("froute", 1); }, [&](Note& b) { b.set("lev2", 0.3).set("semi2", 7).set("ftype", 23); for (int k = 0; k < 8; ++k) b.set((std::string(one[k]) + "_2").c_str(), at[k]); b.set("ftype_2", type).set("froute", 1); }); same = std::max(same, w); text += num(w) + " "; }
+        report("filter 2 is filter 1", same < 1e-9, text);
+        const int mine[] = { CUTOFF_DEST, CUTOFF_DEST + 1, CUTOFF_DEST + 2, CUTOFF_DEST + 3, 18, 19 }; text = ""; bool ok = true;
+        for (int k = 0; k < 6; ++k) { const double w = worst([&](Note& a) { a.set("cutoff", 9).set("filenv", 20).set("reso", 30).set("froute", 1); a.lfo(0, 10, 0, 45, mine[k]); }, [&](Note& b) { b.set("ftype", 23).set("ftype_2", 0).set("cutoff_2", 9).set("filenv_2", 20).set("reso_2", 30).set("froute", 1); b.lfo(0, 10, 0, 45, F2_DEST + k); }); ok = ok && w < 1e-9; text += num(w) + " "; }
+        report("... with destinations of its own", ok, text);
+        const F lp = [](Note& a) { a.set("cutoff", 9.5).set("reso", 50); }, both = [](Note& a) { a.set("cutoff", 9.5).set("reso", 50).set("ftype_2", 0).set("cutoff_2", 9.5).set("reso_2", 50).set("froute", 1); };
+        report("in parallel two equal ones add up", worst(lp, both, 1.2) < 1e-9);
+        const F dry = [](Note& a) { a.set("cutoff", 9.5).set("reso", 50).set("froute", 1); }; report("in parallel None is the dry sound", worst(lp, dry, 0.6) > 0.1);
+        auto gain = [](double hz, bool two) { Note a; a.set("oscwave", 11).set("lev1", 0.01).set("cutoff", std::log2(1000.0)).on(69 + 12 * std::log2(hz / 440)); if (two) a.set("ftype_2", 0).set("cutoff_2", std::log2(1000.0)); a.run(0.1); return dB(tone(a.run(0.2), hz) / 0.01); };
+        const double g1 = gain(4000, false) - gain(100, false), g2 = gain(4000, true) - gain(100, true), level = gain(100, true) - gain(100, false); report("in series they cut twice as much", std::fabs(g2 - 2 * g1) < 0.5 && std::fabs(level) < 3, num(g1) + ", " + num(g2) + " dB; below them " + num(level) + " dB louder");
+        for (int type : { 0, 6, 15, 18, 21, 22 })
+        {
+            Note b; b.set("oscwave", 11).set("a_at", 5).on(48); b.run(0.1); const double calm = jump(b.run(0.05)); double sw = 0;
+            for (auto step : { std::pair<const char*, double>("ftype_2", type), { "froute", 1 }, { "froute", 0 }, { "ftype", 21 }, { "ftype_2", 23 }, { "froute", 1 }, { "froute", 0 }, { "ftype", 0 } }) { b.set(step.first, step.second); const Buf q = b.run(0.05); sw = std::max(sw, jump(q)); }
+            report("... and come in without a click", sw < calm * 8, num(calm) + ", " + num(sw));
+            for (int r = 0; r < 2; ++r) for (int first : { 0, 15, 21 }) { Note c; c.set("ftype", first).set("ftype_2", type).set("froute", r).set("reso", 90).set("reso_2", 90).set("a_re", 20).on(48); c.run(0.2); c.off(); const Buf e = c.run(0.15); if (peak(e, 25000) > 1e-9) report("... are silent after the note", false, std::to_string(first) + " " + std::to_string(type) + " " + num(peak(e, 25000))); if (c.v.v_f2on == 0) report("filter 2 works", false); }
+        }
+        Note d; d.on(50); d.run(0.1); report("filter 2 rests while it is None", d.v.v_f2on == 0); d.set("froute", 1); d.run(0.1); d.set("froute", 0); d.run(0.1); report("... and again afterwards", d.v.v_f2on == 0);
+        Note e; e.set("ftype_2", 0).set("cutoff_2", 9).set("filenv_2", 40).set("f_at", 0).set("f_su", 100).set("filenv", 0).on(60); e.run(0.06); int one_ = 0, two_ = 0; for (int i = 0; i < METER_COUNT; ++i) { const int q = int(e.shared.x[size_t(METERS_AT + 2 + i)]); if (std::string("Cutoff Hz") == METER_NAMES[i]) one_ = q; if (std::string("F2 Cutoff Hz") == METER_NAMES[i]) two_ = q; }
+        report("filter 2 has bands of its own", one_ == 100 && two_ / 128 == 10, std::to_string(one_) + " " + std::to_string(two_));
+    }
     // ---- anything goes: random settings at three sample rates stay finite and below a sane level
     {
         std::mt19937 rnd(7); auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rnd); };
@@ -306,7 +332,8 @@ int main()
             { "oscwave", 0, 11, true }, { "lev1", 0, 2, false }, { "lev2", 0, 2, false }, { "levsub", 0, 2, false }, { "tune", -12, 12, false }, { "ophase", 0, 360, true }, { "semi2", -12, 12, true }, { "sync2", 0, 1, true },
             { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 23, true }, { "cutoff", 4, 14.6, false },
             { "reso", 0, 100, false }, { "filfm", 0, 100, false }, { "filenv", 0, 96, false }, { "filvel", 0, 100, false }, { "filkey", 0, 100, false }, { "dtype", 0, 10, true }, { "drive", 0, 36, false }, { "dtone", -100, 100, false },
-            { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "hpcut", 4.4, 11, false }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
+            { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "hpcut", 4.4, 11, false },
+            { "ftype_2", 0, 23, true }, { "cutoff_2", 4, 14.6, false }, { "reso_2", 0, 100, false }, { "filfm_2", 0, 100, false }, { "filenv_2", 0, 96, false }, { "filvel_2", 0, 100, false }, { "filkey_2", 0, 100, false }, { "snapmask_2", 0, 4095, true }, { "froute", 0, 1, true }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
         double most = 0; bool ok = true; int bad = -1;
         for (int k = 0; k < 400; ++k)
         {
@@ -322,12 +349,12 @@ int main()
         report("400 random sounds stay finite", ok && most < 60, "peak " + num(most) + (bad >= 0 ? ", first in " + std::to_string(bad) : ""));
     }
     // ---- time
-    for (int k = 0; k < 6; ++k)
+    for (int k = 0; k < 7; ++k)
     {
-        Note a; if (k > 3) a.set("ftype", k == 4 ? 18 : 22); else if (k == 3) a.set("ftype", 12).set("reso", 80); else if (k) a.set("lev2", 1).set("filfm", 20).set("drive", 6); if (k == 2) { a.set("umode", 2).set("uvoices", 8); for (int l = 0; l < 8; ++l) a.lfo(l, 10, 0, 20, l + 1); }
+        Note a; if (k == 6) a.set("ftype", 12).set("ftype_2", 12); else if (k > 3) a.set("ftype", k == 4 ? 18 : 22); else if (k == 3) a.set("ftype", 12).set("reso", 80); else if (k) a.set("lev2", 1).set("filfm", 20).set("drive", 6); if (k == 2) { a.set("umode", 2).set("uvoices", 8); for (int l = 0; l < 8; ++l) a.lfo(l, 10, 0, 20, l + 1); }
         a.on(48); const auto t = std::chrono::steady_clock::now(); double sum = 0; for (int i = 0; i < int(SR); ++i) sum += a.next();
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
-        printf("   %s: %.1f %% of a core for a voice%s\n", k == 0 ? "one oscillator" : k == 1 ? "two, FM and drive" : k == 2 ? "8 x unison and all LFOs"   : k == 3 ? "one oscillator, Minimoog filter" : k == 4 ? "one oscillator, phaser 8" : "one oscillator, vowel", s * 100, sum == 12345 ? "!" : "");
+        printf("   %s: %.1f %% of a core for a voice%s\n", k == 0 ? "one oscillator" : k == 1 ? "two, FM and drive" : k == 2 ? "8 x unison and all LFOs"   : k == 3 ? "one oscillator, Minimoog filter" : k == 4 ? "one oscillator, phaser 8" : k == 5 ? "one oscillator, vowel" : "one oscillator, two Minimoog filters", s * 100, sum == 12345 ? "!" : "");
     }
     printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures != 0;

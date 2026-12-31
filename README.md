@@ -391,7 +391,7 @@ O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (a
 `m4l/POLY.amxd` é um instrumento Max for Live à parte, feito a partir do MONO: o mesmo painel, até 8 vozes, e **faz o som sozinho**, em gen~. Não precisa do VST3 nem de mais nenhum ficheiro.
 
 * **Osciladores**: só as doze ondas clássicas, com sub, OSC 2 (FM, X-MOD, AM, sync) e Unison como no MONO. Não tem Plaits nem SFZ.
-* **Filtro**: um só, em vez dos filtros do MONO. FM: o osc 2 mexe no cutoff. Um menu escolhe o modelo e o modo, LP, BP ou HP (por exemplo `Juno LP`):
+* **Filtros**: dois iguais (o segundo desde a 1.6.0), nos separadores FLT1 e FLT2, em série ou em paralelo (caixa em baixo), em vez dos filtros do MONO. O FLT2 vem em `None`, e assim em série não faz nada nem gasta CPU; em paralelo, `None` é o som sem filtro. Os dois usam o mesmo envelope, cada um com o seu ENV. FM: o osc 2 mexe no cutoff. Um menu escolhe o modelo e o modo, LP, BP ou HP (por exemplo `Juno LP`):
   * `Para` (por defeito): do tipo Korg35, LP de 36 dB/oitava, HP de 24.
   * `Juno`, `Jupiter-8`, `Prophet-5`, `Minimoog` (1.1.0): os filtros analógicos do [Pulp](https://github.com/Generous-Corp/pulp/blob/main/docs/guides/analog-vcf.md), de 24 dB/oitava, com as curvas de ressonância, nível e saturação medidas nesses sintetizadores. O CUTOFF continua em Hz.
   * Os esquisitos (1.3.0), por voz como os outros:
@@ -399,7 +399,7 @@ O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (a
     * `Phaser 4`, `Phaser 8` (andares) e `Flanger`, `Flanger Neg`: o CUTOFF é o centro e RES o feedback. Movem-se devagar sozinhos (0,31 e 0,19 Hz), e a faixa do CUTOFF mostra-o.
     * `Distressor`: um passa-baixo no CUTOFF e, depois do envelope AMP, um compressor duro com distorção, no espírito do aparelho (não é uma emulação medida). RES: quanto aperta.
     * `Vowel`: o CUTOFF vai de U a I, passando por O, A e E; RES estreita os formantes.
-  * `None` (1.4.0): sem filtro. Desde a 1.4.0 o menu está por tipo: todos os LP, depois os BP, os HP e os esquisitos. Os sets e presets antigos ficam com o filtro que tinham.
+  * `None` (1.4.0): sem filtro. O menu está por tipo: `None`, todos os LP, os BP, os HP e os esquisitos. Os sets e presets antigos ficam com o filtro que tinham.
 * **HP** (1.5.0, caixa no título do módulo FILTER): um passa-alto simples de 6 dB/oitava, como o do Juno, no fim de cada voz, para tirar graves. De 20 Hz (desligado) a 2 kHz. Destino `HP Freq` na matriz e nos LFOs.
 * **Mod Matrix**: desde a 1.4.0 também chega às profundidades da modulação: `LFO 1 Depth` a `LFO 8 Depth`, `Mod 1 Amt` a `Mod 6 Amt` (as linhas da própria matriz) e `Mod Env Amt`. Somam-se ao valor do controlo, entre -100 e 100 %.
 * **LFOs** (1.1.0; painel com dois terços da largura desde a 1.3.0; na 1.3.1 as setas ao lado do menu das formas passam à anterior e à seguinte, o menu mostra o nome da forma, e `«` `»` rodam-na): o menu TO de cada LFO escolhe o que ele move, com os mesmos destinos e a mesma escala da Mod Matrix. Por defeito: 1 Cutoff, 2 Resonance, 3 Osc 2 FM, 4 Osc 2 X-Mod, 5 Filter FM, 6 Pitch, 7 Osc Level, 8 Filter Env.

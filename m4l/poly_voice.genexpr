@@ -278,7 +278,7 @@ Param oscwave, lev1(1), lev2, levsub, tune, velsens(50), ophase, subwave(1), one
 Param semi2, cents2, sync2, fm2, xmod, am2;
 Param umode, uvoices(3), uphase(60), udetune(12), urate(3), ublend(100);
 Param glidems, spread;
-Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask;
+Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask, froute;	// froute: the second filter after the first (0) or beside it (1)
 Param dtype, drive, dtone, dpost(1), outgain(1), outphase, mud, hpcut(4.32192809488736);
 Param a_at(0.5), a_de(2000), a_su(100), a_re(3), a_ca, a_cd, a_cr;
 Param f_at(0.5), f_de(200), f_su, f_re(200), f_ca, f_cd, f_cr;
@@ -306,6 +306,8 @@ History da(0), db(0), ddx(0), ddy(0), dprev(0), dhx(0), dhy(0), kg(1), kwet(0), 
 History toa(0), tob(0), tos(0), kboost(1), klow(1), kdark(0), kshelf(0.05);
 History b0(1), b1(0), b2(0), ba1(0), ba2(0), bz1(0), bz2(0), bellon(0);
 History shp(4.32192809488736), khp(0), khpon(0), hps(0), hpg(0), hpon(0);
+History f2on(0), troute(0), trouting(0), troutefade(1);
+//(FILTER 2 STATE)
 History lastl(0), lastr(0), heall(0), healr(0), hnotes(0), splace(0);
 
 nothing = in1;
@@ -372,12 +374,16 @@ if (p_trig != htrig || (p_glide != hglide && ast == 0)) {
 	heal = 0;
 	lastosc = 0;
 	restarted = 0;
+//[FILTER
 	z1 = 0;
 	z2 = 0;
 	z3 = 0;
 	z4 = 0;
 	z5 = 0;
 	z6 = 0;
+	snapon = 0;
+//]
+//(FILTER 2)
 	da = 0;
 	db = 0;
 	ddx = 0;
@@ -391,7 +397,6 @@ if (p_trig != htrig || (p_glide != hglide && ast == 0)) {
 	bz1 = 0;
 	hps = 0;
 	bz2 = 0;
-	snapon = 0;
 	umodenow = umode;
 	for (i = 0; i < 7; i += 1) {
 		poke(ubase, 0, i);
@@ -902,6 +907,7 @@ if (hcount <= 0) {
 		}
 	}
 
+//[FILTER
 	// the filter
 	scut += (cutoff - scut) * ka;
 	sres += (reso * 0.01 - sres) * ka;
@@ -1074,6 +1080,19 @@ if (hcount <= 0) {
 		cutnow = v;
 	}
 	cutby = (v - cutnow) / 16;
+//]
+//(FILTER 2)
+	// the second one rests while it is None after the first; another way round comes in with a fade too
+	trouting = 0;
+	if (froute != troute) {
+		trouting = 1;
+		if (begin || troutefade == 0) {
+			trouting = 0;
+			troute = froute;
+		}
+	}
+	troutefade = begin ? 1 : troutefade;
+	f2on = troute || froute != troute || model_2 != 5 || mtype_2 != 8 || swapped_2 || swapfade_2 < 1 || troutefade < 1;
 
 	// drive and tone
 	sdrive += (drive - sdrive) * ka;
@@ -1152,13 +1171,14 @@ if (hcount <= 0) {
 hcount -= 1;
 hznow += hzby;
 cutnow += cutby;
+cutnow_2 += cutby_2;
 ampnow += ampby;
 
 // ---- the oscillators. Osc 2 is osc 1 once more, with a tuning of its own; each can move the other's frequency (linear, also backwards)
 hz = min(hznow / srate, 0.5);
 dt1 = hz;
 dt2 = min(hz * kratio, 0.5);
-use2 = k2 > 0 || kxm > 0 || kffm > 0;
+use2 = k2 > 0 || kxm > 0 || kffm > 0 || (f2on && kffm_2 > 0);
 leak = 31.4159265358979 / srate;
 osc = 0;
 tone1 = 0;
@@ -1348,6 +1368,10 @@ for (part = 0; part < 2; part += 1) {
 		}
 	}
 	if (part == 0) {
+		// series: the amp envelope comes in the second one (but a distressor needs it before), and what the first one lost is made up for
+		unfiltered = sig;
+		fvca = f2on && !troute && !(model == 5 && mtype == 6) ? 1 : ampnow;
+//[FILTER
 		// osc 2 can move the cutoff
 		c = cutnow + tone2 * kffm * cutnow;
 		c = 3.14159265358979 * (model > 0 ? clip(abs(c) * kpole, 2, 0.1125 * srate) : min(abs(c), 26000)) / srate;
@@ -1390,7 +1414,7 @@ for (part = 0; part < 2; part += 1) {
 				combat = combat + 1 >= @COMB_SIZE@ ? 0 : combat + 1;
 				poke(comb, y, combat);
 				combfill = min(combfill + 1, @COMB_SIZE@);
-				sig = sig * ampnow;
+				sig = sig * fvca;
 			} else if (mtype < 4) {
 				// four or eight allpasses, 90 degrees each at the cutoff, next to the sound as it was
 				a = sig * kin + 2 * tanh(0.5 * kfb * z1);
@@ -1403,7 +1427,7 @@ for (part = 0; part < 2; part += 1) {
 					a = 2 * y - a;
 				}
 				z1 = a;
-				sig = 0.7 * (sig * kin + a) * ampnow;
+				sig = 0.7 * (sig * kin + a) * fvca;
 			} else if (mtype == 6) {
 				// a low pass, then the note with its envelope into a hard compressor: 2 ms attack, 80 ms release, then its distortion
 				k = 1.4142135623731;
@@ -1413,7 +1437,7 @@ for (part = 0; part < 2; part += 1) {
 				y = z2 + gc * v;
 				z1 = 2 * v - z1;
 				z2 = 2 * y - z2;
-				u = y * ampnow * kpush;
+				u = y * fvca * kpush;
 				a = abs(u);
 				z3 = z3 + (a - z3) * (a > z3 ? katt : krel);
 				if (z3 > 0.25) {
@@ -1422,9 +1446,9 @@ for (part = 0; part < 2; part += 1) {
 				y = tanh(1.6 * u + kin) - kfb;
 				z5 = y - z4 + kblock * z5;
 				z4 = y;
-				sig = z5 * @TDISTRESS@ * min(ampnow * 50, 1);
+				sig = z5 * @TDISTRESS@ * min(fvca * 50, 1);
 			} else if (mtype == 8) {
-				sig = sig * @TNONE@ * ampnow;	// no filter
+				sig = sig * @TNONE@ * fvca;	// no filter
 			} else {
 				n = max(1 + tone2 * kffm, 0.1);
 				y = 0;
@@ -1448,11 +1472,11 @@ for (part = 0; part < 2; part += 1) {
 						z6 = b;
 					}
 				}
-				sig = y * kin * ampnow;
+				sig = y * kin * fvca;
 			}
 		} else if (model > 0) {
 			sig, z1, z2, z3, z4 = cascade(sig, g1, kfeed, ksat, kcross, mtype, z1, z2, z3, z4);
-			sig = sig * klevel * ampnow;
+			sig = sig * klevel * fvca;
 		} else if (mtype == 0) {
 			k = 0.1 + 0.19 * q;
 			al = 1 / (1 - k * g1 * (1 - g1));
@@ -1466,10 +1490,22 @@ for (part = 0; part < 2; part += 1) {
 			sig = mtype == 1 ? b : a;
 		}
 		if (model == 0) {
-			sig = sig / (1 + max(q - 7, 0) * 1.2) * 10 * ampnow;
+			sig = sig / (1 + max(q - 7, 0) * 1.2) * 10 * fvca;
 		}
 		swapfade = clip(swapfade + (swapped ? -400 : 400) / srate, 0, 1);
 		sig = sig * swapfade;
+//]
+		if (f2on) {
+			first = sig;
+			sig = troute ? unfiltered : first;
+			fvca = !troute && model == 5 && mtype == 6 ? min(ampnow * 50, 1) : ampnow;
+//(FILTER 2)
+			sig = troute ? 0.6 * (first + sig) : sig / @TNONE@;
+			troutefade = clip(troutefade + (trouting ? -400 : 400) / srate, 0, 1);
+			sig = sig * troutefade;
+		} else {
+			troutefade = 1;
+		}
 	}
 }
 if (bellon) {
