@@ -210,6 +210,12 @@ assert peak(L[:4700]) == 0 and peak(L[int(1.5 * 48000):]) < 1e-6 and max(peak(L)
 modded = {"L1 Depth": 50.0}; notes = [(.1, 0x90, 60, 100), (.15, 0x90, 64, 100), (.6, 0x80, 64, 0), (.8, 0x80, 60, 0)]; lit = lambda: {names[k]: int(ends[at + 2 + k]) // 128 for k in range(len(names)) if ends[at + 2 + k] != 100}
 play(notes, .5, modded); assert ends[at + 1] == 1 and lit() == {"Cutoff Hz": 1}, (ends[at:at + 2], lit())
 play(notes, 2, modded); assert ends[at] == 0 and ends[at + 1] == 0 and lit() == {}, (ends[at:at + 2], lit()); print("the bands with real notes: LFO 1 on the cutoff, and none after them")
+# the amounts: in semitones for a cutoff or the HP, in per cent for all else, by the box and by the voice
+e = new(); style = lambda n: e.box[e.name[n]]["saved_attribute_attributes"]["valueof"]["parameter_unitstyle"]; sem = [S.DEST_NAMES.index(n) for n in ("Flt1 Cutoff", "Flt2 Cutoff", "HP Freq")]
+for amount, to in [("L%d Depth" % k, "L%d To" % k) for k in range(1, 9)] + [("Mod %d Amount" % k, "Mod %d To" % k) for k in range(1, 7)] + [("Mod Env Amount", "Mod Env To")]:
+    assert style(amount) == (7 if e.value(to) in sem else 5), amount
+    for k in list(range(len(S.DEST_NAMES))) + sem: e.set(to, k); assert style(amount) == (7 if k in sem else 5), (amount, k)
+assert all(abs(S.DESTS[k][1] * 12 - 100) < 1e-9 for k in sem); print("filter amounts in semitones: %d boxes" % 15)
 # the second filter through the device: a low pass after the first takes the octaves above away
 chord = [(.1, 0x90, 48, 100)]; open_ = play(chord, 1, {"Cutoff Hz": 20000.0, "Filter Env Amount": 0.0})[0]; shut = play(chord, 1, {"Cutoff Hz": 20000.0, "Filter Env Amount": 0.0, "Filter 2": 3, "F2 Cutoff Hz": 200.0, "F2 Env Amount": 0.0, "F2 Resonance": 0})[0]
 was_ = [level(q, hz(48) * k, .4, 1) for q in (open_, shut) for k in (1, 8)]

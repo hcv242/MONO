@@ -406,6 +406,15 @@ def numbox(name, short, mn, mx, init, rect, units, taper=0):
     wire_param(n, name, x, y)
     return n, x, y
 
+def unit_of(amount, to):
+    """the amount of a modulation is in semitones when it moves a frequency of a filter, else in per cent: the box says which. The number is the
+    same for Live, the presets and the voice, where 100 is 100 st (S.ST)"""
+    x, y = pslot(); st = [k for k, d in enumerate(S.DESTS) if d[1] == S.ST]
+    e = newobj("expr " + " || ".join("$i1 == %d" % k for k in st), x, y, 200); c = newobj("change -1", x, y + 25, 70, outs=3, outtype=["", "int", "int"]); q = newobj("sel 0 1", x, y + 50, 60, outs=3, outtype=["bang", "bang", ""])
+    connect(to, 0, e, 0); connect(e, 0, c, 0); connect(c, 0, q, 0)
+    for k, style in enumerate((5, 7)): m = message("_parameter_unitstyle %d" % style, x + k * 150, y + 75, 140); connect(q, k, m, 0); connect(m, 0, amount, 0)
+    if box_of(to)["saved_attribute_attributes"]["valueof"]["parameter_initial"][0] in st: box_of(amount)["saved_attribute_attributes"]["valueof"]["parameter_unitstyle"] = 7
+
 def HUE_BOX(c): return {"bgcolor": c, "activebgcolor": c, "textcolor": INK, "activetextcolor": INK, "tricolor": INK}
 def curve_box(name, short, init, rect, is_decay, hue=SLATE):
     """Box with the drawn curve: click/drag pulls the curve towards the mouse.
@@ -921,8 +930,8 @@ _first.append(len(boxes)); _redraw.append(len(curve_redraws))
 # MOD: an envelope for any destination, here and (as the source Mod Env) in the rows of the mod matrix
 env_page(x, "Mod", 1, 500, 0, 200, 0, 50, 10000)
 label("TO", [x + 6, 146, 20, 13], size=8.5, just=0)                                           # the row below the curves: where to, and how much
-menu("Mod Env To", "MEnv Dst", S.DEST_NAMES, 0, [x + 26, 145, 98, 16], fontsize=9.0)
-box_of(numbox("Mod Env Amount", "MEnv Amt", -100, 100, 50, [x + 6 + 3 * STEP, 145, 41, 16], None)[0]).update(HUE_BOX(ENV_HUES[3]))
+_to = menu("Mod Env To", "MEnv Dst", S.DEST_NAMES, 0, [x + 26, 145, 98, 16], fontsize=9.0)
+_amt = numbox("Mod Env Amount", "MEnv Amt", -100, 100, 50, [x + 6 + 3 * STEP, 145, 41, 16], None)[0]; box_of(_amt).update(HUE_BOX(ENV_HUES[3])); unit_of(_amt, _to)
 _first.append(len(boxes)); _redraw.append(len(curve_redraws))
 # The tab in view is where it is drawn while the module is open (the first one, so always in the same place); the other tabs,
 # and all of them while it is closed, are parked far to the right.
@@ -1186,7 +1195,8 @@ for l in range(LFOS):
     # off: the shape goes from 0 up to the amount; on: half of it below, half above
     ids.append(toggle(_n + "Bipolar", _n + "Bipolar", "BIPOLAR", 0, _r(7), size=8.0, offcolor=SLATE, oncolor=LFO_HUES[l]))
     ids.append(numbox(_n + "Depth", _n + "Depth", -100, 100, 0, _r(3), None)[0]); box_of(ids[-1]).update(HUE_BOX(LFO_HUES[l]))
-    ids.append(menu(_n + "To", _n + "To", S.DEST_NAMES, [_d for _d, _ in S.DESTS].index(S.LFO_TO[l]), _r(2), fontsize=8.5))      # 100 % is as much as in the matrix
+    ids.append(menu(_n + "To", _n + "To", S.DEST_NAMES, [_d for _d, _ in S.DESTS].index(S.LFO_TO[l]), _r(2), fontsize=8.5))      # 100 is as much as in the matrix
+    unit_of(ids[-2], ids[-1])
     _at = range(LFO_NV)                        # the place of each control in the LFO's list
     NOT_IN_PRESETS += [q["box"]["varname"] for q in boxes[_a:] if q["box"].get("parameter_enable")]
     lfo_ctrls.append(ids)
@@ -1358,8 +1368,8 @@ for _t, _x, _w in (("SOURCE", M0, 62), ("DESTINATION", M1, 72), ("AMOUNT", M2 - 
 for _k in range(1, 7):
     _y = MOD_Y + (_k - 1) * MOD_STEP
     menu("Mod %d From" % _k, "Mod%d Src" % _k, S.SOURCES, 0, [M0, _y, 62, 16], fontsize=8.5)
-    menu("Mod %d To" % _k, "Mod%d Dst" % _k, S.DEST_NAMES, 0, [M1, _y, 72, 16], fontsize=8.5)
-    numbox("Mod %d Amount" % _k, "Mod%d Amt" % _k, -100, 100, 0, [M2, _y, 38, 16], None)
+    _to = menu("Mod %d To" % _k, "Mod%d Dst" % _k, S.DEST_NAMES, 0, [M1, _y, 72, 16], fontsize=8.5)
+    unit_of(numbox("Mod %d Amount" % _k, "Mod%d Amt" % _k, -100, 100, 0, [M2, _y, 38, 16], None)[0], _to)
 end_module()
 
 finish_folds()

@@ -65,7 +65,7 @@ for b in bx:
         late.append((txt, x - 12 * S, cy + r + S, w + 24 * S, 7, (30, 30, 30)))     # the values are in front of everything
     elif mc == 'live.numbox':
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
-        ptext((v['parameter_units'] % v['parameter_initial'][0]) if v.get('parameter_unitstyle') == 9 else ('%g' if v.get('parameter_unitstyle') == 0 else '%g %%') % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
+        ptext((v['parameter_units'] % v['parameter_initial'][0]) if v.get('parameter_unitstyle') == 9 else {0: '%g', 7: '%g st'}.get(v.get('parameter_unitstyle'), '%g %%') % v['parameter_initial'][0], x, y + S, w, 8, col(b['textcolor']))
     elif mc == 'umenu' and (b.get('items') or [''])[0] == 'CUTOFF': dr.rectangle([x, y, x + w, y + h], fill=(255, 0, 255))     # must not show: it is behind a plate
     elif mc in ('umenu', 'textedit'):
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)

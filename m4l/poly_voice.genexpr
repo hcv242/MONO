@@ -257,7 +257,7 @@ cascade(x, g, k, sat, cross, type, s1, s2, s3, s4) {
 
 Buffer lfob("lfob");			// the LFOs and the matrix, see make_poly.py: what is in which place
 Data dmod(@DESTS@);			// what the modulation adds to each destination now
-Data dscale(@DESTS@);			// how much 100 % is there
+Data dscale(@DESTS@);			// how much 100 is there (per cent, or semitones for a cutoff)
 Data dsrc(11);				// the matrix's sources now
 Data damt(15), dwas(15);		// amounts, smoothed, and what they were for
 Data ddeep(@DESTS@), dhue(@DESTS@);	// for the bands on the knobs: the largest amount that goes to each destination, and whose it is
