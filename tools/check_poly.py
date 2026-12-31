@@ -66,7 +66,7 @@ for n, i in d.name.items():
     v = d.box[i]["saved_attribute_attributes"]["valueof"]; hi = len(v["parameter_enum"]) - 1 if "parameter_enum" in v else v["parameter_mmax"]
     lo = 0 if "parameter_enum" in v else v["parameter_mmin"]
     before = dict(d.par), dict(d.buf); d.set(n, hi if d.value(n) != hi else lo); d.take(); moved[n] = [k for a, b in zip(before, (d.par, d.buf)) for k in b if a.get(k) != b[k]]
-deaf = [n for n, k in moved.items() if not k and not re.search(r"Open|Tab$|LFO (Grid|Snap)|Preset Slot|Scale Key|Play Mode|Poly Voices|Glide Mode|Filter Model", n)]; assert not deaf, deaf
+deaf = [n for n, k in moved.items() if not k and not re.search(r"Open|Tab$|LFO (Grid|Snap)|Preset Slot|Scale Key|Play Mode|Poly Voices|Glide Mode|Filter Model|Filter Type", n)]; assert not deaf, deaf
 assert all(len(k) == 1 for n, k in moved.items() if k), moved
 moved.pop("Scale Key"); went = sorted(str(q) for k in moved.values() for q in k); assert set(went) >= PAR and len(set(went)) == len(went), (PAR - set(went), [q for q in went if went.count(q) > 1])
 d = new(); d.set("Cutoff Hz", 440.0); d.set("Osc Level dB", -6.0); d.set("O2 Level dB", -60.0); d.set("Unison Voices", 6); d.set("Unison Rate", 0); d.set("Scale Key", 2); d.set("F1 Scale", 1); d.take()
@@ -130,7 +130,7 @@ d.buf.update({k: v for k, v in enumerate(TRI)}); d.out(arrow[0], 0, "bang"); d.f
 draw(d, [[0, 1, 0], [4, .25, -.5], [16, 0, 1]])
 
 # ---- presets: save, recall, program change on the MIDI thread, and the set that is opened again
-d.set("Wave", 5); d.set("Mod 2 From", 4); d.set("Mod 2 To", 4); d.set("Mod 2 Amount", 33); d.set("L3 Rate", 20); d.set("L3 To", 1); d.set("L3 Depth", 7.0); d.set("L4 To", 30); d.set("Filter Type", 9); d.set("Cutoff Hz", 333.0); d.set("Play Mode", 0); d.flush(); d.take()
+d.set("Wave", 5); d.set("Mod 2 From", 4); d.set("Mod 2 To", 4); d.set("Mod 2 Amount", 33); d.set("L3 Rate", 20); d.set("L3 To", 1); d.set("L3 Depth", 7.0); d.set("L4 To", 30); d.set("Filter", 3); d.set("Cutoff Hz", 333.0); d.set("Play Mode", 0); d.flush(); d.take()
 bang = lambda n: [i for i, b in d.box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] == n][0]
 sound = dict(d.par), {k: v for k, v in d.buf.items() if k < S.RATES_AT}
 d.out(bang("SAVE"), 0, [7]); d.flush(); d.take(); assert d.coll["---polypresets"][7][0] == "Juno-60 Square - Prophet-5 LP", d.coll["---polypresets"][7][:3]
@@ -148,7 +148,18 @@ for i, b in d.box.items():
     if v and "v" in d.S.get(i, {}): keep[v["parameter_longname"]] = d.S[i]["v"]
 e = new(keep); assert all(abs(e.par[k] - v) < 1e-9 for k, v in sound[0].items()) and pts(e, 3) == W and e.coll["---polypresets"][7] == d.coll["---polypresets"][7]
 d = e; recall(d, 1); recall(d, 7); assert same()
-d.set("Filter Type", 2); d.set("Filter Model", 4); d.flush(); d.take(); assert d.value("Filter Type") == 14 and d.value("Filter Model") == 0 and d.par["ftype"] == 14, "a sound of 1.1.0"
+names = d.box[d.name["Filter"]]["saved_attribute_attributes"]["valueof"]["parameter_enum"]; olds = d.box[d.name["Filter Type"]]["saved_attribute_attributes"]["valueof"]["parameter_enum"]
+assert len(names) == 24 and [n[-2:] for n in names[:15]] == ["LP"] * 5 + ["BP"] * 5 + ["HP"] * 5 and names[-1] == "None" and sorted(names) == sorted(olds) and names[0] == olds[0]
+for k, n in enumerate(names): d.set("Filter", k); d.take(); assert olds[int(d.par["ftype"])] == n, "the voice plays what the menu says"
+def was(now, **c):
+    d.set("Filter", 0)
+    for n, v in c.items(): d.set(n.replace("_", " "), v)
+    d.flush(); d.take(); assert names[d.value("Filter")] == now and d.value("Filter Type") == d.value("Filter Model") == 0 and olds[int(d.par["ftype"])] == now, (now, d.value("Filter"))
+was("Minimoog HP", Filter_Type=2, Filter_Model=4); was("Minimoog HP", Filter_Model=4, Filter_Type=2); was("Juno LP", Filter_Model=1); was("Para BP", Filter_Type=1)      # sounds of 1.1.0
+for k, n in enumerate(olds): was(n, Filter_Type=k)          # and of 1.1.1 to 1.3.1
+for k, n in ((5, "Juno HP"), (0, "Para LP"), (21, "Distressor")):
+    old = {**keep, "Filter Type": k, "Filter": 0}; e = new(old); e.flush(); e.take(); assert names[e.value("Filter")] == n and e.value("Filter Type") == 0 and olds[int(e.par["ftype"])] == n, "a set of 1.3.1"
+d.set("Filter Type", 7); d.set("Filter Type", 0); d.set("Filter", 20); d.flush(); d.take(); assert d.value("Filter") == 20, "another preset right after an old one"
 print("the LFO panel and the presets: save, recall, program change, set opened again")
 
 # ---- the coloured bands on the knobs: what the voices write in the buffer~ is drawn from the knob's own place to there, in the colour of what moves it

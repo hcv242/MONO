@@ -113,7 +113,7 @@ WIRES = {                                      # control -> Param of the voice, 
     "Sub Wave": "subwave", "O2 Level dB": ("lev2", DB), "O2 Semi": "semi2", "O2 Cents": "cents2", "O2 Sync": "sync2", "O2 FM": "fm2", "O2 X-Mod": "xmod", "O2 AM": "am2",
     "Unison": "umode", "Unison Voices": ("uvoices", "expr $i1 + 2"), "Unison Phase": "uphase", "Unison Detune": "udetune", "Unison Rate": ("urate", "expr $i1 + 1"),
     "Unison Blend": "ublend", "Glide": "glidems", "Spread": "spread",
-    "Filter Type": "ftype", "Cutoff Hz": ("cutoff", "expr log(max($f1\\, 1.)) / log(2.)"), "Resonance": "reso", "Filter FM": "filfm", "Filter Env Amount": "filenv",
+    "Filter": ("ftype", "expr ($i1 < 15) * (($i1 % 5) * 3 + $i1 / 5) + ($i1 >= 15) * $i1"), "Cutoff Hz": ("cutoff", "expr log(max($f1\\, 1.)) / log(2.)"), "Resonance": "reso", "Filter FM": "filfm", "Filter Env Amount": "filenv",
     "Filter Velocity": "filvel", "Filter Key Track": "filkey", "Drive Type": "dtype", "Drive": "drive", "Drive Tone": "dtone", "Drive Position": "dpost",
     "Output": ("outgain", DB), "Output Phase": "outphase", "Bell Gain": "mud", "Ignore Note Off": "oneshot", "Pitch Env Depth": "q_depth"}
 for _e, _p in (("Amp", "a_"), ("Filter", "f_"), ("Pitch", "q_"), ("Mod", "n_")):
@@ -124,7 +124,7 @@ for _k in range(6):
     for _q, _n in enumerate(("From", "To", "Amount")): PLACES["Mod %d %s" % (_k + 1, _n)] = S.MATRIX + _k * 3 + _q
 for _l in range(S.LFOS):
     for _q, _n in enumerate(("Rate", "Mode", "Rise", "Delay", "Smooth", "Bipolar", "Depth", "To")): PLACES["L%d %s" % (_l + 1, _n)] = S.SETTINGS + _l * 8 + _q
-HERE_ONLY = ["Play Mode", "Poly Voices", "Glide Mode", "Scale Key", "F1 Scale", "Filter Model"]     # these work in the device, see TAKES
+HERE_ONLY = ["Play Mode", "Poly Voices", "Glide Mode", "Scale Key", "F1 Scale", "Filter Model", "Filter Type"]     # these work in the device, see TAKES
 TAKES = {}                                     # control -> the box that takes its value; a preset called by a program change comes in there too
 def wire_param(ui_id, name, x, y, refresh=True):
     """a control's value goes to the voices"""
@@ -693,8 +693,10 @@ toggle("Glide Mode", "Glide All", "GLIDE ALL", 0, [x + 6, KEY_Y, w - 12, 12], si
 x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w, ENV_HUES[1])
-FTYPES = ["%s %s" % (_m, _t) for _m in S.FILTERS for _t in ("LP", "BP", "HP")] + S.ODD      # Para's multi filter, and the four from Pulp
-FTYPEM = menu("Filter Type", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+# all low passes, then the band passes, the high passes and the odd ones: Para's multi filter and the four from Pulp in each. The voice counts them
+# model by model, see WIRES
+FTYPES = ["%s %s" % (_m, _t) for _t in ("LP", "BP", "HP") for _m in S.FILTERS] + S.ODD
+FTYPEM = menu("Filter", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
 stepper(FTYPEM, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 # Scale snap: a click on the word CUTOFF, or on the value over it, opens a menu with the key and the scale. The voice does the snapping, after the
 # LFOs, the envelopes and everything else; the device keeps the choice in two hidden controls, and shows the knob's note in place of Hz.
@@ -707,13 +709,20 @@ def hidden_menu(*a):
     m = menu(*a, [0, 0, 60, 16], fontsize=9.0)
     box_of(m)["presentation"] = 0; del box_of(m)["presentation_rect"]
     return m
-# 1.1.0 had the model in a menu of its own. It is still there, hidden, for the sets and presets of that version: 50 ms after one has set it, the
-# menu gets the filter of that model, and this one goes back to 0
+# Up to 1.3.1 the menu was in the voice's order. That control is still there, hidden, for the sets and presets of those versions: 120 ms after one has
+# set it, the menu gets that filter, and this one goes back to 0, which is Para LP in both
+FTOLD = hidden_menu("Filter Type", "Old Filter", ["%s %s" % (_m, _t) for _m in S.FILTERS for _t in ("LP", "BP", "HP")] + S.ODD, 0); box_of(FTOLD)["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
+_s = newobj("sel 0", 6400, 3000, 50, ins=2, outs=2, outtype=["bang", ""]); _x = message("stop", 6500, 3030, 40); _t = newobj("t b i", 6400, 3030, 40, outs=2, outtype=["bang", "int"]); _d = newobj("delay 120", 6400, 3060, 60, ins=2, outtype=["bang"])
+_u = newobj("t b b", 6400, 3090, 40, outs=2, outtype=["bang", "bang"]); _i = newobj("i 0", 6500, 3090, 40, ins=2, outtype=["int"]); _z = message("0", 6400, 3120, 30)
+_e = newobj("expr ($i1 < 15) * (($i1 % 3) * 5 + $i1 / 3) + ($i1 >= 15) * $i1", 6500, 3120, 300, outtype=["int"])
+connect(FTOLD, 0, _s, 0); connect(_s, 0, _x, 0); connect(_x, 0, _d, 0); connect(_s, 1, _t, 0); connect(_t, 1, _i, 1); connect(_t, 0, _d, 0); connect(_d, 0, _u, 0)
+connect(_u, 1, _i, 0); connect(_i, 0, _e, 0); connect(_e, 0, FTYPEM, 0); connect(_u, 0, _z, 0); connect(_z, 0, FTOLD, 0)
+# 1.1.0 had the model in a menu of its own, hidden too: 50 ms after a set or preset has set it, the one above gets the filter of that model
 _h = hidden_menu("Filter Model", "Old Model", S.FILTERS, 0); box_of(_h)["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
 _s = newobj("sel 0", 6000, 3000, 50, ins=2, outs=2, outtype=["bang", ""]); _t = newobj("t b i", 6000, 3030, 40, outs=2, outtype=["bang", "int"]); _d = newobj("delay 50", 6000, 3060, 60, ins=2, outtype=["bang"])
 _u = newobj("t b b", 6000, 3090, 40, outs=2, outtype=["bang", "bang"]); _i = newobj("i 0", 6100, 3090, 40, ins=2, outtype=["int"]); _e = newobj("expr $i1 * 3 + $i2 % 3", 6100, 3120, 140, ins=2, outtype=["int"]); _z = message("0", 6000, 3120, 30)
-connect(_h, 0, _s, 0); connect(_s, 1, _t, 0); connect(_t, 1, _i, 1); connect(_t, 0, _d, 0); connect(_d, 0, _u, 0); connect(FTYPEM, 0, _e, 1)
-connect(_u, 1, _i, 0); connect(_i, 0, _e, 0); connect(_e, 0, FTYPEM, 0); connect(_u, 0, _z, 0); connect(_z, 0, _h, 0)
+connect(_h, 0, _s, 0); connect(_s, 1, _t, 0); connect(_t, 1, _i, 1); connect(_t, 0, _d, 0); connect(_d, 0, _u, 0); connect(FTOLD, 0, _e, 1)
+connect(_u, 1, _i, 0); connect(_i, 0, _e, 0); connect(_e, 0, FTOLD, 0); connect(_u, 0, _z, 0); connect(_z, 0, _h, 0)
 SCALEKEY = hidden_menu("Scale Key", "Scale Key", KEYS, 0)
 SCALESEL = [hidden_menu("F%d Scale" % _k, "F%d Scale" % _k, [n for _, n, _ in SCALES], 0) for _k in (1,)]
 def scale_menu(f, dial, caption):
@@ -1506,7 +1515,7 @@ PRESET_ORDER = [
     "Drive Type", "Drive", "Drive Tone", "Drive Position", "Output", "Output Phase", "Bell Gain"] + [
     "%s %s" % (_e, _n) for _e in ("Amp", "Filter", "Pitch", "Mod") for _n in ("Attack", "Decay", "Sustain", "Release", "Attack Curve", "Decay Curve", "Release Curve")] + [
     "Pitch Env Depth", "Mod Env To", "Mod Env Amount"] + ["Mod %d %s" % (_k, _n) for _k in range(1, 7) for _n in ("From", "To", "Amount")] + [
-    "Filter Model"]                            # what came after 1.0.1
+    "Filter Model", "Filter"]                  # what came after 1.0.1, and after 1.3.1
 PRESET_FIRST = 91                              # number of values in the oldest presets, those of 1.0.0
 _found = {}
 for _b in boxes:
@@ -1824,7 +1833,7 @@ connect(SVTY, 0, SVJ0, 0)
 SVN1 = pobj("zl reg", NX + 400, NY + 175, 50, ins=2, outs=2); SVNS = pobj("tosymbol", NX + 400, NY + 200, 60)
 SVNP = pobj("sprintf %s - %s", NX + 400, NY + 225, 100, ins=2); SVNY = pobj("tosymbol", NX + 400, NY + 250, 60)
 connect(SVAB, 0, SVN1, 0); connect(SVN1, 0, SVNS, 0); connect(SVNS, 0, SVNP, 0); connect(SVNP, 0, SVNY, 0); connect(SVNY, 0, SVJ0, 0)
-for _n, _names, _dx in (("Wave", WAVES, 400), ("Filter Type", FTYPES, 800)):
+for _n, _names, _dx in (("Wave", WAVES, 400), ("Filter", FTYPES, 800)):
     _a = pobj("zl nth %d" % (PRESET_ORDER.index(_n) + 1), NX + _dx, NY, 70, ins=2, outs=2); _b = pobj("t b i", NX + _dx, NY + 25, 50, outs=2, outtype=["bang", "int"])
     _c = pobj("+ 1", NX + _dx + 60, NY + 50, 40, ins=2, outtype=["int"]); _m = pmsg(" ".join('"%s"' % _q if " " in _q else _q for _q in _names), NX + _dx, NY + 75, 140); _e = pobj("zl nth 1", NX + _dx, NY + 100, 60, ins=2, outs=2)
     connect(PAKV, 0, _a, 0); connect(_a, 0, _b, 0); connect(_b, 1, _c, 0); connect(_c, 0, _e, 1); connect(_b, 0, _m, 0); connect(_m, 0, _e, 0)

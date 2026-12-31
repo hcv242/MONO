@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -26,7 +26,7 @@ DESTS = [   # with what 100 % adds there, in the units of the voice
     ("O2 Level", 1), ("O2 Tune", 24), ("O2 FM", 1), ("O2 X-Mod", 1), ("O2 AM", 1),
     ("Env Time", 4), ("LFO Time", 4),
     ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1),
-]
+] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)]      # these 15 stay together: see dhold
 DEST_NAMES = [d[0].replace("O2 ", "Osc 2 ") for d in DESTS]
 
 LFOS, LFO_POINTS = 8, 32
@@ -51,7 +51,7 @@ PRESSURE = 512                  # polyphonic pressure for each note
 # Resonance at 0, 5 .. 100 %: feedback, its make-up, headroom, cross-modulation, level (dB), drift of the cutoff (ct) and of the feedback.
 # Then the Minimoog's cutoff: 9 knob positions, log2 of their Hz, and for the knob at 0, 5 .. 100 % its level and its headroom
 FILTERS = ["Para", "Juno", "Jupiter-8", "Prophet-5", "Minimoog"]
-ODD = ["Comb", "Comb Odd", "Phaser 4", "Phaser 8", "Flanger", "Flanger Neg", "Distressor", "Vowel"]      # after them in the menu, one entry each
+ODD = ["Comb", "Comb Odd", "Phaser 4", "Phaser 8", "Flanger", "Flanger Neg", "Distressor", "Vowel", "None"]      # after them in the menu, one entry each
 COMB_SIZE = 40000              # samples: a period of 20 Hz at 4 x 192 kHz
 VOWELS = [((300, 870, 2240), (1, .45, .2)), ((500, 900, 2400), (1, .5, .2)), ((730, 1090, 2440), (1, .7, .3)), ((530, 1840, 2480), (1, .55, .4)), ((270, 2290, 3010), (1, .4, .35))]       # U O A E I
 FILTERS_AT = 640
@@ -158,7 +158,7 @@ def voice_code():
     names = {"ACID_NORM": norm, "ACID_DC": dc, "ACID_PEAK": 1 / (1 + dc), "TANH08": 1 / math.tanh(0.8), "TANH11": 1 / math.tanh(1.1),
              "TANH13": 1 / math.tanh(1.3), "TUBE": 1 / (1 - bias * bias), "TRIM": TRIM, "SETTINGS": SETTINGS, "MATRIX": MATRIX, "CHANNELS": CHANNELS, "NOTES": NOTES, "TIME": TIME, "PRESSURE": PRESSURE,
              "RATES": RATES_AT, "RATIOS": RATIOS_AT, "T1": 1.12, "T2": 1.12, "T3": 1.6, "T4": 0.86,      # as loud as the Para one at a low resonance
-              "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "COMB_SIZE": COMB_SIZE, "TCOMB": 0.54, "TPHASER": 0.62, "TFLANGER": 0.62, "TDISTRESS": 0.95, "TVOWEL": 1.7,      # as loud as the others
+              "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "COMB_SIZE": COMB_SIZE, "TCOMB": 0.54, "TPHASER": 0.62, "TFLANGER": 0.62, "TDISTRESS": 0.95, "TVOWEL": 1.7, "TNONE": 0.75,      # as loud as the others
              "VOWELS": "\n".join("\tpoke(vowels, %.6f, %d);" % (x, v * 6 + i) for v, (f, g) in enumerate(VOWELS) for i, x in enumerate([math.log2(q) for q in f] + list(g))),
              "DESTS": len(DESTS), "METERS_AT": METERS_AT, "METER_COUNT": len(METERS),
              "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}

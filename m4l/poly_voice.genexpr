@@ -265,6 +265,8 @@ Data comb(@COMB_SIZE@);			// the delay line of the combs and flangers
 Data apz(8);				// the stages of the phasers
 Data vowels(30), vowg(3), vowl(3);	// U O A E I: log2 of three formants, and how loud they are; and where between them it is now
 Data dlaw(7);				// what the resonance knob does in an analog filter now
+Data dhold(15), dmatrix(15), dlfo(15), droute(15);	// the depths that are moved themselves (8 LFOs, 6 rows, the mod envelope's), in %:
+				// in all and by the LFOs in the last round, by the matrix now; and the largest amount that goes there
 Data lpos(8), lslip(8), lout(8), lraw(8);
 Data uon(7), ugain(7), uoff(7), uinc(7), urat(7);
 Data ulead(14), ulp(14), uhp(14), ubase(7), uwas(7);
@@ -503,9 +505,6 @@ if (hcount <= 0) {
 	poke(dsrc, spress, 8);
 	poke(dsrc, sslide, 9);
 	poke(dsrc, nv, 10);
-	for (i = 0; i < @DESTS@; i += 1) {
-		poke(dmod, 0, i);
-	}
 	// The newest note that sounds shows on the device's knobs what is being moved, every 20 ms. It has the highest number; when it is over the next one goes on
 	showing = 0;
 	x = peek(lfob, @METERS_AT@);
@@ -533,28 +532,51 @@ if (hcount <= 0) {
 			}
 		}
 	}
-	// the matrix: six rows and the mod envelope's own
-	for (i = 0; i < 7; i += 1) {
-		src = peek(lfob, @MATRIX@ + i * 3);
-		dst = peek(lfob, @MATRIX@ + i * 3 + 1);
-		if (src > 0 && dst > 0) {
-			to = peek(lfob, @MATRIX@ + i * 3 + 2) * 0.01 * peek(dscale, dst);
-			amt = peek(damt, i);
-			if (begin || peek(dwas, i) != src * 1000 + dst) {
-				amt = to;
-			}
-			amt += (to - amt) * ka;
-			poke(dwas, src * 1000 + dst, i);
-			poke(damt, amt, i);
-			poke(dmod, peek(dmod, dst) + amt * peek(dsrc, src), dst);
-			if (showing) {
-				if (to != 0 && abs(to) >= peek(ddeep, dst)) {
-					poke(ddeep, abs(to), dst);
-					poke(dhue, src == 1 ? 9 : (src == 2 ? 10 : (src == 3 ? 11 : (src == 10 ? 12 : 0))), dst);
+	// the matrix: six rows and the mod envelope's own. What moves an amount counts from the next round on; a new note does the first round twice
+	if (begin) {
+		for (i = 0; i < 15; i += 1) {
+			poke(dhold, 0, i);
+			poke(dlfo, 0, i);
+			poke(droute, 0, i);
+		}
+	}
+	first = begin ? 0 : 1;
+	for (turn2 = first; turn2 < 2; turn2 += 1) {
+		for (i = 0; i < @DESTS@; i += 1) {
+			poke(dmod, 0, i);
+		}
+		for (i = 0; i < 7; i += 1) {
+			src = peek(lfob, @MATRIX@ + i * 3);
+			dst = peek(lfob, @MATRIX@ + i * 3 + 1);
+			if (src > 0 && dst > 0) {
+				to = peek(lfob, @MATRIX@ + i * 3 + 2) * 0.01 * peek(dscale, dst);
+				amt = peek(damt, i);
+				if (begin || peek(dwas, i) != src * 1000 + dst) {
+					amt = to;
 				}
+				amt += (to - amt) * ka;
+				poke(dwas, src * 1000 + dst, i);
+				poke(damt, amt, i);
+				g = peek(dscale, dst);
+				v = clip(amt + peek(dhold, 8 + i) * 0.01 * g, -g, g);
+				poke(dmod, peek(dmod, dst) + v * peek(dsrc, src), dst);
+				if (showing) {
+					v = max(abs(to), min(peek(droute, 8 + i), 100) * 0.01 * g);
+					if (v > 0 && v >= peek(ddeep, dst)) {
+						poke(ddeep, v, dst);
+						poke(dhue, src == 1 ? 9 : (src == 2 ? 10 : (src == 3 ? 11 : (src == 10 ? 12 : 0))), dst);
+					}
+				}
+			} else {
+				poke(dwas, 0, i);
 			}
-		} else {
-			poke(dwas, 0, i);
+		}
+		for (i = 0; i < 15; i += 1) {
+			v = peek(dmod, @LFO_1_DEPTH@ + i);
+			poke(dmatrix, v, i);
+			if (turn2 == 0) {
+				poke(dhold, v, i);
+			}
 		}
 	}
 	// the LFOs
@@ -576,6 +598,7 @@ if (hcount <= 0) {
 			amt = 0;
 		}
 		poke(damt, amt, 7 + l);
+		lamt = clip(amt + peek(dmatrix, l) + peek(dlfo, l), -100, 100);
 		num = peek(lfob, at);
 		lmode = peek(lfob, at + 1);
 		synced = num < 17;
@@ -587,7 +610,7 @@ if (hcount <= 0) {
 			poke(lslip, (bytime - 1) * song, l);
 		}
 		dst = peek(lfob, at + 7);
-		if (amt != 0 && dst > 0) {
+		if ((amt != 0 || lamt != 0) && dst > 0) {
 			x = peek(lpos, l);
 			if (lmode == 0) {
 				x = song + peek(lslip, l);
@@ -648,7 +671,7 @@ if (hcount <= 0) {
 			dl = peek(lfob, at + 3);
 			ri = peek(lfob, at + 2);
 			depth = hms < dl ? 0 : (ri < 0.05 ? 1 : min(1, (hms - dl) / ri));
-			depth = depth * amt;
+			depth = depth * lamt;
 			// in the units of what it moves
 			depth = depth * 0.01 * peek(dscale, dst);
 			if (dst == @OSC_LEVEL@ || dst == @VOLUME@) {
@@ -667,7 +690,7 @@ if (hcount <= 0) {
 			}
 			poke(lraw, raw, l);
 			if (showing) {
-				v = abs(to) * 0.01 * peek(dscale, dst);
+				v = min(max(abs(to), peek(droute, l)), 100) * 0.01 * peek(dscale, dst);
 				if (v > 0 && v >= peek(ddeep, dst)) {
 					poke(ddeep, v, dst);
 					poke(dhue, 1 + l, dst);
@@ -685,6 +708,14 @@ if (hcount <= 0) {
 	}
 
 	lfotime = peek(dmod, @LFO_TIME@) - ltwas;
+	for (i = 0; i < 15; i += 1) {
+		v = peek(dmod, @LFO_1_DEPTH@ + i);
+		poke(dhold, v, i);
+		poke(dlfo, v - peek(dmatrix, i), i);
+		if (showing) {
+			poke(droute, peek(ddeep, @LFO_1_DEPTH@ + i), i);
+		}
+	}
 
 	// the envelopes, with what the matrix does to them
 	by = exp2(clip(peek(dmod, @ENV_TIME@), -16, 16));
@@ -964,7 +995,7 @@ if (hcount <= 0) {
 			kblock = 1 - 62.8318530717959 / srate;
 			kin = 0.35 * kres;
 			kfb = tanh(kin);
-		} else {
+		} else if (mtype == 7) {
 			// vowel: the cutoff goes through U O A E I, from 200 to 5000 Hz
 			x = clip((v - 7.64385618977472) / 4.64385618977472, 0, 1) * 4;
 			at = min(floor(x), 3);
@@ -1380,6 +1411,8 @@ for (part = 0; part < 2; part += 1) {
 				z5 = y - z4 + kblock * z5;
 				z4 = y;
 				sig = z5 * @TDISTRESS@ * min(ampnow * 50, 1);
+			} else if (mtype == 8) {
+				sig = sig * @TNONE@ * ampnow;	// no filter
 			} else {
 				n = max(1 + tone2 * kffm, 0.1);
 				y = 0;

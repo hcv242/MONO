@@ -114,11 +114,11 @@ int main()
         Note b; b.set("oscwave", 11).set("a_at", 5).on(48); b.run(0.1); const double calm = jump(b.run(0.05)); b.set("ftype", 3 * m); const double sw = jump(b.run(0.05)); b.set("ftype", 3 * m + 2); double sw2 = jump(b.run(0.05)); b.set("ftype", 3 * m); sw2 = std::max(sw2, jump(b.run(0.05))); b.set("ftype", 0); sw2 = std::max(sw2, jump(b.run(0.05)));
         report("... and comes in without a click", sw < calm * 6 && sw2 < calm * 6, num(calm) + ", " + num(sw) + ", " + num(sw2));
     }
-    // ---- the odd ones, 15 to 22: how loud, where their peaks are, that they ring and stop, and no click
+    // ---- the odd ones, 15 to 23: how loud, where their peaks are, that they ring and stop, and no click
     {
-        const char* names[] = { "comb", "comb odd", "phaser 4", "phaser 8", "flanger", "flanger neg", "distressor", "vowel" };
+        const char* names[] = { "comb", "comb odd", "phaser 4", "phaser 8", "flanger", "flanger neg", "distressor", "vowel", "none" };
         auto level = [](int type, double res, double cut) { Note a; a.set("ftype", type).set("reso", res).set("cutoff", std::log2(cut)).on(45); a.run(0.1); const Buf b = a.run(0.6); return std::pair<double, double>(dB(rms(b)), dB(peak(b))); };
-        for (int t = 0; t < 8; ++t)
+        for (int t = 0; t < 9; ++t)
         {
             std::string text; double most = -99, least = 99, top = -99;
             for (double res : { 0.0, 20.0, 60.0, 100.0 }) { for (double cut : { 300.0, 1000.0, 4000.0 }) { const auto l = level(15 + t, res, cut); most = std::max(most, l.first); least = std::min(least, l.first); top = std::max(top, l.second); text += num(std::round(l.first * 10) / 10) + " "; } text += "| "; }
@@ -208,7 +208,7 @@ int main()
         std::string bad;
         for (int to = 1; to < DESTS; ++to)
         {
-            if (to == 2 || to == 12 || to == 16 || to == 49) continue;      // the levels, the phase and LFO Time have ways of their own
+            if (to == 2 || to == 12 || to == 16 || to == 49 || to >= LFO_DEPTH) continue;      // the levels, the phase and LFO Time have ways of their own; the depths: below
             Note a, b; for (Note* n : { &a, &b }) n->set("lev2", 0.5).set("filenv", 20).set("p_rand", 1).set("oscwave", 4);
             for (int i = 0; i < 32; ++i) a.shared.x[size_t(i)] = i < 2 ? float(1 + i * 768 * 2121 + 100 * 21 + 10) : 0;       // a flat line at the top
             a.lfo(0, 8, 0, 40, to); b.row(0, 6, to, 40); a.on(50); b.on(50); double worst = 0; for (int i = 0; i < 9000; ++i) worst = std::max(worst, std::fabs(a.next() - b.next()));
@@ -267,12 +267,29 @@ int main()
             report("bands: the newest note's, then none", first == 1 && second == 2 && third == 1 && lit && owner == 0 && flag(a) == 0 && shown(a) == 0, num(first) + " " + num(second) + " " + num(third) + " " + num(owner));
         }
     }
+    // ---- the depths as destinations: with the velocity at 127 a row adds just its amount, from the first sample on
+    {
+        auto same = [](const char* name, std::function<void(Note&)> f, std::function<void(Note&)> g) { Note a, b; f(a); g(b); a.on(50, 127); b.on(50, 127); double worst = 0, sum = 0; for (int i = 0; i < 60000; ++i) { const double x = a.next(); sum += std::fabs(x); worst = std::max(worst, std::fabs(x - b.next())); } report(name, worst < 1e-6 && sum > 100, num(worst)); };
+        auto differ = [](const char* name, std::function<void(Note&)> f) { Note a, b; f(a); a.on(50, 127); b.on(50, 127); double worst = 0; for (int i = 0; i < 60000; ++i) worst = std::max(worst, std::fabs(a.next() - b.next())); report(name, worst > 0.05, num(worst)); };
+        for (int l = 0; l < 8; ++l) same(("depth of LFO " + std::to_string(l + 1)).c_str(), [l](Note& a) { a.lfo(l, 10, 0, 0, 1); a.row(0, 4, LFO_DEPTH + l, 60); }, [l](Note& a) { a.lfo(l, 10, 0, 60, 1); });
+        for (int r = 0; r < 7; ++r) same(("amount of row " + std::to_string(r + 1)).c_str(), [r](Note& a) { a.row(r, 4, 1, 10); a.row(r == 3 ? 2 : 3, 4, LFO_DEPTH + 8 + r, 40); }, [r](Note& a) { a.row(r, 4, 1, 50); });
+        same("no more than 100 %", [](Note& a) { a.lfo(0, 10, 0, 80, 1); a.row(0, 4, LFO_DEPTH, 90); }, [](Note& a) { a.lfo(0, 10, 0, 100, 1); });
+        same("down to nothing", [](Note& a) { a.lfo(0, 10, 0, 40, 1); a.row(0, 4, LFO_DEPTH, -40); }, [](Note&) {});
+        differ("LFO 2 brings in LFO 1", [](Note& a) { a.lfo(0, 14, 0, 0, 1); a.lfo(1, 8, 0, 100, LFO_DEPTH); });
+        differ("LFO 1 brings in LFO 2", [](Note& a) { a.lfo(1, 14, 0, 0, 1); a.lfo(0, 8, 0, 100, LFO_DEPTH + 1); });
+        differ("LFO 1 brings in a row", [](Note& a) { a.row(2, 4, 1, 0); a.lfo(0, 8, 0, 100, LFO_DEPTH + 10); });
+        Note c; c.set("cutoff", std::log2(500.0)).lfo(0, 10, 0, 0, CUTOFF_DEST); c.row(0, 4, LFO_DEPTH, 50); c.on(50, 127); c.run(0.08); int hue = -1; for (int i = 0; i < METER_COUNT; ++i) if (std::string("Cutoff Hz") == METER_NAMES[i]) hue = int(c.shared.x[size_t(METERS_AT + 2 + i)]) / 128;
+        report("... and the band of what it moves shows", hue == 1, std::to_string(hue));
+        // no filter: the wave as it is, whatever the knobs say
+        Note d, e; d.set("ftype", 23).set("cutoff", 5).set("reso", 100).on(45); e.set("ftype", 23).on(45); Note f; f.on(45); d.run(0.1); e.run(0.1); f.run(0.1); const Buf x = d.run(0.3), y = e.run(0.3), z = f.run(0.3);
+        double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(x[i] - y[i])); report("no filter: the knobs do nothing", worst < 1e-9, num(dB(rms(x))) + " dB, open Para " + num(dB(rms(z))) + " dB");
+    }
     // ---- anything goes: random settings at three sample rates stay finite and below a sane level
     {
         std::mt19937 rnd(7); auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rnd); };
         struct R { const char* n; double lo, hi; bool whole; }; static const R knobs[] = {
             { "oscwave", 0, 11, true }, { "lev1", 0, 2, false }, { "lev2", 0, 2, false }, { "levsub", 0, 2, false }, { "tune", -12, 12, false }, { "ophase", 0, 360, true }, { "semi2", -12, 12, true }, { "sync2", 0, 1, true },
-            { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 22, true }, { "cutoff", 4, 14.6, false },
+            { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 23, true }, { "cutoff", 4, 14.6, false },
             { "reso", 0, 100, false }, { "filfm", 0, 100, false }, { "filenv", 0, 96, false }, { "filvel", 0, 100, false }, { "filkey", 0, 100, false }, { "dtype", 0, 10, true }, { "drive", 0, 36, false }, { "dtone", -100, 100, false },
             { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
         double most = 0; bool ok = true; int bad = -1;

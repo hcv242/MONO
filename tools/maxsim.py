@@ -191,6 +191,7 @@ class Device:
             else: out(len(t) - 1, m)
         elif op in ("qlim", "deferlow", "delay"):
             if n: return
+            if op == "delay" and m == ["stop"]: self.Q[:] = [q for q in self.Q if q[0] != i]; return
             if op != "deferlow": self.Q[:] = [q for q in self.Q if q[0] != i]
             self.Q.append((i, m, self.now + (num(t[1]) if op != "deferlow" else 0)))
         elif op == "pipe":
