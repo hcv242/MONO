@@ -1,0 +1,1108 @@
+// POLY: one voice, everything between the MIDI note and the two outputs. It runs in gen~ inside poly~, at 4x the sample rate.
+// make_poly.py puts it in the voice patcher and fills in the names between @ signs (constants, and places in the lists of the matrix).
+// The oscillators, envelopes, drives and LFOs do what the ones in plugins/MONO/MonoDSP.hpp do. tools/poly_test.py compares them.
+// The knobs are read and the modulation is worked out every 16 samples; pitch, cutoff and level go in straight lines in between.
+
+frac1(x) {
+	return x - floor(x);
+}
+
+blep(t, dt) {
+	r = 0;
+	if (t < dt) {
+		u = t / dt;
+		r = u + u - u * u - 1;
+	} else if (t > 1 - dt) {
+		u = (t - 1) / dt;
+		r = u * u + u + u + 1;
+	}
+	return r;
+}
+
+onepole(hz) {
+	g = tan(3.14159265358979 * min(hz, samplerate * 0.45) / samplerate);
+	return g / (1 + g);
+}
+
+curve(x, c) {
+	y = x;
+	if (abs(c) >= 0.001) {
+		k = c * 9;
+		y = (1 - exp(-k * x)) / (1 - exp(-k));
+	}
+	return y;
+}
+
+// a wave before the filters that shape it: 0 Moog, 2 TB-303, 4 Juno-60, 6 SH-101, 8 MS-20 (the next number is its square), 10 808 sine, 11 sine
+rawwave(w, ph, dt) {
+	r = 0;
+	if (w == 2) {
+		q = ph + 0.5;
+		q = q - floor(q);
+		r = 2 * (1 - exp(-1.6 * q)) * @ACID_NORM@ - 1 - @ACID_DC@ - blep(q, dt);
+	} else if (w == 10) {
+		r = tanh(0.8 * sin(6.28318530717959 * ph)) * @TANH08@;
+	} else if (w == 11) {
+		r = sin(6.28318530717959 * ph);
+	} else if (w == 0 || w == 4 || w == 6 || w == 8) {
+		q = ph + 0.5;
+		q = q - floor(q);
+		r = 2 * q - 1 - blep(q, dt);
+	} else {
+		q = ph + 0.5;
+		q = q - floor(q);
+		r = (ph < 0.5 ? 1 : -1) + blep(ph, dt) - blep(q, dt);
+	}
+	return r;
+}
+
+// what the synthesizer's circuit does to it. hzn: its frequency / the sample rate
+shapewave(w, x, lp, hp, glp, ghp, hzn) {
+	y = x;
+	if (w == 2) {
+		y = x * @ACID_PEAK@;
+	} else if (w < 4 || (w > 5 && w < 10)) {
+		v = (x - lp) * glp;
+		a = v + lp;
+		lp = a + v;
+		if (w == 0) {
+			y = tanh(1.1 * a) * @TANH11@;
+		} else if (w == 1) {
+			y = tanh(1.3 * a) * @TANH13@;
+		} else {
+			gh = ghp;
+			if (w == 3) {
+				gg = 3.14159265358979 * max(hzn * 0.15, 1 / samplerate);
+				gh = gg / (1 + gg);
+			}
+			v = (a - hp) * gh;
+			b = v + hp;
+			hp = b + v;
+			y = a - b;
+			if (w == 3) {
+				y = y * 0.8;
+			}
+		}
+	}
+	return y, lp, hp;
+}
+
+// hard sync: the wave starts over with the cycle of the oscillator it follows. mph: where that one is, stp: how far it goes in a sample
+syncwave(w, mph, stp, ratio, fm, fmstp, lp, hp, base, was, glp, ghp, hzn) {
+	dt = min(abs(stp * ratio + fmstp), 0.5);
+	bent = fm != 0 || base != 0;
+	isafter = mph < stp;
+	if (isafter) {
+		base = fm;
+	}
+	ph = mph * ratio + fm - base;
+	ph = ph - floor(ph);
+	x = 0;
+	if (isafter || mph + stp >= 1) {
+		t = isafter ? mph / stp : (mph - 1) / stp;
+		prv = (isafter ? mph - stp + 1 : mph) * ratio;
+		prv = prv - floor(prv);
+		if (bent) {
+			prv = isafter ? was : ph;
+		}
+		jmp = rawwave(w, 0, 0) - rawwave(w, prv, 0);
+		x = rawwave(w, ph, 0) + 0.5 * jmp * (isafter ? t + t - t * t - 1 : t * t + t + t + 1);
+	} else {
+		x = rawwave(w, ph, dt);
+	}
+	y, lp, hp = shapewave(w, x, lp, hp, glp, ghp, hzn);
+	return y, lp, hp, base, ph;
+}
+
+// attack, decay, sustain, release; st: 0 nothing, then 1..4
+envelope(st, x, v, fr, at, de, su, re, ca, cd, cr, oneshot, endless, ms) {
+	if (st == 1) {
+		if (at <= 0.01) {
+			st = 2;
+			x = 0;
+			v = 1;
+		} else {
+			x = x + ms / at;
+			if (x >= 1) {
+				st = 2;
+				x = 0;
+				v = 1;
+			} else {
+				v = curve(x, ca);
+			}
+		}
+	} else if (st == 2) {
+		if (!(endless && de >= 9999.5)) {
+			x = x + ms / max(de, 0.01);
+		}
+		if (x >= 1) {
+			v = su;
+			st = su <= 0.0001 ? 0 : 3;
+		} else {
+			v = 1 - (1 - su) * curve(x, cd);
+		}
+	} else if (st == 3) {
+		v = su;
+		if (oneshot) {
+			st = 4;
+			x = 0;
+			fr = v;
+		}
+	} else if (st == 4) {
+		x = x + ms / max(re, 3);
+		if (x >= 1) {
+			st = 0;
+			v = 0;
+		} else {
+			v = fr * (1 - curve(x, cr));
+		}
+	} else {
+		v = 0;
+	}
+	return st, x, v, fr;
+}
+
+// a time (ms) as if its knob was turned further by this share of its travel
+turned(v, lo, hi, by) {
+	y = v;
+	if (by != 0) {
+		q = clip(pow(max(0.000000000001, (v - lo) / (hi - lo)), 0.333333333333333) + by, 0.0001, 1);
+		y = lo + (hi - lo) * q * q * q;
+	}
+	return y;
+}
+
+// the clipping inside the filter, a little stronger on one side: (e^1.19x - e^-1.047x) / (e^1.2x + e^-x). What the exponents differ by
+// is small enough for a few terms of a series
+soften(x) {
+	a = exp(1.2 * x);
+	b = exp(-x);
+	u = -0.01 * x;
+	v = -0.047 * x;
+	return (a * (1 + u * (1 + u * (0.5 + u * 0.166666666666667))) - b * (1 + v * (1 + v * (0.5 + v * (0.166666666666667 + v * 0.0416666666666667))))) / (a + b);
+}
+
+// One stage of the multi filter: a Sallen-Key filter of the Korg 35 kind in the zero-delay form (a one-pole, then two in a loop with the
+// gain k and the clipping in it), 18 dB per octave as a low pass. s1..s3: the capacitors
+keylow(x, gi, g1, k, al, s1, s2, s3) {
+	v = (x - s1) * g1;
+	a = v + s1;
+	s1 = a + v;
+	u = soften(al * (a + (k * (1 - g1) * s2 - s3) * gi));
+	v = (u - s2) * g1;
+	b = v + s2;
+	s2 = b + v;
+	v = (k * b - s3) * g1;
+	c = v + s3;
+	s3 = c + v;
+	return c / k, s1, s2, s3;
+}
+
+// the same as a high pass, 12 dB per octave, and what is between its two poles as a band pass
+keyhigh(x, gi, g1, k, al, s1, s2, s3) {
+	v = (x - s1) * g1;
+	a = v + s1;
+	s1 = a + v;
+	y = k * soften(al * (x - a + (s3 - g1 * s2) * gi));
+	v = (y - s2) * g1;
+	b = v + s2;
+	s2 = b + v;
+	h = y - b;
+	v = (h - s3) * g1;
+	c = v + s3;
+	s3 = c + v;
+	return h / k, c / k * 1.5, s1, s2, s3;
+}
+
+Buffer lfob("lfob");			// the LFOs and the matrix, see make_poly.py: what is in which place
+Data dmod(@DESTS@);			// what the modulation adds to each destination now
+Data dscale(@DESTS@);			// how much 100 % is there
+Data dsrc(11);				// the matrix's sources now
+Data damt(15), dwas(15);		// amounts, smoothed, and what they were for
+Data lpos(8), lslip(8), lout(8), lraw(8);
+Data uon(7), ugain(7), uoff(7), uinc(7), urat(7);
+Data ulead(14), ulp(14), uhp(14), ubase(7), uwas(7);
+
+// the note
+Param p_trig, p_glide, p_gate, p_note(60), p_vel(100), p_from(-1), p_rand, p_mono, p_ch, p_slot;
+// the knobs, in the units of the panel
+Param oscwave, lev1(1), lev2, levsub, tune, velsens(50), ophase, subwave(1), oneshot;
+Param semi2, cents2, sync2, fm2, xmod, am2;
+Param umode, uvoices(3), uphase(60), udetune(12), urate(3), ublend(100);
+Param glidems, spread;
+Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask;
+Param dtype, drive, dtone, dpost(1), outgain(1), outphase, mud;
+Param a_at(0.5), a_de(2000), a_su(100), a_re(3), a_ca, a_cd, a_cr;
+Param f_at(0.5), f_de(200), f_su, f_re(200), f_ca, f_cd, f_cr;
+Param q_at, q_de(60), q_su, q_re(60), q_ca, q_cd, q_cr, q_depth;
+Param n_at(0.5), n_de(500), n_su, n_re(200), n_ca, n_cd, n_cr;
+
+History hfirst(1), hcount(0), htrig(0), hglide(0), hhold(50), hfresh(0), hms(0);
+History ast(0), ax(0), av(0), afr(0), fst(0), fx(0), fv(0), ffr(0), qst(0), qx(0), qv(0), qfr(0), nst(0), nx(0), nv(0), nfr(0);
+History gfrom(60), gto(60), gpos(1), bend(0), hbeat(0), hbeatin(0), hsecs(0), hsecsin(0);
+History swheel(0), spress(0), sslide(0), svel(0), span(0);
+History s1(1), s2(0), ssub(0), sfm(0), sxm(0), sam(0), stune2(0), scut(9.6), sres(0), sffm(0), sdrive(0), stone(0), sout(1), smud(0);
+History suph(0), sudt(0), subl(1), ssua(1), ssuf(0), ssuq(0), ssun(0), sspread(0), snapat(0), snapon(0);
+// what the samples between two rounds use
+History ampnow(0), ampby(0), hznow(100), hzby(0), cutnow(1000), cutby(0);
+History k1(1), k2(0), ksub(0), kfm(0), kxm(0), kam(0), kratio(1), kres(0), kffm(0), kdrive(0), kgain(1), kpanl(1), kpanr(1);
+History ucount(0), unorm(1), umodenow(0), kwave(0), glp(0.2), ghp(0.01), hzlast(100);
+// the oscillators
+History ph1(0), sub1(0), ph2(0), sub2(0), turn(0), locked(0), lp1(0), hp1(0), lp2(0), hp2(0), base2(0), was2(0);
+History fmo1(0), fmo2(0), other(0), otherdt(0), restarted(0), lastosc(0), heal(0), ms808(0);
+// filter, drive, tone, mud, and the end
+History z1(0), z2(0), z3(0), z4(0), z5(0), z6(0);
+History da(0), db(0), ddx(0), ddy(0), dprev(0), dhx(0), dhy(0), kg(1), kwet(0), kda(0.1), kdb(0.1), kdec1(1), kdec2(0), kdec3(1);
+History toa(0), tob(0), tos(0), kboost(1), klow(1), kdark(0), kshelf(0.05);
+History b0(1), b1(0), b2(0), ba1(0), ba2(0), bz1(0), bz2(0), bellon(0);
+History lastl(0), lastr(0), heall(0), healr(0), hnotes(0), splace(0);
+
+nothing = in1;
+srate = samplerate;
+begin = 0;
+// what the device writes into the buffer~ for everybody: the song's place, the time and the tempo; and what the note's MIDI channel is at.
+// Channel 1 (0 here) counts for the others too, as MPE has it
+t_beat = peek(lfob, @TIME@);
+t_secs = peek(lfob, @TIME@ + 1);
+t_bpm = peek(lfob, @TIME@ + 2);
+t_bpm = t_bpm > 0 ? t_bpm : 120;
+if (hfirst) {
+	hfirst = 0;
+@DSCALES@
+}
+
+// ---- a new note: from the start, or gliding on from the one that sounds
+if (p_trig != htrig || (p_glide != hglide && ast == 0)) {
+	htrig = p_trig;
+	hglide = p_glide;
+	begin = 1;
+	hfresh = 1;
+	hcount = 0;
+	hms = 0;
+	heall = lastl;
+	healr = lastr;
+	now = gfrom + (gto - gfrom) * gpos;
+	gto = p_note;
+	gfrom = p_from < 0 ? p_note : (p_from > 900 ? now : p_from);
+	gpos = p_from < 0 ? 1 : 0;
+	ast = 1;
+	ax = 0;
+	av = 0;
+	ampnow = 0;
+	fst = 1;
+	fx = 0;
+	fv = 0;
+	qst = 1;
+	qx = 0;
+	qv = 0;
+	nst = 1;
+	nx = 0;
+	nv = 0;
+	ms808 = 0;
+	locked = 0;
+	turn = 0;
+	if (!p_mono) {
+		sub1 = p_rand;
+		ph1 = frac1(2 * p_rand);
+		sub2 = frac1(p_rand * 7.31);
+		ph2 = frac1(2 * sub2);
+	}
+	lp1 = 0;
+	hp1 = 0;
+	lp2 = 0;
+	hp2 = 0;
+	base2 = 0;
+	was2 = 0;
+	fmo1 = 0;
+	fmo2 = 0;
+	other = 0;
+	otherdt = 0;
+	heal = 0;
+	lastosc = 0;
+	restarted = 0;
+	z1 = 0;
+	z2 = 0;
+	z3 = 0;
+	z4 = 0;
+	z5 = 0;
+	z6 = 0;
+	da = 0;
+	db = 0;
+	ddx = 0;
+	ddy = 0;
+	dprev = 0;
+	dhx = 0;
+	dhy = 0;
+	toa = 0;
+	tob = 0;
+	tos = 0;
+	bz1 = 0;
+	bz2 = 0;
+	snapon = 0;
+	umodenow = umode;
+	for (i = 0; i < 7; i += 1) {
+		poke(ubase, 0, i);
+		poke(uwas, 0, i);
+		poke(uon, -1, i);
+	}
+	for (i = 0; i < 14; i += 1) {
+		poke(ulead, 0, i);
+		poke(ulp, 0, i);
+		poke(uhp, 0, i);
+	}
+	for (i = 0; i < 8; i += 1) {
+		poke(lpos, 0, i);
+		poke(lslip, 0, i);
+	}
+	for (i = 0; i < @DESTS@; i += 1) {
+		poke(dmod, 0, i);
+	}
+} else if (p_glide != hglide) {
+	hglide = p_glide;
+	gfrom = gfrom + (gto - gfrom) * gpos;
+	gto = p_note;
+	gpos = 0;
+}
+
+// ---- every 16 samples: the knobs, the envelopes, the modulation
+if (hcount <= 0) {
+	hcount = 16;
+	ms = 16000 / srate;
+	ka = begin ? 1 : 1 - exp(-ms / 5);
+	k1ms = 1 - exp(-ms / 2);
+	released = p_gate == 0;
+	if (released) {
+		if (ast > 0 && ast < 4) {
+			ast = 4;
+			ax = 0;
+			afr = av;
+		}
+		if (fst > 0 && fst < 4) {
+			fst = 4;
+			fx = 0;
+			ffr = fv;
+		}
+		if (qst > 0 && qst < 4) {
+			qst = 4;
+			qx = 0;
+			qfr = qv;
+		}
+		if (nst > 0 && nst < 4) {
+			nst = 4;
+			nx = 0;
+			nfr = nv;
+		}
+	}
+	// the song's position, in quarter notes, and the time, in seconds: told by the device now and then, and going on by themselves
+	hbeat += t_bpm / 60 * ms / 1000;
+	hsecs += ms / 1000;
+	if (begin) {
+		hbeat = t_beat;
+		hsecs = t_secs;
+	} else {
+		if (t_beat != hbeatin) {
+			gap = t_beat - hbeat;
+			hbeat += abs(gap) > 0.05 ? gap : gap * 0.05;
+		}
+		if (t_secs != hsecsin) {
+			gap = t_secs - hsecs;
+			hsecs += abs(gap) > 0.05 ? gap : gap * 0.05;
+		}
+	}
+	hbeatin = t_beat;
+	hsecsin = t_secs;
+
+	at = @CHANNELS@ + p_ch * 4;
+	own = p_ch > 0;
+	to = peek(lfob, @CHANNELS@) + own * peek(lfob, at);
+	bend = begin ? to : bend + (to - bend) * k1ms;
+	swheel += (max(peek(lfob, @CHANNELS@ + 1), peek(lfob, at + 1)) - swheel) * ka;
+	spress += (max(max(peek(lfob, @CHANNELS@ + 2), peek(lfob, at + 2)), peek(lfob, @PRESSURE@ + p_note)) - spress) * ka;
+	sslide += (max(peek(lfob, @CHANNELS@ + 3), peek(lfob, at + 3)) - sslide) * ka;
+	// Spread: the keys that are held, from the lowest (left) to the highest (right) in even steps. Only a new note moves the others
+	to = peek(lfob, @TIME@ + 3);
+	if (begin || to != hnotes) {
+		hnotes = to;
+		lo = 0;
+		hi = 0;
+		for (i = 0; i < 8; i += 1) {
+			if (peek(lfob, @NOTES@ + 8 + i) > 0) {
+				v = peek(lfob, @NOTES@ + i) - 1;
+				v = v - 128 * floor(v / 128);
+				if (v < p_note || (v == p_note && i < p_slot - 1)) {
+					lo += 1;
+				} else if (i != p_slot - 1) {
+					hi += 1;
+				}
+			}
+		}
+		if (p_mono) {
+			splace = 0;
+		} else if (peek(lfob, @NOTES@ + 7 + p_slot) > 0) {
+			splace = lo + hi > 0 ? 2 * lo / (lo + hi) - 1 : 0;
+		}
+	}
+	pitchnow = gfrom + (gto - gfrom) * gpos + bend;
+	poke(dsrc, av, 1);
+	poke(dsrc, fv, 2);
+	poke(dsrc, qv, 3);
+	poke(dsrc, p_vel / 127, 4);
+	poke(dsrc, (pitchnow - 60) / 60, 5);
+	poke(dsrc, 2 * p_rand - 1, 6);
+	poke(dsrc, swheel, 7);
+	poke(dsrc, spress, 8);
+	poke(dsrc, sslide, 9);
+	poke(dsrc, nv, 10);
+	for (i = 0; i < @DESTS@; i += 1) {
+		poke(dmod, 0, i);
+	}
+	// the matrix: six rows and the mod envelope's own
+	for (i = 0; i < 7; i += 1) {
+		src = peek(lfob, @MATRIX@ + i * 3);
+		dst = peek(lfob, @MATRIX@ + i * 3 + 1);
+		if (src > 0 && dst > 0) {
+			to = peek(lfob, @MATRIX@ + i * 3 + 2) * 0.01 * peek(dscale, dst);
+			amt = peek(damt, i);
+			if (begin || peek(dwas, i) != src * 1000 + dst) {
+				amt = to;
+			}
+			amt += (to - amt) * ka;
+			poke(dwas, src * 1000 + dst, i);
+			poke(damt, amt, i);
+			poke(dmod, peek(dmod, dst) + amt * peek(dsrc, src), dst);
+		} else {
+			poke(dwas, 0, i);
+		}
+	}
+	// the LFOs
+	bytime = 1;
+	if (peek(dmod, @LFO_TIME@) != 0) {
+		bytime = exp2(-clip(peek(dmod, @LFO_TIME@), -8, 8));
+	}
+	levelgain = 1;
+	ahead = 0;
+	for (l = 0; l < 8; l += 1) {
+		at = @SETTINGS@ + l * 8;
+		to = peek(lfob, at + 6);
+		amt = begin ? to : peek(damt, 7 + l);
+		amt += (to - amt) * ka;
+		if (to == 0 && abs(amt) < 0.0001) {
+			amt = 0;
+		}
+		poke(damt, amt, 7 + l);
+		num = peek(lfob, at);
+		lmode = peek(lfob, at + 1);
+		synced = num < 17;
+		quarters = peek(lfob, @RATES@ + num);
+		cyc = synced ? t_bpm / 60 / quarters : quarters;
+		cyc = cyc * ms / 1000;
+		song = synced ? hbeat / quarters : hsecs * quarters;
+		if (begin) {
+			poke(lslip, (bytime - 1) * song, l);
+		}
+		if (amt != 0) {
+			x = peek(lpos, l);
+			if (lmode == 0) {
+				x = song + peek(lslip, l);
+			}
+			if (lmode == 2) {
+				x = min(x, 1);
+			} else {
+				x = x - floor(x);
+			}
+			// the drawn line at x: points are packed as 1 + x * 2121 + y * 21 + curve + 10
+			y = 0;
+			ox = 0;
+			oy = 0;
+			found = 0;
+			for (i = 0; i < 32; i += 1) {
+				v = peek(lfob, l * 32 + i) - 1;
+				if (v < 0) {
+					i = 32;
+				} else if (!found) {
+					px = floor(v / 2121);
+					rest = v - px * 2121;
+					px = px / 768;
+					py = floor(rest / 21);
+					pc = (rest - py * 21 - 10) * 0.1;
+					py = py * 0.01;
+					y = py;
+					if (px > x) {
+						found = 1;
+						if (i > 0) {
+							g = (x - ox) / max(px - ox, 0.000001);
+							if (abs(pc) > 0.001) {
+								h = pow(abs(pc) * 1.2, 0.41) * 0.91;
+								k = h / (1 - h);
+								if (pc > 0) {
+									g = (exp(k * g) - 1) / (exp(k) - 1);
+								} else {
+									g = 1 - (exp(k * (1 - g)) - 1) / (exp(k) - 1);
+								}
+							}
+							y = oy + (py - oy) * g;
+						}
+					}
+					ox = px;
+					oy = py;
+				}
+			}
+			bi = peek(lfob, at + 5);
+			if (bi) {
+				y = 2 * y - 1;
+			}
+			was = peek(lout, l);
+			raw = y;
+			if (!begin) {
+				y = was + (y - was) * (1 - exp(-ms / max(1, peek(lfob, at + 4))));
+			}
+			poke(lout, y, l);
+			// after DELAY, over RISE
+			dl = peek(lfob, at + 3);
+			ri = peek(lfob, at + 2);
+			depth = hms < dl ? 0 : (ri < 0.05 ? 1 : min(1, (hms - dl) / ri));
+			depth = depth * amt;
+			if (l == 0) {
+				// a level is a factor. From 0 to 1 the LFO is a gate, a bipolar one makes it louder and quieter
+				depth = depth * 0.01;
+				levelgain = max(0, 1 + (depth > 0 && !bi ? y - 1 : y) * depth);
+			} else if (l == 1) {
+				poke(dmod, peek(dmod, @PITCH@) + y * depth, @PITCH@);
+			} else if (l == 2) {
+				poke(dmod, peek(dmod, @O2_TUNE@) + y * depth, @O2_TUNE@);
+			} else if (l == 3) {
+				poke(dmod, peek(dmod, @OSC_PHASE@) + y * depth * 0.01, @OSC_PHASE@);
+				ahead = 3.6 * (raw - y) * depth;
+			} else if (l == 4) {
+				poke(dmod, peek(dmod, @FILTER_FM@) + y * depth * 0.01, @FILTER_FM@);
+			} else if (l == 5) {
+				poke(dmod, peek(dmod, @CUTOFF@) + y * depth / 12, @CUTOFF@);
+			} else if (l == 6) {
+				poke(dmod, peek(dmod, @RESONANCE@) + y * depth * 0.01, @RESONANCE@);
+			} else {
+				poke(dmod, peek(dmod, @FILTER_ENV@) + y * depth, @FILTER_ENV@);
+			}
+		}
+		poke(lpos, peek(lpos, l) + cyc * bytime, l);
+		if (bytime != 1) {
+			poke(lslip, peek(lslip, l) + cyc * (bytime - 1), l);
+		} else if (peek(lslip, l) != 0) {
+			v = peek(lslip, l);
+			v = v - floor(v + 0.5);
+			poke(lslip, abs(v) < 0.000001 ? 0 : v * exp(-ms / 50), l);
+		}
+	}
+
+	// the envelopes, with what the matrix does to them
+	by = exp2(clip(peek(dmod, @ENV_TIME@), -16, 16));
+	timed = by != 1;
+	ade = a_de;
+	if (ade < 9999.5) {
+		ade = clip(ade * exp2(peek(dmod, @AMP_DECAY@)) * by, 1, 9999);
+	}
+	fde = clip(f_de * exp2(peek(dmod, @FILTER_DECAY@)) * by, 1, 10000);
+	qde = clip(turned(q_de, 1, 5000, peek(dmod, @PIT_DECAY@)) * by, 1, 5000);
+	nde = clip(turned(n_de, 1, 10000, peek(dmod, @MOD_DECAY@)) * by, 1, 10000);
+	are = turned(a_re, 0, 10000, peek(dmod, @AMP_RELEASE@));
+	fre = turned(f_re, 0, 10000, peek(dmod, @FLT_RELEASE@));
+	qre = turned(q_re, 0, 5000, peek(dmod, @PIT_RELEASE@));
+	nre = turned(n_re, 0, 10000, peek(dmod, @MOD_RELEASE@));
+	if (timed) {
+		are = max(are, 3) * by;
+		fre = max(fre, 3) * by;
+		qre = max(qre, 3) * by;
+		nre = max(nre, 3) * by;
+	}
+	ssua += (a_su * 0.01 - ssua) * ka;
+	ssuf += (f_su * 0.01 - ssuf) * ka;
+	ssuq += (q_su * 0.01 - ssuq) * ka;
+	ssun += (n_su * 0.01 - ssun) * ka;
+	ast, ax, av, afr = envelope(ast, ax, av, afr, turned(a_at, 0, 2000, peek(dmod, @AMP_ATTACK@)), ade, clip(ssua + peek(dmod, @AMP_SUSTAIN@), 0, 1), are,
+		clip(a_ca * 0.01 + peek(dmod, @AMP_A_CURVE@), -1, 1), clip(a_cd * 0.01 + peek(dmod, @AMP_D_CURVE@), -1, 1), clip(a_cr * 0.01 + peek(dmod, @AMP_R_CURVE@), -1, 1), oneshot, 1, ms);
+	fst, fx, fv, ffr = envelope(fst, fx, fv, ffr, turned(f_at, 0, 2000, peek(dmod, @FLT_ATTACK@)), fde, clip(ssuf + peek(dmod, @FLT_SUSTAIN@), 0, 1), fre,
+		clip(f_ca * 0.01 + peek(dmod, @FLT_A_CURVE@), -1, 1), clip(f_cd * 0.01 + peek(dmod, @FLT_D_CURVE@), -1, 1), clip(f_cr * 0.01 + peek(dmod, @FLT_R_CURVE@), -1, 1), oneshot, 0, ms);
+	qst, qx, qv, qfr = envelope(qst, qx, qv, qfr, turned(q_at, 0, 2000, peek(dmod, @PIT_ATTACK@)), qde, clip(ssuq + peek(dmod, @PIT_SUSTAIN@), 0, 1), qre,
+		clip(q_ca * 0.01 + peek(dmod, @PIT_A_CURVE@), -1, 1), clip(q_cd * 0.01 + peek(dmod, @PIT_D_CURVE@), -1, 1), clip(q_cr * 0.01 + peek(dmod, @PIT_R_CURVE@), -1, 1), oneshot, 0, ms);
+	nst, nx, nv, nfr = envelope(nst, nx, nv, nfr, turned(n_at, 0, 2000, peek(dmod, @MOD_ATTACK@)), nde, clip(ssun + peek(dmod, @MOD_SUSTAIN@), 0, 1), nre, n_ca * 0.01, n_cd * 0.01, n_cr * 0.01, oneshot, 0, ms);
+	ampby = (av - ampnow) / 16;
+	hhold = ast > 0 ? 50 : max(hhold - ms, 0);		// the voice is switched off this long after its end
+
+	// the wave, for each voice on its own; near the middle between two it stays, so that it doesn't flutter
+	w = oscwave;
+	if (peek(dmod, @WAVE@) != 0) {
+		at = clip(oscwave + peek(dmod, @WAVE@), 0, 11);
+		w = begin || abs(at - kwave) > 0.6 ? floor(at + 0.5) : kwave;
+	}
+	if (w != kwave && !begin) {
+		restarted = 1;
+	}
+	kwave = w;
+	glp = onepole(w == 0 ? 9000 : (w == 1 ? 5000 : (w == 3 ? 3500 : (w == 6 ? 14000 : (w == 7 ? 20000 : (w == 8 ? 11000 : 16000))))));
+	ghp = onepole(w < 8 ? 8 : 25);
+
+	// Osc Phase: 0 runs free, 1 is 0 degrees, 2 is 1 degree
+	v = ophase + 360 * peek(dmod, @OSC_PHASE@);
+	lock = v + ahead >= 0.5;
+	if (lock) {
+		if (!locked) {
+			v = v + ahead;
+			poke(lout, peek(lout, 3) + (abs(peek(damt, 10)) > 0 ? ahead / 3.6 / peek(damt, 10) : 0), 3);
+			ph1 = 0;
+			sub1 = 0;
+			ph2 = 0;
+			sub2 = 0;
+			base2 = 0;
+			fmo1 = 0;
+			fmo2 = 0;
+			other = 0;
+			for (i = 0; i < 14; i += 1) {
+				poke(ulead, 0, i);
+			}
+			for (i = 0; i < 7; i += 1) {
+				poke(ubase, 0, i);
+			}
+			if (!begin) {
+				restarted = 1;
+			}
+		}
+		turn = max(v - 1, 0) / 360;
+	} else if (locked) {
+		ph1 = frac1(ph1 + turn);
+		sub1 = frac1(sub1 + 0.5 * turn);
+		ph2 = frac1(ph2 + turn);
+		sub2 = frac1(sub2 + 0.5 * turn);
+		turn = 0;
+	}
+	locked = lock;
+
+	// pitch
+	if (gpos < 1) {
+		v = turned(glidems, 0, 2000, peek(dmod, @GLIDE@));
+		gpos = v > 0.05 ? min(1, gpos + ms / v) : 1;
+	}
+	drop = 0;
+	if (w == 10 && ms808 < 160) {
+		drop = 12 * (exp(-ms808 / 20) - 0.000335462627902512) / 0.999664537372097;
+		ms808 += ms;
+	}
+	pitchnow = gfrom + (gto - gfrom) * gpos + bend;
+	v = pitchnow + tune + drop + peek(dmod, @PITCH@) + qv * clip(q_depth + peek(dmod, @PITCH_DEPTH@), -48, 48);
+	v = 440 * exp2((v - 69) / 12);
+	if (begin) {
+		hznow = v;
+	}
+	hzby = (v - hznow) / 16;
+	hzlast = v;
+	stune2 += (semi2 + cents2 * 0.01 - stune2) * ka;
+	kratio = exp2((stune2 + peek(dmod, @O2_TUNE@)) / 12);
+
+	// levels
+	s1 += (lev1 - s1) * ka;
+	s2 += (lev2 - s2) * ka;
+	ssub += (levsub - ssub) * ka;
+	sfm += (fm2 * 0.01 - sfm) * ka;
+	sxm += (xmod * 0.01 - sxm) * ka;
+	sam += (am2 * 0.01 - sam) * ka;
+	k1 = clip(s1 + peek(dmod, @OSC_LEVEL@), 0, 2) * levelgain;
+	k2 = clip(s2 + peek(dmod, @O2_LEVEL@), 0, 2) * levelgain;
+	k2 = k2 < 0.00001 ? 0 : k2;
+	ksub = clip(ssub + peek(dmod, @SUB_LEVEL@), 0, 2);
+	kfm = clip(sfm + peek(dmod, @O2_FM@), 0, 1);
+	kfm = kfm < 0.0001 ? 0 : 8 * kfm * kfm;
+	kxm = clip(sxm + peek(dmod, @O2_XMOD@), 0, 1);
+	kxm = kxm < 0.0001 ? 0 : 8 * kxm * kxm;
+	kam = clip(sam + peek(dmod, @O2_AM@), 0, 1);
+	kam = kam < 0.0001 ? 0 : kam;
+
+	// unison: another mode during a note fades the copies out as they were, then the new ones in
+	suph += (uphase / 360 - suph) * ka;
+	sudt += (udetune - sudt) * ka;
+	subl += (ublend * 0.01 - subl) * ka;
+	ucount = 0;
+	copies = umodenow == 0 || umodenow != umode ? 0 : uvoices - 1;
+	loud = 0;
+	power = 1;
+	phs = suph + peek(dmod, @UNI_PHASE@);
+	cents = clip(sudt + peek(dmod, @UNI_DETUNE@), 0, 50);
+	blend = clip(subl + peek(dmod, @UNI_BLEND@), 0, 1);
+	places = max(1, floor(uvoices / 2));
+	beating = 0;
+	if (umodenow == 4) {
+		beating = hbeat / peek(lfob, @RATES@ + urate);
+		beating = beating - floor(beating);
+	}
+	for (i = 0; i < 7; i += 1) {
+		r = umodenow > 4 ? peek(lfob, @RATIOS@ + (umodenow - 5) * 7 + i) : 1;
+		to = i < copies ? 1 / sqrt(max(1, r)) : 0;
+		v = peek(uon, i);
+		v = v < 0 ? to : v + (to - v) * ka;
+		if (to == 0 && v < 0.002) {
+			v = 0;
+		}
+		poke(uon, v, i);
+		loud = max(loud, v);
+		v = v * blend;
+		poke(ugain, v, i);
+		if (v > 0) {
+			ucount = i + 1;
+			power += v * v;
+			odd = i - 2 * floor(i / 2);
+			place = odd ? -(i + 1) / 2 : i / 2 + 1;
+			off = (i + 1) * phs;
+			ct = 0;
+			if (umodenow == 4) {
+				off += place * beating;
+			} else if (umodenow == 2) {
+				ct = cents * place / places;
+			} else if (umodenow == 3) {
+				ct = cents * (0.6 * sin(6.28318530717959 * (0.11 + 0.037 * i) * hsecs + 1.7 * i) + 0.4 * sin(6.28318530717959 * (0.43 - 0.041 * i) * hsecs + 2.9 * i));
+			}
+			poke(uoff, off, i);
+			ct = ct * 0.000577622650466621;
+			poke(uinc, ct * (1 + 0.5 * ct), i);
+			poke(urat, r, i);
+		}
+	}
+	unorm = 1 / sqrt(power);
+	if (umodenow != umode && loud == 0) {
+		umodenow = umode;
+		for (i = 0; i < 14; i += 1) {
+			poke(ulead, 0, i);
+		}
+	}
+
+	// the filter
+	scut += (cutoff - scut) * ka;
+	sres += (reso * 0.01 - sres) * ka;
+	sffm += (filfm * 0.01 - sffm) * ka;
+	kres = clip(sres + peek(dmod, @RESONANCE@), 0, 1);
+	kffm = clip(sffm + peek(dmod, @FILTER_FM@), 0, 1);
+	kffm = kffm < 0.0001 ? 0 : 2 * kffm;
+	v = scut + clip(filkey + peek(dmod, @FILTER_KEY@), 0, 100) * 0.01 * (pitchnow - 60) / 12
+		+ fv * clip(filenv + peek(dmod, @FILTER_ENV@), 0, 96) / 12
+		+ (p_vel / 127 - 1) * clip(filvel + peek(dmod, @FILTER_VEL@), 0, 100) * 0.04 + peek(dmod, @CUTOFF@);
+	if (snapmask > 0) {
+		// after everything that moves the cutoff: to the nearest note of the scale, in about 1 ms. Bit 0 of the mask is C
+		n = clip((v - 8.78135971352466) * 12 + 69, -120, 400);
+		at = floor(n);
+		lo = -1;
+		hi = -1;
+		for (i = 0; i < 13; i += 1) {
+			c = at - i;
+			c = c - 12 * floor(c / 12);
+			c = floor(snapmask / exp2(c));
+			if (lo < 0 && c - 2 * floor(c / 2) == 1) {
+				lo = i;
+			}
+			c = at + i + 1;
+			c = c - 12 * floor(c / 12);
+			c = floor(snapmask / exp2(c));
+			if (hi < 0 && c - 2 * floor(c / 2) == 1) {
+				hi = i + 1;
+			}
+		}
+		n = n - (at - lo) < at + hi - n ? at - lo : at + hi;
+		v = (n - 69) / 12 + 8.78135971352466;
+		snapat = snapon ? snapat + (v - snapat) * (1 - exp(-ms)) : v;
+		snapon = 1;
+		v = snapat;
+	} else {
+		snapon = 0;
+	}
+	v = exp2(clip(v, 0, 14.6));
+	if (begin) {
+		cutnow = v;
+	}
+	cutby = (v - cutnow) / 16;
+
+	// drive and tone
+	sdrive += (drive - sdrive) * ka;
+	stone += (dtone - stone) * ka;
+	kdrive = clip(sdrive + peek(dmod, @DRIVE@), 0, 36);
+	kdrive = kdrive < 0.001 ? 0 : kdrive;
+	kg = exp(kdrive * 0.115129254649702);
+	kwet = min(kdrive / 3, 1);
+	if (dtype == 3) {
+		kda = onepole(11000);
+	} else if (dtype == 5) {
+		kda = onepole(720);
+		kdb = onepole(6000);
+	} else if (dtype == 6) {
+		kda = onepole(150);
+	} else if (dtype == 10) {
+		v = min(kdrive / 0.36, 100);
+		o25 = 2 * max(v - 25, 0);
+		o50 = 2 * max(v - 50, 0);
+		kdec1 = exp((-2.12476476 + 0.3716431 * v + 0.01044788 * o25 - 0.10140034 * o50) * 0.115129254649702);
+		kdec2 = -0.219 - 0.00104 * v - 0.00282 * o25 + 0.00974 * o50;
+		kdec3 = 0.809 - 0.00264 * v + 0.00006 * o25 + 0.0009 * o50;
+	}
+	v = clip(stone + peek(dmod, @DRIVE_TONE@), -100, 100);
+	kboost = v > 0.05 ? exp(0.12 * v * 0.115129254649702) : 1;
+	kdark = v < -0.05;
+	klow = kdark ? onepole(20000 * pow(0.02, -v * 0.01)) : 1;
+	kshelf = onepole(1500);
+
+	// mud: a cut around 300 Hz
+	smud += (mud - smud) * ka;
+	v = clip(smud + peek(dmod, @MUD@), -24, 0);
+	bellon = v < -0.01;
+	if (bellon) {
+		a = exp(v * 0.057564627324851);
+		w0 = 6.28318530717959 * 300 / srate;
+		al = sin(w0) / 2;
+		c = cos(w0);
+		n = 1 + al / a;
+		b0 = (1 + al * a) / n;
+		b1 = -2 * c / n;
+		b2 = (1 - al * a) / n;
+		ba1 = b1;
+		ba2 = (1 - al / a) / n;
+	}
+
+	// the end: velocity, volume, and the place in the chord
+	sout += (outgain * (outphase ? -1 : 1) - sout) * ka;
+	v = 1 - velsens * 0.01 * (1 - p_vel / 127);
+	svel += (v - svel) * ka;
+	kgain = svel * clip(1 + peek(dmod, @VOLUME@), 0, 2) * sout * @TRIM@;
+	sspread += (spread * 0.01 - sspread) * ka;
+	v = splace * clip(sspread + peek(dmod, @SPREAD@), 0, 1);
+	span = begin ? v : span + (v - span) * (1 - exp(-ms / 10));
+	v = (1 + span) * 0.785398163397448;
+	kpanl = 1.4142135623731 * cos(v);
+	kpanr = 1.4142135623731 * sin(v);
+	hms += ms;
+}
+hcount -= 1;
+hznow += hzby;
+cutnow += cutby;
+ampnow += ampby;
+
+// ---- the oscillators. Osc 2 is osc 1 once more, with a tuning of its own; each can move the other's frequency (linear, also backwards)
+hz = min(hznow / srate, 0.5);
+dt1 = hz;
+dt2 = min(hz * kratio, 0.5);
+use2 = k2 > 0 || kxm > 0 || kffm > 0;
+leak = 31.4159265358979 / srate;
+osc = 0;
+tone1 = 0;
+tone2 = 0;
+
+step1 = 0;
+if (kxm > 0 || fmo1 != 0) {
+	step1 = kxm * other * otherdt - fmo1 * leak;
+	fmo1 += step1;
+	if (kxm == 0 && abs(fmo1) < 0.0000001) {
+		fmo1 = 0;
+	}
+}
+at1 = frac1(ph1 + turn + fmo1);
+sat1 = frac1(sub1 + 0.5 * (turn + fmo1));
+lead = min(abs(dt1 + step1), 0.5);
+y, lp1, hp1 = shapewave(kwave, rawwave(kwave, at1, lead), lp1, hp1, glp, ghp, dt1);
+tone1 = clip(y, -1.5, 1.5);
+if (ucount > 0) {
+	for (i = 0; i < ucount; i += 1) {
+		g = peek(ugain, i);
+		if (g > 0) {
+			r = peek(urat, i);
+			inc = peek(uinc, i);
+			v = peek(ulead, i) + dt1 * inc;
+			poke(ulead, v, i);
+			at = (r == floor(r) ? r * at1 : 2 * r * sat1) + v + peek(uoff, i);
+			at = at - floor(at);
+			v, lpx, hpx = shapewave(kwave, rawwave(kwave, at, min(abs((r + inc) * dt1 + r * step1), 0.5)), peek(ulp, i), peek(uhp, i), glp, ghp, (r + inc) * dt1);
+			poke(ulp, lpx, i);
+			poke(uhp, hpx, i);
+			y += v * g;
+		}
+	}
+	y = y * unorm;
+}
+osc = y * k1;
+if (ksub > 0) {
+	at = frac1(sub1 + 0.5 * turn);
+	osc += ksub * (subwave ? sin(6.28318530717959 * at) : rawwave(5, at, 0.5 * dt1));
+}
+
+if (use2) {
+	step2 = 0;
+	if (kfm > 0 || fmo2 != 0) {
+		step2 = kfm * tone1 * dt1 - fmo2 * leak;
+		fmo2 += step2;
+		if (kfm == 0 && abs(fmo2) < 0.0000001) {
+			fmo2 = 0;
+		}
+	}
+	at2 = frac1(ph2 + turn + fmo2);
+	sat2 = frac1(sub2 + 0.5 * (turn + fmo2));
+	if (sync2) {
+		y, lp2, hp2, base2, was2 = syncwave(kwave, at1, max(lead, 0.0000001), kratio, fmo2, step2, lp2, hp2, base2, was2, glp, ghp, dt2);
+	} else {
+		y, lp2, hp2 = shapewave(kwave, rawwave(kwave, at2, min(abs(dt2 + step2), 0.5)), lp2, hp2, glp, ghp, dt2);
+	}
+	tone2 = clip(y, -1.5, 1.5);
+	if (ucount > 0 && k2 > 0) {
+		for (i = 0; i < ucount; i += 1) {
+			g = peek(ugain, i);
+			if (g > 0) {
+				r = peek(urat, i);
+				inc = peek(uinc, i);
+				v = 0;
+				lpx = 0;
+				hpx = 0;
+				if (sync2) {
+					at = (r == floor(r) ? r * at1 : 2 * r * sat1) + peek(ulead, i) + peek(uoff, i);
+					at = at - floor(at);
+					v, lpx, hpx, bax, wax = syncwave(kwave, at, max(min(abs((r + inc) * dt1 + r * step1), 0.5), 0.0000001), kratio, r * fmo2, r * step2,
+						peek(ulp, 7 + i), peek(uhp, 7 + i), peek(ubase, i), peek(uwas, i), glp, ghp, (r + inc) * dt2);
+					poke(ubase, bax, i);
+					poke(uwas, wax, i);
+				} else {
+					v = peek(ulead, 7 + i) + dt2 * inc;
+					poke(ulead, v, 7 + i);
+					at = (r == floor(r) ? r * at2 : 2 * r * sat2) + v + peek(uoff, i);
+					at = at - floor(at);
+					v, lpx, hpx = shapewave(kwave, rawwave(kwave, at, min(abs((r + inc) * dt2 + r * step2), 0.5)), peek(ulp, 7 + i), peek(uhp, 7 + i), glp, ghp, (r + inc) * dt2);
+				}
+				poke(ulp, lpx, 7 + i);
+				poke(uhp, hpx, 7 + i);
+				y += v * g;
+			}
+		}
+		y = y * unorm;
+	}
+	if (kam > 0) {
+		y = y * (1 + kam * tone1) / sqrt(1 + 0.5 * kam * kam);
+	}
+	osc += y * k2;
+}
+other = tone2;
+otherdt = dt2;
+ph1 = frac1(ph1 + dt1);
+sub1 = frac1(sub1 + 0.5 * dt1);
+ph2 = frac1(ph2 + dt2);
+sub2 = frac1(sub2 + 0.5 * dt2);
+// a jump in the middle of a note (another wave, the phase starts over) fades out
+if (restarted) {
+	restarted = 0;
+	heal = lastosc - osc;
+}
+osc += heal;
+heal = heal * (1 - 1428.57 / srate);
+lastosc = osc;
+
+// ---- drive, before or after the filter
+sig = osc;
+for (part = 0; part < 2; part += 1) {
+	if (part == dpost) {
+		if (kdrive > 0) {
+			u = kg * sig;
+			y = 0;
+			dc = 0;
+			if (dtype == 0) {
+				y = tanh(u);
+			} else if (dtype == 1) {
+				y = u >= 0 ? 1 - exp(-u) : -0.8 * (1 - exp(1.25 * u));
+				dc = 10;
+			} else if (dtype == 2) {
+				y = (tanh(u + 0.35) - 0.336375544334034) * @TUBE@;
+				y = tanh(y >= 0 ? y : y * 0.85);
+				dc = 10;
+			} else if (dtype == 3) {
+				dprev = 0.636619772367581 * atan((u - 0.25 * dprev) * 1.5707963267949);
+				v = (dprev * 1.15 - da) * kda;
+				y = v + da;
+				da = y + v;
+			} else if (dtype == 4) {
+				y = u >= 0 ? 0.6 * tanh(u * 4.16666666666667) : max(u * 1.5, -1);
+				y = y * (u * u) / (u * u + 0.0004);
+				dc = 10;
+			} else if (dtype == 5) {
+				v = (sig - da) * kda;
+				a = v + da;
+				da = a + v;
+				a = a + tanh(1.6 * kg * (sig - a)) * 0.625;
+				v = (a - db) * kdb;
+				y = v + db;
+				db = y + v;
+			} else if (dtype == 6) {
+				v = (sig - da) * kda;
+				a = v + da;
+				da = a + v;
+				y = tanh(kg * a) + tanh(sqrt(kg) * (sig - a)) / sqrt(sqrt(kg));
+			} else if (dtype == 7) {
+				y = clip(u, -1, 1);
+			} else if (dtype == 8) {
+				y = sin(u * 1.5707963267949);
+			} else if (dtype == 9) {
+				y = tanh(u);
+				y = 0.5 * y + abs(y);
+				dc = 10;
+			} else {
+				dhy = sig - dhx + (1 - 176.431843041608 / srate) * dhy;
+				dhx = sig;
+				y = tanh(kdec1 * dhy + kdec2) - tanh(kdec2);
+				dc = 17.31;
+			}
+			if (dc > 0) {
+				ddy = y - ddx + (1 - 6.28318530717959 * dc / srate) * ddy;
+				ddx = y;
+				y = dtype == 10 ? kdec3 * ddy : ddy;
+			}
+			sig = sig + (y - sig) * kwet;
+		}
+		if (kdark) {
+			v = (sig - toa) * klow;
+			a = v + toa;
+			toa = a + v;
+			v = (a - tob) * klow;
+			sig = v + tob;
+			tob = sig + v;
+		}
+		if (kboost > 1) {
+			v = (sig - tos) * kshelf;
+			a = v + tos;
+			tos = a + v;
+			sig = a + (sig - a) * kboost;
+		}
+	}
+	if (part == 0) {
+		// the multi filter: two stages. Osc 2 can move its cutoff
+		c = cutnow + tone2 * kffm * cutnow;
+		c = 3.14159265358979 * min(abs(c), 26000) / srate;
+		v = c * c;
+		gc = c * (0.999999492001 - 0.096524608111 * v) / (1 + v * (0.009981877999 * v - 0.429867256894));
+		gi = 1 / (1 + gc);
+		g1 = gc * gi;
+		q = 1 + 10 * kres;
+		if (ftype == 0) {
+			k = 0.1 + 0.19 * q;
+			al = 1 / (1 - k * g1 * (1 - g1));
+			a, z1, z2, z3 = keylow(sig * 0.25, gi, g1, k, al, z1, z2, z3);
+			sig, z4, z5, z6 = keylow(a * 0.25, gi, g1, k, al, z4, z5, z6);
+		} else {
+			k = 0.01 + 0.199 * q;
+			al = 1 / (1 - k * g1 * (1 - g1));
+			a, b, z1, z2, z3 = keyhigh(sig * 0.25, gi, g1, k, al, z1, z2, z3);
+			a, b, z4, z5, z6 = keyhigh((ftype == 1 ? b : a) * 0.25, gi, g1, k, al, z4, z5, z6);
+			sig = ftype == 1 ? b : a;
+		}
+		sig = sig / (1 + max(q - 7, 0) * 1.2) * 10 * ampnow;
+	}
+}
+if (bellon) {
+	y = b0 * sig + bz1;
+	bz1 = b1 * sig - ba1 * y + bz2;
+	bz2 = b2 * sig - ba2 * y;
+	sig = y;
+}
+sig = sig * kgain;
+
+lastl = sig * kpanl + heall;
+lastr = sig * kpanr + healr;
+heall = heall * (1 - 1000 / srate);
+healr = healr * (1 - 1000 / srate);
+out1 = hhold > 0;
+out2 = lastl;
+out3 = lastr;

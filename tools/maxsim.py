@@ -5,6 +5,7 @@ import ast, json, math, re, shlex, subprocess, sys, tempfile, os
 
 def load(path="m4l/MONO.amxd"):
     raw = open(path, "rb").read()
+    if raw[32:36] == b"mx@c": return json.JSONDecoder().raw_decode(raw[48:].decode("utf-8", "replace"))[0]["patcher"]      # frozen: the device comes first
     return json.loads(raw[raw.index(b"{"):raw.rindex(b"}") + 1])["patcher"]
 def plugin_params():
     """the plugin's own table, from MonoDSP.hpp: name -> (min, max, default, taper, integer)"""
@@ -62,6 +63,7 @@ class Device:
         pos = lambda i: self.box[i]["patching_rect"]
         for c in self.W.values(): c.sort(key=lambda t: (-pos(t[0])[0], -pos(t[0])[1], -t[1]))     # Max: right to left, then bottom to top
         self.S = {}; self.Q = []; self.now = 0; self.vst = []; self.coll = {}; self.depth = 0; self.width = self.P["devicewidth"]; self.menu = {}
+        self.voices = []; self.rnd = 1; self.transport = (0, 0, 120)
         self.asked = 0; self.index = {}; self.reply = {}; self.dialog = None                  # what the plugin answers to "get", by name (0..1); the file chosen in the dialog
         self.at = {n: list(self.box[i]["presentation_rect"]) for n, i in self.name.items() if self.box[i].get("presentation")}
         self.T = {}; stored = stored or {}
@@ -195,9 +197,9 @@ class Device:
             if n == 0 and len(m) > 1: out(2, [m[2]]) if len(m) > 2 else 0; out(1, [m[1]]); out(0, [m[0]])
         elif op == "prepend":
             out(0, [num(q) if '"' not in b["text"] else q for q in t[1:]] + (m if m != "bang" else ["bang"]))
-        elif op in ("+", "-", "/", "==", "<="):
+        elif op in ("+", "-", "*", "/", "==", "<="):
             if n: s["r"] = first(); return
-            r = s.get("r", num(t[1])); q = first(); out(0, [q + r if op == "+" else q - r if op == "-" else q / r if op == "/" else int(q <= r) if op == "<=" else int(q == r)])
+            r = s.get("r", num(t[1])); q = first(); out(0, [q + r if op == "+" else q - r if op == "-" else q * r if op == "*" else q / r if op == "/" else int(q <= r) if op == "<=" else int(q == r)])
         elif op == "i":
             if m != "bang": s["v"] = int(first())
             if n == 0: out(0, [s.get("v", num(t[1]) if len(t) > 1 else 0)])
@@ -228,7 +230,8 @@ class Device:
         elif op == "strippath": out(0, [m[0].split("/")[-1]])
         elif op == "fromsymbol": out(0, [num(q) for q in str(m[0]).split()])
         elif op == "atoi": out(0, list(str(m[0]).encode("utf-8")))
-        elif op == "maximum": out(0, [max(m)])
+        elif op == "maximum": n == 0 and out(0, [max(m)])
+        elif op == "minimum": n == 0 and out(0, [min(m)])
         elif op == "sprintf":
             f = b["text"].split(" ", 1)[1]; sym = f.startswith("symout "); f = f[7:] if sym else f; k = len(re.findall(r"%\w|%\d+\w", f)); a = s.setdefault("a", [0] * k)
             if m != "bang": a[n:n + len(m)] = m; del a[k:]
@@ -246,6 +249,7 @@ class Device:
                 L += m; assert len(L) <= size, (b["text"], len(L))
                 while len(L) >= a: s["l"] = L[a:]; out(0, L[:a]); L = s["l"]
             elif k == "len": out(0, [len(m)])
+            elif k == "filter": q = [a for a in m if a not in (r or [])]; q and out(0, q)
             elif k == "join": assert len(m) + len(r or []) <= size; out(0, m + (r or []))
             elif k == "reg":
                 if m != "bang": s["r"] = m
@@ -269,6 +273,15 @@ class Device:
         elif op == "append": out(0, (m if m != "bang" else ["bang"]) + [num(q) for q in t[1:]])
         elif op == "listfunnel":
             for k, q in enumerate(m): out(0, [k + num(t[1]), q])
+        # what POLY has instead of a plugin: everything that goes to the voices ends up in self.voices, in order
+        elif op == "s": self.voices.append(("all", m))
+        elif op == "peek~": assert len(m) == 2 and m[0] == int(m[0]), m; self.voices.append(("poke", m))
+        elif op == "poly~": self.voices.append(("poly", m))
+        elif op == "random": self.rnd = (self.rnd * 1103515245 + 12345) % 2 ** 31; out(0, [self.rnd // 7 % int(t[1])])
+        elif op == "transport":
+            if m == "bang": ticks, on, bpm = self.transport; out(7, [float(ticks)]); out(6, [on]); out(4, [float(bpm)])
+        elif op == "clocker": s["on"] = 1
+        elif op in ("buffer~",): pass
         elif op in ("qmetro", "filedate", "regexp", "midiparse", "midiin", "loadbang", "dspstate~", "plugout~"): pass
         else: raise SystemExit("not simulated: " + b["text"])
 

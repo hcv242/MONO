@@ -386,6 +386,26 @@ Cada filtro usa a gama e a curva exponencial do knob/slider do original, por iss
 
 O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (até 20 kHz).
 
+## POLY: o device polifónico
+
+`m4l/POLY.amxd` é um instrumento Max for Live à parte, feito a partir do MONO: o mesmo painel, até 8 vozes, e **faz o som sozinho**, em gen~. Não precisa do VST3 nem de mais nenhum ficheiro.
+
+* **Osciladores**: só as doze ondas clássicas, com sub, OSC 2 (FM, X-MOD, AM, sync) e Unison como no MONO. Não tem Plaits nem SFZ.
+* **Filtro**: um só, com os separadores LP, BP e HP, em vez de todos os filtros do MONO. É do tipo Korg35: LP de 36 dB/oitava, HP de 24. FM: o osc 2 mexe no cutoff.
+* **Resto**: DRIVE, TONE, MUD, os quatro envelopes, os oito LFOs, a Mod Matrix, os 32 presets com Program Change e o MPE vêm do MONO. Os knobs não mostram as faixas coloridas da modulação.
+* **CPU**: cada voz corre a 4x a taxa do projecto; as vozes paradas desligam-se. `POLY VOICES` (módulo PLAY) limita quantas tocam.
+
+O número de versão está em `m4l/poly_spec.py`. Gerar e testar (precisa de `python3` e de um compilador C++):
+
+```
+python3 m4l/make_poly.py m4l/POLY.amxd
+python3 tools/poly_test.py              # a voz: ondas, filtro, drive, envelopes, LFOs, matriz
+python3 tools/check_poly.py demo.wav    # o device inteiro em simulação, com um WAV de exemplo
+```
+
+* `m4l/poly_voice.genexpr`: o som de uma voz. `m4l/poly_spec.py`: o que a voz e o painel têm de ter em comum. `m4l/make_poly.py`: gera o device.
+* `tools/genexpr.py`: traduz o código gen~ para C++, para os testes correrem sem o Max.
+
 ## Licença
 O MONO é distribuído sob a **AGPL-3.0** (ver `LICENSE`), porque o filtro TB-303 JC e o oscilador SH-101 vêm de código AGPL-3.0. Os ficheiros com código GPL-3.0 (filtros SH-101 e Juno-106, em `MonoDSP.hpp`) mantêm a GPL-3.0-only (texto em `LICENSE-GPL-3.0`) e são combinados com o código AGPL ao abrigo da secção 13 da GPL-3.0. Na prática: quem distribuir o MONO, ou o oferecer a utilizadores através de uma rede, tem de disponibilizar o código fonte.
 O código de terceiros com licenças permissivas (ISC, MIT) mantém os avisos em `THIRD_PARTY_NOTICES.md`.

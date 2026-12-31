@@ -1,0 +1,103 @@
+"""What POLY's device (make_poly.py), its voice (poly_voice.genexpr) and the tests have to agree on."""
+import math
+import os
+import re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VERSION = "1.0.0"
+VOICES = 8
+OVERSAMPLING = 4
+
+WAVES = ["Moog Saw", "Moog Square", "TB-303 Saw", "TB-303 Square", "Juno-60 Saw", "Juno-60 Square", "SH-101 Saw", "SH-101 Square",
+         "MS-20 Saw", "MS-20 Square", "808 Sine", "Sine"]
+
+# the matrix. The lists only grow at their ends: sets and presets store the place in them
+SOURCES = ["Off", "Amp Env", "Filter Env", "Pitch Env", "Velocity", "Key", "Random", "Mod Wheel", "Pressure", "Slide", "Mod Env"]
+DESTS = [   # with what 100 % adds there, in the units of the voice
+    ("Off", 0), ("Pitch", 12), ("Osc Level", 1), ("Sub Level", 1), ("Cutoff", 5), ("Resonance", 1), ("Filter FM", 1),
+    ("Filter Env", 96), ("Filter Decay", 4), ("Drive", 36), ("Drive Tone", 100), ("Amp Decay", 4), ("Volume", 1),
+    ("Uni Phase", 0.5), ("Uni Detune", 50), ("Uni Blend", 1),
+    ("Osc Phase", 0.5), ("Glide", 1), ("Filter Key", 100), ("Filter Vel", 100), ("Mud", 24),
+    ("Amp Attack", 1), ("Flt Attack", 1), ("Pit Attack", 1), ("Pit Decay", 1), ("Pitch Depth", 48),
+    ("Amp A Curve", 1), ("Amp D Curve", 1), ("Amp R Curve", 1), ("Flt A Curve", 1), ("Flt D Curve", 1), ("Flt R Curve", 1),
+    ("Pit A Curve", 1), ("Pit D Curve", 1), ("Pit R Curve", 1),
+    ("Amp Sustain", 1), ("Amp Release", 1), ("Flt Sustain", 1), ("Flt Release", 1), ("Pit Sustain", 1), ("Pit Release", 1),
+    ("Spread", 1), ("Wave", len(WAVES) - 1),
+    ("O2 Level", 1), ("O2 Tune", 24), ("O2 FM", 1), ("O2 X-Mod", 1), ("O2 AM", 1),
+    ("Env Time", 4), ("LFO Time", 4),
+    ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1),
+]
+DEST_NAMES = [d[0].replace("O2 ", "Osc 2 ") for d in DESTS]
+
+LFOS, LFO_POINTS = 8, 32
+# (what it moves, the unit of its amount, the most of it), in the order of the voice
+LFO_TO = [("Level", "%", 100), ("Pitch", "st", 24), ("Osc 2 Tune", "st", 24), ("Phase", "%", 100),
+          ("Filter FM", "%", 100), ("Cutoff", "st", 96), ("Resonance", "%", 100), ("Filter Env", "st", 96)]
+LFO_FIELDS = ["rate", "mode", "rise", "delay", "smooth", "bipolar", "amount"]
+RATE_NAMES = ["8 Bars", "4 Bars", "2 Bars", "1 Bar", "1/2D", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T", "1/8", "1/16D", "1/8T",
+              "1/16", "1/16T", "1/32", "0.1 Hz", "0.25 Hz", "0.5 Hz", "1 Hz", "2 Hz", "4 Hz", "6 Hz", "10 Hz"]
+RATES = [32, 16, 8, 4, 3, 2, 1.5, 4 / 3, 1, 0.75, 2 / 3, 0.5, 0.375, 1 / 3, 0.25, 1 / 6, 0.125, 0.1, 0.25, 0.5, 1, 2, 4, 6, 10]   # quarters, then Hz
+RATIOS = [2, 0.5, 4, 1, 2, 0.5, 4, 1.5, 0.5, 2, 3, 1, 1.5, 4, 2, 3, 4, 5, 6, 7, 8]      # Octaves, Fifths, Harmonics: copies 1..7
+
+# the buffer~ all voices read: 32 points for each LFO, 8 places of settings for each, the matrix (source, destination, amount) and tables
+SETTINGS = LFOS * LFO_POINTS
+MATRIX = SETTINGS + LFOS * 8
+MATRIX_ROWS = 7                 # the last one is the mod envelope's own
+RATES_AT = MATRIX + MATRIX_ROWS * 3 + 3
+RATIOS_AT = RATES_AT + len(RATES)
+CHANNELS = 400                  # for each MIDI channel: bend in semitones, mod wheel, pressure, slide
+NOTES = 464                     # for each voice its key (channel * 128 + note + 1), then for each if it is held
+TIME = 480                      # the song's place in quarters, the time in seconds, the tempo, the number of the last note
+PRESSURE = 512                  # polyphonic pressure for each note
+BUFFER_SIZE = 640
+TRIM = 0.4                      # the level of a voice: room for chords. A single note peaks near -10 dB, a chord of three near -3
+
+
+def pack(x, y, curve):
+    """a point of an LFO: x in 1/768 of the cycle, y in 0..100, the curve of the line that ends there in -10..10"""
+    return 1 + x * 2121 + y * 21 + curve + 10
+
+
+def buffer_start():
+    """the buffer~ as the device fills it when it loads, with the LFOs at a triangle and everything off"""
+    b = [0.0] * BUFFER_SIZE
+    for l in range(LFOS):
+        for i, p in enumerate((pack(0, 0, 0), pack(384, 100, 0), pack(768, 0, 0))):
+            b[l * LFO_POINTS + i] = p
+        b[SETTINGS + l * 8] = 3
+    b[TIME + 2] = 120
+    b[MATRIX + (MATRIX_ROWS - 1) * 3] = SOURCES.index("Mod Env")
+    b[MATRIX + (MATRIX_ROWS - 1) * 3 + 2] = 50
+    b[RATES_AT:RATES_AT + len(RATES)] = RATES
+    b[RATIOS_AT:RATIOS_AT + len(RATIOS)] = RATIOS
+    return b
+
+
+def voice_code():
+    """poly_voice.genexpr with its constants"""
+    norm = 1 / (1 - math.exp(-1.6))
+    dc = 2 * (1 - (1 - math.exp(-1.6)) / 1.6) * norm - 1
+    bias = math.tanh(0.35)
+    names = {"ACID_NORM": norm, "ACID_DC": dc, "ACID_PEAK": 1 / (1 + dc), "TANH08": 1 / math.tanh(0.8), "TANH11": 1 / math.tanh(1.1),
+             "TANH13": 1 / math.tanh(1.3), "TUBE": 1 / (1 - bias * bias), "TRIM": TRIM, "SETTINGS": SETTINGS, "MATRIX": MATRIX, "CHANNELS": CHANNELS, "NOTES": NOTES, "TIME": TIME, "PRESSURE": PRESSURE,
+             "RATES": RATES_AT, "RATIOS": RATIOS_AT, "DESTS": len(DESTS),
+             "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}
+    for i, (n, _) in enumerate(DESTS):
+        names[re.sub("[ -]", "_", n.upper()).replace("X_MOD", "XMOD")] = i
+    code = open(os.path.join(HERE, "poly_voice.genexpr")).read()
+    code = re.sub("@([A-Z0-9_]+)@", lambda m: names[m[1]] if isinstance(names[m[1]], str) else "%.15g" % names[m[1]], code)
+    # several results at once go to plain variables first, and from there to the Historys
+    histories = {n for d in re.findall(r"^History ([^;]*);", code, re.M) for n in re.findall(r"(\w+)\(", d)}
+    count = 0
+
+    def split(m):
+        nonlocal count
+        left, after = [], ""
+        for n in m[2].split(", "):
+            if n in histories:
+                count += 1
+                after += " %s = got%d;" % (n, count)
+                n = "got%d" % count
+            left.append(n)
+        return m[1] + ", ".join(left) + " = " + m[3] + ";" + after
+    return re.sub(r"^(\t*)(\w+(?:, \w+)+) = ([^;]*);", split, code, flags=re.M)

@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Compiles POLY's voice as C++ and runs poly_test.cpp with it: python3 tools/poly_test.py"""
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "m4l")]
+import genexpr
+import poly_spec as S
+
+with tempfile.TemporaryDirectory() as tmp:
+    at = lambda n: os.path.join(tmp, n)
+    open(at("poly_voice.hpp"), "w").write(genexpr.Translator(S.voice_code()).run("PolyVoice"))
+    open(at("buffer"), "wb").write(struct.pack("<%df" % S.BUFFER_SIZE, *S.buffer_start()))
+    defs = ["-D%s=%s" % (n, v) for n, v in (("BUFFER_SIZE", S.BUFFER_SIZE), ("SETTINGS", S.SETTINGS), ("MATRIX", S.MATRIX), ("DESTS", len(S.DESTS)), ("CHANNELS", S.CHANNELS), ("NOTES", S.NOTES), ("TIME", S.TIME), ("TRIM", S.TRIM),
+                                            ("BUFFER_FILE", '"%s"' % at("buffer")))]
+    subprocess.run(["g++", "-std=c++17", "-O2", "-I", tmp] + defs + [os.path.join(HERE, "poly_test.cpp"), "-o", at("t")], check=True)
+    sys.exit(subprocess.run([at("t")]).returncode)

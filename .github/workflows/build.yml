@@ -14,6 +14,8 @@ jobs:
       - run: python3 tools/check_mod_menus.py
       - run: python3 tools/check_lfo_panel.py
       - run: python3 tools/check_scale_menu.py
+      - run: python3 tools/poly_test.py
+      - run: python3 tools/check_poly.py
       - run: python3 tools/check_version.py "${{ github.event.before }}"
       - run: make -j4
       - uses: actions/upload-artifact@v4

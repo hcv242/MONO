@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Approximate PNG preview of the device's presentation view (for checking layout without Max). The device runs in tools/maxsim.py first,
 so everything stands where the patch puts it.
-Usage: preview.py MONO.amxd out.png [all] ["Control=value" ...]   (all = with the ENV / MOD / LFO panels open;
+Usage: preview.py MONO.amxd|POLY.amxd out.png [all] ["Control=value" ...]   (all = with the ENV / MOD / LFO panels open;
 "Osc Tab=1" = the second tab, "Wave=20" = a Plaits wave, "Shape=12" = the 12th shape in the LFO editor)"""
 import os, sys, math
 from PIL import Image, ImageDraw, ImageFont
@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from maxsim import Device, LIVE, load
 src, out = sys.argv[1], sys.argv[2]
 P = load(src); D = Device(P).start()
-METER_AT = {}; HUES = [D.box[D.W[(D.find("sel 0 1 2 3 4 5 6 7 8 9 10 11 12")[0], k)][0][0]]["text"] for k in range(13)]
+METER_AT = {}; HUES = [D.box[D.W[(D.find("sel 0 1 2 3 4 5 6 7 8 9 10 11 12")[0], k)][0][0]]["text"] for k in range(13)] if any("Pie " in n for n in D.name) else []      # POLY has no such bands
 for a in sys.argv[3:]:
     if a == "all":
         for n in list(D.name):

@@ -1,0 +1,215 @@
+// POLY's voice (m4l/poly_voice.genexpr, turned into C++ by genexpr.py) next to the parts of MONO it follows, and by itself.
+// Run by tools/poly_test.py, which makes poly_voice.hpp.
+#include "../plugins/MONO/MonoDSP.hpp"
+#include "poly_voice.hpp"
+#include <chrono>
+#include <complex>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+using namespace mono;
+
+static const double SR = 4 * 48000;
+static int failures = 0;
+static void report(const char* name, bool ok, const std::string& text = "")
+{
+    if (!ok) ++failures;
+    printf("%-46s %s  %s\n", name, text.c_str(), ok ? "ok" : "FAIL");
+}
+static std::string num(double x) { char t[60]; snprintf(t, 60, "%.4g", x); return t; }
+typedef std::vector<double> Buf;
+
+struct Shared { std::vector<float> x; Shared() { FILE* f = fopen(BUFFER_FILE, "rb"); x.resize(BUFFER_SIZE); if (!f || fread(x.data(), 4, x.size(), f) != x.size()) exit(2); fclose(f); } };
+
+struct Note {
+    PolyVoice v; Shared shared; double out[3] = {}; double trig = 0;
+    Note(double sr = SR) { v.sr = sr; v.d_lfob = { shared.x.data(), int(shared.x.size()) }; set("a_at", 0); set("velsens", 0); set("ophase", 1); set("cutoff", 14.6); set("a_de", 10000); }
+    Note& set(const char* n, double x) { double* p = v.param(n); if (!p) { printf("no Param %s\n", n); exit(2); } *p = x; return *this; }
+    double get(const char* n) { return *v.param(n); }
+    Note& on(double note, double vel = 100, double from = -1) { set("p_note", note); set("p_vel", vel); set("p_from", from); set("p_gate", 1); set("p_trig", ++trig); return *this; }
+    Note& off() { return set("p_gate", 0); }
+    double next() { v.process(out); return out[1] / TRIM; }      // without the room for chords
+    Buf run(double seconds) { Buf b(size_t(seconds * v.sr)); for (double& x : b) x = next(); return b; }
+    void lfo(int l, int rate, int mode, double amount) { float* s = &shared.x[size_t(SETTINGS + l * 8)]; s[0] = float(rate); s[1] = float(mode); s[6] = float(amount); }
+    void row(int r, int src, int dst, double amount) { float* s = &shared.x[size_t(MATRIX + r * 3)]; s[0] = float(src); s[1] = float(dst); s[2] = float(amount); }
+};
+static double peak(const Buf& b, size_t from = 0) { double m = 0; for (size_t i = from; i < b.size(); ++i) m = std::max(m, std::fabs(b[i])); return m; }
+static double rms(const Buf& b, size_t from = 0) { double m = 0; for (size_t i = from; i < b.size(); ++i) m += b[i] * b[i]; return std::sqrt(m / double(b.size() - from)); }
+static double jump(const Buf& b, size_t from = 1) { double m = 0; for (size_t i = from; i < b.size(); ++i) m = std::max(m, std::fabs(b[i] - b[i - 1])); return m; }
+static double tone(const Buf& x, double hz, double sr = SR)
+{
+    double re = 0, im = 0, w = 0; const size_t n = x.size();
+    for (size_t i = 0; i < n; ++i) { const double h = 0.5 - 0.5 * std::cos(2 * M_PI * double(i) / double(n)), p = 2 * M_PI * hz * double(i) / sr; re += h * x[i] * std::cos(p); im += h * x[i] * std::sin(p); w += h; }
+    return 2 * std::sqrt(re * re + im * im) / w;
+}
+static double dB(double x) { return 20 * std::log10(std::max(x, 1e-12)); }
+static double midi(double n) { return 440 * std::exp2((n - 69) / 12); }
+// the pitch from the rising zero crossings
+static double pitch(const Buf& b) { double first = -1, last = -1; int n = 0; for (size_t i = 1; i < b.size(); ++i) if (b[i - 1] < 0 && b[i] >= 0) { last = double(i - 1) + b[i - 1] / (b[i - 1] - b[i]); if (first < 0) first = last; else ++n; } return SR * n / (last - first); }
+
+int main()
+{
+    // ---- the waves
+    Oscillator osc; osc.setSampleRate(SR);
+    for (int w = 0; w < 12; ++w)
+    {
+        double worst = 0, worstSync = 0;
+        for (double hz : { 41.2, 440.0, 3000.0 })
+        {
+            const double g[] = { 9000, 5000, 1, 3500, 1, 1, 14000, 20000, 11000, 16000, 1, 1 }, dt = hz / SR;
+            const double glp = f_onepole(SR, g[w]), ghp = f_onepole(SR, w < 8 ? 8 : 25);
+            OscState a, s; double p = 0, lp = 0, hp = 0, slp = 0, shp = 0, base = 0, was = 0, y = 0, ph = 0;
+            for (int i = 0; i < 40000; ++i)
+            {
+                a.phase = p;
+                std::tie(y, lp, hp) = f_shapewave(SR, w, f_rawwave(SR, w, p, dt), lp, hp, glp, ghp, dt);
+                worst = std::max(worst, std::fabs(y - osc.main(a, w, dt, hz, SR)));
+                const double fm = 0.3 * std::sin(i * 0.003), fmStep = i ? fm - 0.3 * std::sin((i - 1) * 0.003) : 0;
+                std::tie(y, slp, shp, base, was) = f_syncwave(SR, w, p, dt, 1.7, fm, fmStep, slp, shp, base, was, glp, ghp, dt * 1.7);
+                worstSync = std::max(worstSync, std::fabs(y - osc.synced(s, w, p, dt, 1.7, hz * 1.7, SR, fm, fmStep)));
+                p = wrap1(p + dt);
+            }
+        }
+        report(("wave " + std::to_string(w) + ", alone and with sync, as MONO's").c_str(), worst < 2e-5 && worstSync < 2e-5, num(worst) + " " + num(worstSync));
+    }
+    // ---- pitch
+    {
+        double worst = 0;
+        for (double n : { 24.0, 60.0, 61.5, 96.0 }) { Note a; a.set("oscwave", 11).on(n); a.run(0.05); worst = std::max(worst, std::fabs(1200 * std::log2(pitch(a.run(0.6)) / midi(n)))); }
+        Note b; b.shared.x[CHANNELS] = 1; b.shared.x[CHANNELS + 12] = 2; b.shared.x[CHANNELS + 8] = 9; b.set("oscwave", 11).set("tune", 7).set("p_ch", 3).on(50); b.run(0.05);
+        worst = std::max(worst, std::fabs(1200 * std::log2(pitch(b.run(0.6)) / midi(60))));
+        report("pitch, tune and bend", worst < 0.1, num(worst) + " ct");
+        Note c; c.set("oscwave", 11).set("glidems", 200).on(60, 100, 48); c.run(0.095); const double mid = pitch(c.run(0.01)); c.run(0.15);
+        const double end = pitch(c.run(0.3));
+        report("glide", std::fabs(12 * std::log2(mid / midi(54))) < 0.5 && std::fabs(1200 * std::log2(end / midi(60))) < 0.2, num(69 + 12 * std::log2(mid / 440)) + " in the middle");
+        c.set("p_note", 72).set("p_glide", 1); c.run(0.25); report("legato: a glide without a new attack", std::fabs(1200 * std::log2(pitch(c.run(0.3)) / midi(72))) < 0.2);
+    }
+    // ---- levels
+    for (int w = 0; w < 12; ++w) { Note a; a.set("oscwave", w).on(48); const Buf b = a.run(0.5); printf("   wave %2d open filter: peak %6.2f dB, rms %6.2f dB\n", w, dB(peak(b, 2000)), dB(rms(b, 2000))); }
+    // ---- the filter: slope, corner, resonance
+    for (int type = 0; type < 3; ++type)
+    {
+        auto gain = [&](double hz, double cut, double res) {      // a quiet sine through it
+            Note a; a.set("oscwave", 11).set("lev1", 0.01).set("ftype", type).set("cutoff", std::log2(cut)).set("reso", res).on(69 + 12 * std::log2(hz / 440)); a.run(0.1); return dB(tone(a.run(0.2), hz) / 0.01); };
+        const double pass = type == 0 ? gain(100, 1000, 0) : type == 1 ? gain(1000, 1000, 0) : gain(10000, 1000, 0);
+        const double low = gain(8000, 1000, 0) - gain(4000, 1000, 0), high = gain(125, 1000, 0) - gain(250, 1000, 0);
+        const double res = gain(1000, 1000, 100), wide = gain(1000, 1000, 0);
+        const bool ok = type == 0 ? low < -32 && low > -38 : type == 1 ? low < -9 && high < -9 : high < -20 && high > -27;
+        report(type == 0 ? "filter, low pass" : type == 1 ? "filter, band pass" : "filter, high pass", ok && res > wide + 6,
+               num(pass) + " dB passes, " + num(low) + " dB for the octave above, " + num(high) + " below; at the corner " + num(wide) + ", res 100: " + num(res));
+    }
+    // ---- drive, tone and mud, against MONO's: the same note without them goes through MONO's
+    for (int type = 0; type < 11; ++type)
+    {
+        double worst = 0;
+        for (double db : { 1.5, 9.0, 30.0 })
+        {
+            Note a, b; b.set("dtype", type).set("drive", db); a.on(40); b.on(40); Saturator s;
+            for (int i = 0; i < 30000; ++i) { const double x = s.process(float(a.next()), float(db), type, SR), y = b.next(); worst = std::max(worst, std::fabs(x - y)); }
+        }
+        report(("drive " + std::to_string(type) + " as MONO's").c_str(), worst < 2e-3, num(worst));
+    }
+    for (double t : { -60.0, 70.0 })
+    {
+        Note a, b; b.set("dtone", t); a.on(40); b.on(40); ToneShelf s; double worst = 0;
+        for (int i = 0; i < 30000; ++i) { const double x = s.process(a.next(), coefG(1500, SR), t > 0 ? std::pow(10, 0.12 * t / 20) : 1, coefG(20000 * std::pow(0.02, -t / 100), SR), t < 0); worst = std::max(worst, std::fabs(x - b.next())); }
+        report("drive tone", worst < 1e-6, num(worst));
+    }
+    {
+        Note a, b; b.set("mud", -12); a.on(40); b.on(40); Bell s; s.set(300, -12, 1, SR); double worst = 0;
+        for (int i = 0; i < 30000; ++i) worst = std::max(worst, std::fabs(s.process(a.next()) - b.next()));
+        report("mud", worst < 1e-6, num(worst));
+    }
+    // ---- envelopes against MONO's
+    {
+        double worst = 0;
+        for (int k = 0; k < 6; ++k)
+        {
+            Note a; const float at = k * 7.0f, de = 60 + k * 30.0f, su = k * 0.17f, re = 5 + k * 40.0f, c = k * 0.3f - 0.8f;
+            a.set("a_at", at).set("a_de", de).set("a_su", su * 100).set("a_re", re).set("a_ca", c * 100).set("a_cd", -c * 100).set("a_cr", c * 50).on(40);
+            Envelope e; e.trigger();
+            for (int i = 0; i < 20000; ++i)
+            {
+                if (i == 9000) { a.off(); e.release(); }
+                for (int n = 0; n < 16; ++n) a.next();
+                if (i == 9000 || i < 3) { for (int n = 0; n < 16; ++n) e.process(SR, at, de, su, re, c, -c, c * 0.5f, false); continue; }
+                float y = 0; for (int n = 0; n < 16; ++n) y = e.process(SR, at, de, su, re, c, -c, c * 0.5f, false);
+                worst = std::max(worst, std::fabs(a.v.v_av - double(y)));
+            }
+        }
+        report("envelopes as MONO's", worst < 0.02, num(worst));
+        Note b; b.set("a_re", 100).on(48); b.run(0.1); b.off(); double t = 0; while (b.out[0] != 0 && t < 1) { b.next(); t += 1 / SR; }
+        report("the voice says when it is over", std::fabs(t - 0.15) < 0.005, num(t * 1000) + " ms after the key");
+        Note c; c.set("a_de", 100).set("a_su", 0).set("oneshot", 1).set("a_re", 30).on(48); c.run(0.3); report("... and by itself without a sustain", c.out[0] == 0);
+    }
+    // ---- LFOs
+    {
+        float p[kLfoPoints] = { float(lfoPack(0, 10, 0)), float(lfoPack(200, 100, 3)), float(lfoPack(300, 40, -3)), float(lfoPack(300, 80, 0)), float(lfoPack(768, 0, 4)) };
+        LfoShape shape; shape.set(p); double worst = 0;
+        Note a; std::copy(p, p + kLfoPoints, a.shared.x.begin() + kLfoPoints); a.lfo(1, 21, 1, 12); a.set("oscwave", 11).on(60);   // 2 Hz, Retrig
+        for (int i = 0; i < 12000; ++i) { const double x = std::fmod(a.v.v_hms * 0.002, 1); for (int n = 0; n < 16; ++n) a.next(); if (i > 100 && x > 0.01 && std::fabs(x - 300.0 / 768) > 0.02) worst = std::max(worst, std::fabs(a.v.d_lout.x[1] - shape.at(x))); }
+        report("a drawn LFO", worst < 0.05, num(worst) + " (it is smoothed over 1 ms)");
+        Note b; b.lfo(0, 3, 0, 100); b.shared.x[TIME] = 9; b.set("p_mono", 0).set("oscwave", 11).on(60); b.run(0.002); report("an LFO starts at its place in the song", std::fabs(b.v.d_lpos.x[0] - 0) < 1 && std::fabs(b.v.d_lout.x[0] - 0.5) < 0.02, num(b.v.d_lout.x[0]));
+        Note c; c.lfo(0, 8, 2, 100); c.set("oscwave", 11).on(60); const Buf x = c.run(0.55); report("Envelope mode plays once", peak(x, size_t(0.52 * SR)) < 1e-3 * peak(x));
+    }
+    // ---- the matrix
+    {
+        Note a; a.row(0, 4, 1, 100); a.set("oscwave", 11).on(60, 127); a.run(0.05); report("Velocity to Pitch, 100 % is 12 semitones", std::fabs(1200 * std::log2(pitch(a.run(0.3)) / midi(72))) < 0.2);
+        Note b; b.row(6, 7, 12, -100); b.shared.x[CHANNELS + 1] = 1; b.on(60); report("Mod Wheel to Volume, -100 %", peak(b.run(0.1), 1000) < 1e-6);
+    }
+    // ---- clicks
+    {
+        Note a; a.set("oscwave", 11).set("a_at", 5).on(48); a.run(0.1); const double calm = jump(a.run(0.1)); a.on(55); const double steal = jump(a.run(0.05));
+        a.off(); const double rel = jump(a.run(0.1));
+        report("a stolen voice and a release don't click", steal < calm * 4 && rel < calm * 2, num(calm) + ", stolen " + num(steal) + ", released " + num(rel));
+    }
+    // ---- unison, osc 2, sub, spread
+    {
+        bool ok = true; double least = 1e9, most = 0;
+        for (int m = 0; m < 8; ++m) { Note a; a.set("umode", m).set("uvoices", 8).set("uphase", 40).on(45); const double r = rms(a.run(0.6), 9000); ok = ok && std::isfinite(r); least = std::min(least, r); most = std::max(most, r); }
+        report("the unison modes keep the level", ok && most / least < 4, num(dB(least)) + " to " + num(dB(most)) + " dB");
+        Note b; b.set("oscwave", 11).set("lev1", 0).set("lev2", 1).set("semi2", 7).on(60); b.run(0.05); report("osc 2, 7 semitones up", std::fabs(1200 * std::log2(pitch(b.run(0.3)) / midi(67))) < 0.2);
+        Note c; c.set("oscwave", 11).set("lev1", 0).set("levsub", 1).on(60); c.run(0.05); report("sub, an octave down", std::fabs(1200 * std::log2(pitch(c.run(0.3)) / midi(48))) < 0.2);
+        Note d; d.set("spread", 100).set("p_slot", 2); const int key[] = { 65, 61, 70 }; for (int i = 0; i < 3; ++i) { d.shared.x[size_t(NOTES + i)] = float(key[i]); d.shared.x[size_t(NOTES + 8 + i)] = 1; } d.on(60); double l = 0, r = 0; for (int i = 0; i < 20000; ++i) { d.next(); l += std::fabs(d.out[1]); r += std::fabs(d.out[2]); }
+        report("spread: the lowest note is on the left", r < l * 1e-6);
+    }
+    // ---- cutoff scale: C major, 1000 Hz goes to B5 or C6
+    {
+        Note a; a.set("cutoff", std::log2(1000.0)).set("snapmask", 0xAB5).on(60); a.run(0.05); const double n = 69 + 12 * std::log2(a.v.v_cutnow / 440);
+        report("cutoff in a scale", std::fabs(n - 83) < 0.01, num(n));
+    }
+    // ---- anything goes: random settings at three sample rates stay finite and below a sane level
+    {
+        std::mt19937 rnd(7); auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rnd); };
+        struct R { const char* n; double lo, hi; bool whole; }; static const R knobs[] = {
+            { "oscwave", 0, 11, true }, { "lev1", 0, 2, false }, { "lev2", 0, 2, false }, { "levsub", 0, 2, false }, { "tune", -12, 12, false }, { "ophase", 0, 360, true }, { "semi2", -12, 12, true }, { "sync2", 0, 1, true },
+            { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 2, true }, { "cutoff", 4, 14.6, false },
+            { "reso", 0, 100, false }, { "filfm", 0, 100, false }, { "filenv", 0, 96, false }, { "filvel", 0, 100, false }, { "filkey", 0, 100, false }, { "dtype", 0, 10, true }, { "drive", 0, 36, false }, { "dtone", -100, 100, false },
+            { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
+        double most = 0; bool ok = true; int bad = -1;
+        for (int k = 0; k < 400; ++k)
+        {
+            Note a(k % 3 == 0 ? 176400 : k % 3 == 1 ? 192000 : 384000);
+            for (const R& r : knobs) a.set(r.n, r.whole ? double(int(u(r.lo, r.hi + 0.999))) : u(r.lo, r.hi));
+            for (int l = 0; l < 8; ++l) if (u(0, 1) < 0.4) a.lfo(l, int(u(0, 25)), int(u(0, 3)), u(-96, 96));
+            for (int i = 0; i < 7; ++i) if (u(0, 1) < 0.5) a.row(i, int(u(0, 11)), int(u(0, DESTS)), u(-100, 100));
+            a.on(u(12, 110), u(1, 127)); const Buf b = a.run(0.08); if (k % 2) a.on(u(12, 110)); else a.off(); const Buf c = a.run(0.08);
+            const double m = std::max(peak(b), peak(c)); most = std::max(most, m); for (double x : b) ok = ok && std::isfinite(x); for (double x : c) ok = ok && std::isfinite(x);
+            if ((!ok || m > 60) && bad < 0) bad = k;
+        }
+        report("400 random sounds stay finite", ok && most < 60, "peak " + num(most) + (bad >= 0 ? ", first in " + std::to_string(bad) : ""));
+    }
+    // ---- time
+    for (int k = 0; k < 3; ++k)
+    {
+        Note a; if (k) a.set("lev2", 1).set("filfm", 20).set("drive", 6); if (k == 2) { a.set("umode", 2).set("uvoices", 8); for (int l = 0; l < 8; ++l) a.lfo(l, 10, 0, 20); }
+        a.on(48); const auto t = std::chrono::steady_clock::now(); double sum = 0; for (int i = 0; i < int(SR); ++i) sum += a.next();
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
+        printf("   %s: %.1f %% of a core for a voice%s\n", k == 0 ? "one oscillator" : k == 1 ? "two, FM and drive" : "8 x unison and all LFOs", s * 100, sum == 12345 ? "!" : "");
+    }
+    printf(failures ? "%d FAILED\n" : "all passed\n", failures);
+    return failures != 0;
+}

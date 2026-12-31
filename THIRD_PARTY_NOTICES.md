@@ -22,6 +22,11 @@ From https://github.com/kayrockscreenprinting/ultramaster_kr106, `Source/DSP/KR1
 KR-106 is a JUCE port of Ultramaster Group's 2001 KR-106 software synth; its VCF is calibrated against
 Juno-6 / Juno-106 hardware measurements.
 
+## POLY filter: Korg35 topology (Will Pirkle)
+The LP / BP / HP filter in `m4l/poly_voice.genexpr` is a new implementation of the published Korg35 low pass and high pass
+structures (Will Pirkle, application notes AN-5 and AN-6). Its response is matched to the multi filter of Para, a Max for Live device by Fors.
+No file or code of Para is included.
+
 ## SH-101 filter: sh101-vcf
 From https://github.com/bk40-home/sh101-vcf, `sh101_vcf.h`, used in `plugins/MONO/MonoDSP.hpp` (`SH101Filter`).
 Copyright (C) 2026 Kris Bishop (bk40-home). GPL-3.0-only (the full text is MONO's `LICENSE-GPL-3.0`).
