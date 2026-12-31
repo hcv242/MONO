@@ -257,6 +257,12 @@ int main()
         {
             Note a; a.set("cutoff", std::log2(200.0)).set("filenv", 24).set("f_at", 0).set("f_su", 100); a.on(60); a.run(0.06); const int v = slot(a, "Cutoff Hz");
             report("bands: the filter envelope on the cutoff", v / 128 == 10 && std::abs(v % 128 - place(a.v.v_cutnow, 20, 20000, 4)) <= 1 && v % 128 > place(200, 20, 20000, 4) + 5, std::to_string(v % 128) + ", at rest " + std::to_string(place(200, 20, 20000, 4)));
+            for (int note : { 40, 80 })
+            {   // key tracking and velocity set where a note starts from; the band is what moves, so the envelope's goes up from the knob on every note
+                Note b; b.set("cutoff", std::log2(364.0)).set("filenv", 46).set("filkey", 100).set("filvel", 50).set("f_at", 5).set("f_de", 150).set("f_su", 0).on(note, 70); const int rest = place(364, 20, 20000, 4); int least = 999, most = 0;
+                for (int k = 0; k < 60; ++k) { b.run(0.02); const int q = slot(b, "Cutoff Hz"); least = std::min(least, q % 128); most = std::max(most, q % 128); if (q / 128 != 10) least = -1; }
+                report(("bands: the envelope's goes up, note " + std::to_string(note)).c_str(), least == rest && most > rest + 15, std::to_string(least) + ".." + std::to_string(most) + ", the knob " + std::to_string(rest));
+            }
             a.lfo(0, 10, 0, 90, CUTOFF_DEST); a.run(0.05); report("bands: the strongest gives the colour", slot(a, "Cutoff Hz") / 128 == 1, std::to_string(slot(a, "Cutoff Hz") / 128));
         }
         { Note a; a.set("q_depth", 12).set("q_at", 0).set("q_su", 100); a.on(60); a.run(0.06); const int v = slot(a, "Tune"); report("bands: the pitch envelope on the tuning", v / 128 == 11 && v % 128 == 99, std::to_string(v % 128)); }

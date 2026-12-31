@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -76,8 +76,8 @@ def _meters():
          ("Unison Phase", "UNI_PHASE", 0, 360, 1, "360 * frac1(phs)", "", []), ("Unison Detune", "UNI_DETUNE", 0, 50, 1, "cents", "", []),
          ("Unison Blend", "UNI_BLEND", 0, 100, 1, "100 * blend", "", []),
          ("Glide", "GLIDE", 0, 2000, 3, "turned(glidems, 0, 2000, peek(dmod, @GLIDE@))", "", []), ("Spread", "SPREAD", 0, 100, 1, "100 * (sspread + peek(dmod, @SPREAD@))", "", []),
-         ("Cutoff Hz", "CUTOFF", 20, 20000, 4, "exp2(cutoct)", "filenv + peek(dmod, @FILTER_ENV@) > 0 || filkey + peek(dmod, @FILTER_KEY@) > 0 || filvel + peek(dmod, @FILTER_VEL@) > 0 || sway != 0",
-          [(own("filenv", "FILTER_ENV") + " / 12", "10"), (own("filkey", "FILTER_KEY") + " * 0.02", "0"), (own("filvel", "FILTER_VEL") + " * 0.04", "0")]),
+         ("Cutoff Hz", "CUTOFF", 20, 20000, 4, "exp2(cutoct)", "filenv + peek(dmod, @FILTER_ENV@) > 0 || sway != 0",
+          [(own("filenv", "FILTER_ENV") + " / 12", "10")]),
          ("Resonance", "RESONANCE", 0, 100, 1, "100 * kres", "", []), ("Filter FM", "FILTER_FM", 0, 100, 1, "50 * kffm", "", []),
          ("Filter Env Amount", "FILTER_ENV", 0, 96, 1, "filenv + peek(dmod, @FILTER_ENV@)", "", []), ("Filter Velocity", "FILTER_VEL", 0, 100, 1, "filvel + peek(dmod, @FILTER_VEL@)", "", []),
          ("Filter Key Track", "FILTER_KEY", 0, 100, 1, "filkey + peek(dmod, @FILTER_KEY@)", "", []),

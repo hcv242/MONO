@@ -941,9 +941,9 @@ if (hcount <= 0) {
 		kpole = mtype == 0 ? (model == 4 ? 1 / 0.678 : 1 / 0.4346) : (model == 4 ? 0.4345 : 0.4346);
 	}
 	ring = log2(kpole);			// it rings at the poles, so these go to the notes of a scale
-	v = scut + clip(filkey + peek(dmod, @FILTER_KEY@), 0, 100) * 0.01 * (pitchnow - 60) / 12
-		+ fv * clip(filenv + peek(dmod, @FILTER_ENV@), 0, 96) / 12
-		+ (p_vel / 127 - 1) * clip(filvel + peek(dmod, @FILTER_VEL@), 0, 100) * 0.04 + peek(dmod, @CUTOFF@);
+	// where this note starts from: its key and its velocity
+	noteoct = clip(filkey + peek(dmod, @FILTER_KEY@), 0, 100) * 0.01 * (pitchnow - 60) / 12 + (p_vel / 127 - 1) * clip(filvel + peek(dmod, @FILTER_VEL@), 0, 100) * 0.04;
+	v = scut + noteoct + fv * clip(filenv + peek(dmod, @FILTER_ENV@), 0, 96) / 12 + peek(dmod, @CUTOFF@);
 	if (snapmask > 0) {
 		// after everything that moves the cutoff: to the nearest note of the scale, in about 1 ms. Bit 0 of the mask is C
 		n = clip((v + ring - 8.78135971352466) * 12 + 69, -120, 400);
@@ -977,8 +977,8 @@ if (hcount <= 0) {
 	if (model == 5 && mtype >= 2 && mtype <= 5) {
 		sway = mtype < 4 ? 0.8 * sin(6.28318530717959 * 0.31 * hsecs) : 0.7 * sin(6.28318530717959 * 0.19 * hsecs);
 	}
+	cutoct = v + sway - noteoct;		// for the band on the knob: what moves during the note, seen from the knob
 	v = clip(v + sway, 0, 14.6);
-	cutoct = v;
 	if (model == 5) {
 		if (mtype < 2) {
 			// comb: the resonance is how long it rings
