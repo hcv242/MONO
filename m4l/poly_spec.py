@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -100,4 +100,54 @@ def voice_code():
                 n = "got%d" % count
             left.append(n)
         return m[1] + ", ".join(left) + " = " + m[3] + ";" + after
-    return re.sub(r"^(\t*)(\w+(?:, \w+)+) = ([^;]*);", split, code, flags=re.M)
+    return plain_calls(re.sub(r"^(\t*)(\w+(?:, \w+)+) = ([^;]*);", split, code, flags=re.M))
+
+
+def plain_calls(code):
+    """Every peek and every call of a function of our own becomes a statement by itself, before the one that uses it. In the middle of an
+    expression (after ? or ||, in a condition) Max's compiler can lose the result: "variable tmp_peek_355 is not defined", and no sound."""
+    own = re.findall(r"^(\w+)\([^)]*\) \{", code, re.M)
+    call = re.compile(r"\b(?:%s)\(" % "|".join(["peek"] + own))
+    count = 0
+
+    def close(text, at):
+        depth = 0
+        for k in range(at, len(text)):
+            depth += {"(": 1, ")": -1}.get(text[k], 0)
+            if not depth:
+                return k + 1
+
+    def lift(text, tab):
+        """(the statements before it, the text with their results)"""
+        nonlocal count
+        before, at = "", 0
+        whole = re.match(r"[\w, ]+ = (?=(?:%s)\()" % "|".join(["peek"] + own), text)
+        if whole and close(text, text.index("(", whole.end())) == len(text):
+            at = text.index("(", whole.end()) + 1            # already by itself: only what is inside its brackets
+        while True:
+            found = [m for m in call.finditer(text, at)]
+            if not found:
+                return before, text
+            m = found[-1]                                    # the last one has no other inside it
+            end = close(text, m.end() - 1)
+            count += 1
+            before += "val_%d = %s;\n%s" % (count, text[m.start():end], tab)
+            text = text[:m.start()] + "val_%d" % count + text[end:]
+
+    out, start, at, depth = "", 0, 0, 0
+    while at < len(code):
+        ch = code[at]
+        if code.startswith("//", at) and not code[start:at].strip():
+            at = code.index("\n", at); out += code[start:at]; start = at
+            continue
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if ch in ";{}" and not depth:
+            text = code[start:at]; body = text.strip(); lead = text[:len(text) - len(text.lstrip())]
+            if ch == "{" and not body.startswith("if ("):
+                assert not call.search(body) or re.fullmatch(r"\w+\([^)]*\) ?", body + " "), "needs a line of its own: " + body
+            elif body and call.search(body):
+                before, body = lift(body, lead.rsplit("\n", 1)[-1])
+                text = lead + before + body + (" " if ch == "{" else "")
+            out += text + ch; start = at + 1
+        at += 1
+    return out + code[start:]

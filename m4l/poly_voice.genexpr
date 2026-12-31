@@ -436,9 +436,10 @@ if (hcount <= 0) {
 				}
 			}
 		}
+		here = peek(lfob, @NOTES@ + 7 + p_slot);
 		if (p_mono) {
 			splace = 0;
-		} else if (peek(lfob, @NOTES@ + 7 + p_slot) > 0) {
+		} else if (here > 0) {
 			splace = lo + hi > 0 ? 2 * lo / (lo + hi) - 1 : 0;
 		}
 	}
@@ -584,10 +585,10 @@ if (hcount <= 0) {
 			}
 		}
 		poke(lpos, peek(lpos, l) + cyc * bytime, l);
+		v = peek(lslip, l);
 		if (bytime != 1) {
-			poke(lslip, peek(lslip, l) + cyc * (bytime - 1), l);
-		} else if (peek(lslip, l) != 0) {
-			v = peek(lslip, l);
+			poke(lslip, v + cyc * (bytime - 1), l);
+		} else if (v != 0) {
 			v = v - floor(v + 0.5);
 			poke(lslip, abs(v) < 0.000001 ? 0 : v * exp(-ms / 50), l);
 		}
@@ -922,7 +923,11 @@ if (ucount > 0) {
 osc = y * k1;
 if (ksub > 0) {
 	at = frac1(sub1 + 0.5 * turn);
-	osc += ksub * (subwave ? sin(6.28318530717959 * at) : rawwave(5, at, 0.5 * dt1));
+	if (subwave) {
+		osc += ksub * sin(6.28318530717959 * at);
+	} else {
+		osc += ksub * rawwave(5, at, 0.5 * dt1);
+	}
 }
 
 if (use2) {

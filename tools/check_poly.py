@@ -24,6 +24,7 @@ for name, d in chunks(dirs):
 assert end == at and list(files) == ["POLY.amxd", "poly-voice-%s.maxpat" % S.VERSION.replace(".", "")], list(files)
 P = files["POLY.amxd"]; VOICE = files[list(files)[1]]; texts = [b["box"].get("text", "") for b in P["boxes"]]
 assert "poly~ %s 8 up 4" % list(files)[1][:-7] in texts and P["dependency_cache"][0]["name"] == list(files)[1]
+assert not [t for t in texts if re.search(r"\de-\d", t)], "expr cannot read 5e-05"
 assert not any("vst" in t.lower() or "MONO" in t or "mono" in t.lower().replace("p_mono", "") for t in texts), [t for t in texts if "mono" in t.lower() or "vst" in t.lower()]
 for p in (P, VOICE):                            # every cord goes from an outlet that is there to an inlet that is there
     box = {b["box"]["id"]: b["box"] for b in p["boxes"]}; assert len(box) == len(p["boxes"])

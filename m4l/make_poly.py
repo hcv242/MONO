@@ -1357,7 +1357,7 @@ CLOCK = nobj("clocker 50", 3600, 0, 70, ins=2, outtype=["float"]); connect(THIS,
 _t = nobj("t b f", 3600, 30, 40, outs=2, outtype=["bang", "float"]); NOWT = nobj("transport", 3600, 60, 200, ins=2, outs=9, outtype=["int", "int", "float", "float", "float", "", "int", "float", ""])
 _k = nobj("pack 120. 0. 0 0.", 3600, 90, 110, ins=4); _v = nobj("t l l l", 3600, 120, 50, outs=3)
 connect(CLOCK, 0, _t, 0); connect(_t, 1, _k, 3); connect(_t, 0, NOWT, 0); connect(NOWT, 7, _k, 1); connect(NOWT, 6, _k, 2); connect(NOWT, 4, _k, 0); connect(_k, 0, _v, 0)
-for _q, _e in enumerate(("($i3 != 0) * ($f2 / 480. - %g * $f1) + ($i3 == 0) * $f4 * $f1 / 60000." % (NOTE_DELAY / 60000), "$f4 / 1000.", "$f1")):
+for _q, _e in enumerate(("($i3 != 0) * ($f2 / 480. - %.7f * $f1) + ($i3 == 0) * $f4 * $f1 / 60000." % (NOTE_DELAY / 60000), "$f4 / 1000.", "$f1")):
     _x = nobj("expr " + _e, 3600 + _q * 330, 150, 320); _p = nobj("prepend %d" % (S.TIME + _q), 3600 + _q * 330, 180, 90); connect(_v, _q, _x, 0); connect(_x, 0, _p, 0); connect(_p, 0, POKE, 0)
 
 # a note's number in the lists below: channel * 128 + note + 1. STACK: 0, then the keys that are down, the last one last
