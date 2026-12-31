@@ -290,6 +290,17 @@ int main()
         Note d, e; d.set("ftype", 23).set("cutoff", 5).set("reso", 100).on(45); e.set("ftype", 23).on(45); Note f; f.on(45); d.run(0.1); e.run(0.1); f.run(0.1); const Buf x = d.run(0.3), y = e.run(0.3), z = f.run(0.3);
         double worst = 0; for (size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(x[i] - y[i])); report("no filter: the knobs do nothing", worst < 1e-9, num(dB(rms(x))) + " dB, open Para " + num(dB(rms(z))) + " dB");
     }
+    // ---- a full LFO on a knob at its least takes it, and its band, to the end; so does the sound
+    {
+        auto slot = [](Note& a, const std::string& n) { for (int i = 0; i < METER_COUNT; ++i) if (n == METER_NAMES[i]) return int(a.shared.x[size_t(METERS_AT + 2 + i)]); printf("no meter %s\n", n.c_str()); exit(2); };
+        std::string bad, text; const char* knob[] = { "Cutoff Hz", "F2 Cutoff Hz", "HP Freq" }; const char* par[] = { "cutoff", "cutoff_2", "hpcut" }; const int to[] = { DEST_CUTOFF, DEST_F2_CUTOFF, DEST_HP_FREQ };
+        for (int k = 0; k < 3; ++k)
+        {
+            Note a; a.set("ftype_2", 0).set(par[k], std::log2(20.0)); a.lfo(0, 10, 0, 100, to[k]); a.on(60); int lo = 999, hi = -1; for (int i = 0; i < 100; ++i) { a.run(0.02); const int q = slot(a, knob[k]) % 128; lo = std::min(lo, q); hi = std::max(hi, q); }
+            text += std::to_string(lo) + ".." + std::to_string(hi) + " "; if (lo > 25 || hi < 97) bad += std::string(" ") + knob[k];
+        }
+        report("a full LFO goes over the whole knob", bad.empty(), text + bad);
+    }
     // ---- the high pass at the end: off at 20 Hz, 3 dB down at its frequency, 6 dB per octave below, and for the whole sound, drive and all
     {
         auto gain = [](double hz, double cut, double drive) { auto one = [&](double c) { Note a; a.set("oscwave", 11).set("lev1", 0.3).set("ftype", 23).set("dtype", 0).set("drive", drive).set("hpcut", std::log2(c)).on(69 + 12 * std::log2(hz / 440)); a.run(0.3); return dB(tone(a.run(0.3), hz)); }; return one(cut) - one(20); };

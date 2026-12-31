@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -17,8 +17,8 @@ DESTS = [   # with what 100 % adds there, in the units of the voice; in the orde
     ("Off", 0), ("Pitch", 12), ("Osc Level", 1), ("Sub Level", 1), ("Osc Phase", 0.5), ("Wave", len(WAVES) - 1),
     ("O2 Level", 1), ("O2 Tune", 24), ("O2 FM", 1), ("O2 X-Mod", 1), ("O2 AM", 1),
     ("Uni Phase", 0.5), ("Uni Detune", 50), ("Uni Blend", 1), ("Glide", 1), ("Spread", 1),
-    ("Cutoff", 5), ("Resonance", 1), ("Filter FM", 1), ("Filter Sat", 1), ("Filter Env", 96), ("Filter Vel", 100), ("Filter Key", 100),
-    ("F2 Cutoff", 5), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Sat", 1), ("F2 Env", 96), ("F2 Vel", 100), ("F2 Key", 100), ("HP Freq", 5),
+    ("Cutoff", 10), ("Resonance", 1), ("Filter FM", 1), ("Filter Sat", 1), ("Filter Env", 96), ("Filter Vel", 100), ("Filter Key", 100),
+    ("F2 Cutoff", 10), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Sat", 1), ("F2 Env", 96), ("F2 Vel", 100), ("F2 Key", 100), ("HP Freq", 6.65),
     ("Drive", 36), ("Drive Tone", 100), ("Volume", 1), ("Mud", 24),
     ("Amp Attack", 1), ("Amp Decay", 4), ("Amp Sustain", 1), ("Amp Release", 1), ("Amp A Curve", 1), ("Amp D Curve", 1), ("Amp R Curve", 1),
     ("Flt Attack", 1), ("Filter Decay", 4), ("Flt Sustain", 1), ("Flt Release", 1), ("Flt A Curve", 1), ("Flt D Curve", 1), ("Flt R Curve", 1),
