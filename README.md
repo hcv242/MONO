@@ -391,7 +391,7 @@ O envelope, o key track e a velocity somam-se em oitavas a partir deste valor (a
 `m4l/POLY.amxd` é um instrumento Max for Live à parte, feito a partir do MONO: o mesmo painel, até 8 vozes, e **faz o som sozinho**, em gen~. Não precisa do VST3 nem de mais nenhum ficheiro.
 
 * **Osciladores**: só as doze ondas clássicas, com sub, OSC 2 (FM, X-MOD, AM, sync) e Unison como no MONO. Não tem Plaits nem SFZ.
-* **Filtro**: um só, com os separadores LP, BP e HP, em vez de todos os filtros do MONO. FM: o osc 2 mexe no cutoff. O menu ao lado do título escolhe o modelo:
+* **Filtro**: um só, em vez dos filtros do MONO. FM: o osc 2 mexe no cutoff. Um menu escolhe o modelo e o modo, LP, BP ou HP (por exemplo `Juno LP`):
   * `Para` (por defeito): do tipo Korg35, LP de 36 dB/oitava, HP de 24.
   * `Juno`, `Jupiter-8`, `Prophet-5`, `Minimoog` (1.1.0): os filtros analógicos do [Pulp](https://github.com/Generous-Corp/pulp/blob/main/docs/guides/analog-vcf.md), de 24 dB/oitava, com as curvas de ressonância, nível e saturação medidas nesses sintetizadores. O CUTOFF continua em Hz.
 * **LFOs** (1.1.0): o menu TO de cada LFO escolhe o que ele move, com os mesmos destinos e a mesma escala da Mod Matrix. Por defeito: 1 Cutoff, 2 Resonance, 3 Osc 2 FM, 4 Osc 2 X-Mod, 5 Filter FM, 6 Pitch, 7 Osc Level, 8 Filter Env.

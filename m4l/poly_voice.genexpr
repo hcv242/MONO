@@ -262,7 +262,7 @@ Param oscwave, lev1(1), lev2, levsub, tune, velsens(50), ophase, subwave(1), one
 Param semi2, cents2, sync2, fm2, xmod, am2;
 Param umode, uvoices(3), uphase(60), udetune(12), urate(3), ublend(100);
 Param glidems, spread;
-Param fmodel, ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask;
+Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask;
 Param dtype, drive, dtone, dpost(1), outgain(1), outphase, mud;
 Param a_at(0.5), a_de(2000), a_su(100), a_re(3), a_ca, a_cd, a_cr;
 Param f_at(0.5), f_de(200), f_su, f_re(200), f_ca, f_cd, f_cr;
@@ -822,12 +822,14 @@ if (hcount <= 0) {
 	kffm = kffm < 0.0001 ? 0 : 2 * kffm;
 	// another filter in the middle of a note: this one fades out in 2.5 ms, then the other comes in
 	swapped = 0;
-	if (fmodel != model || ftype != mtype) {
+	at = floor(ftype / 3);			// the menu: LP, BP and HP of each model
+	x = ftype - 3 * at;
+	if (at != model || x != mtype) {
 		swapped = 1;
 		if (begin || swapfade == 0) {
 			swapped = 0;
-			model = fmodel;
-			mtype = ftype;
+			model = at;
+			mtype = x;
 			z1 = 0;
 			z2 = 0;
 			z3 = 0;

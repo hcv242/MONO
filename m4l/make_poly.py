@@ -113,7 +113,7 @@ WIRES = {                                      # control -> Param of the voice, 
     "Sub Wave": "subwave", "O2 Level dB": ("lev2", DB), "O2 Semi": "semi2", "O2 Cents": "cents2", "O2 Sync": "sync2", "O2 FM": "fm2", "O2 X-Mod": "xmod", "O2 AM": "am2",
     "Unison": "umode", "Unison Voices": ("uvoices", "expr $i1 + 2"), "Unison Phase": "uphase", "Unison Detune": "udetune", "Unison Rate": ("urate", "expr $i1 + 1"),
     "Unison Blend": "ublend", "Glide": "glidems", "Spread": "spread",
-    "Filter Type": "ftype", "Filter Model": "fmodel", "Cutoff Hz": ("cutoff", "expr log(max($f1\\, 1.)) / log(2.)"), "Resonance": "reso", "Filter FM": "filfm", "Filter Env Amount": "filenv",
+    "Filter Type": "ftype", "Cutoff Hz": ("cutoff", "expr log(max($f1\\, 1.)) / log(2.)"), "Resonance": "reso", "Filter FM": "filfm", "Filter Env Amount": "filenv",
     "Filter Velocity": "filvel", "Filter Key Track": "filkey", "Drive Type": "dtype", "Drive": "drive", "Drive Tone": "dtone", "Drive Position": "dpost",
     "Output": ("outgain", DB), "Output Phase": "outphase", "Bell Gain": "mud", "Ignore Note Off": "oneshot", "Pitch Env Depth": "q_depth"}
 for _e, _p in (("Amp", "a_"), ("Filter", "f_"), ("Pitch", "q_"), ("Mod", "n_")):
@@ -124,7 +124,7 @@ for _k in range(6):
     for _q, _n in enumerate(("From", "To", "Amount")): PLACES["Mod %d %s" % (_k + 1, _n)] = S.MATRIX + _k * 3 + _q
 for _l in range(S.LFOS):
     for _q, _n in enumerate(("Rate", "Mode", "Rise", "Delay", "Smooth", "Bipolar", "Depth", "To")): PLACES["L%d %s" % (_l + 1, _n)] = S.SETTINGS + _l * 8 + _q
-HERE_ONLY = ["Play Mode", "Poly Voices", "Glide Mode", "Scale Key", "F1 Scale"]     # these work in the device, see TAKES
+HERE_ONLY = ["Play Mode", "Poly Voices", "Glide Mode", "Scale Key", "F1 Scale", "Filter Model"]     # these work in the device, see TAKES
 TAKES = {}                                     # control -> the box that takes its value; a preset called by a program change comes in there too
 def wire_param(ui_id, name, x, y, refresh=True):
     """a control's value goes to the voices"""
@@ -677,9 +677,9 @@ toggle("Glide Mode", "Glide All", "GLIDE ALL", 0, [x + 6, KEY_Y, w - 12, 12], si
 x = 192 + DX; w = 132
 C0, C1, C2 = x + 6, x + 6 + STEP, x + 6 + 2 * STEP          # same spacing as OSC
 section("FILTER", x, w, ENV_HUES[1])
-FTYPES = ["LP", "BP", "HP"]
-menu("Filter Model", "Model", S.FILTERS, 0, [x + w - 71, TOP + 5, 66, 16], fontsize=9.0)      # Para's multi filter, or one of the four from Pulp
-tab("Filter Type", "Filter", FTYPES, 0, [x + 6, 29, w - 12, 17])
+FTYPES = ["%s %s" % (_m, _t) for _m in S.FILTERS for _t in ("LP", "BP", "HP")]      # Para's multi filter, and the four from Pulp
+FTYPEM = menu("Filter Type", "Filter", FTYPES, 0, [x + 6, 29, w - 42, 17], fontsize=9.0)
+stepper(FTYPEM, len(FTYPES), [x + w - 34, 29, 14, 17], [x + w - 19, 29, 14, 17])
 # Scale snap: a click on the word CUTOFF, or on the value over it, opens a menu with the key and the scale. The voice does the snapping, after the
 # LFOs, the envelopes and everything else; the device keeps the choice in two hidden controls, and shows the knob's note in place of Hz.
 # A right-click on the knob itself can't open it: Live keeps that click for its own menu (automation, MIDI mapping).
@@ -691,6 +691,13 @@ def hidden_menu(*a):
     m = menu(*a, [0, 0, 60, 16], fontsize=9.0)
     box_of(m)["presentation"] = 0; del box_of(m)["presentation_rect"]
     return m
+# 1.1.0 had the model in a menu of its own. It is still there, hidden, for the sets and presets of that version: 50 ms after one has set it, the
+# menu gets the filter of that model, and this one goes back to 0
+_h = hidden_menu("Filter Model", "Old Model", S.FILTERS, 0); box_of(_h)["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
+_s = newobj("sel 0", 6000, 3000, 50, ins=2, outs=2, outtype=["bang", ""]); _t = newobj("t b i", 6000, 3030, 40, outs=2, outtype=["bang", "int"]); _d = newobj("delay 50", 6000, 3060, 60, ins=2, outtype=["bang"])
+_u = newobj("t b b", 6000, 3090, 40, outs=2, outtype=["bang", "bang"]); _i = newobj("i 0", 6100, 3090, 40, ins=2, outtype=["int"]); _e = newobj("expr $i1 * 3 + $i2 % 3", 6100, 3120, 140, ins=2, outtype=["int"]); _z = message("0", 6000, 3120, 30)
+connect(_h, 0, _s, 0); connect(_s, 1, _t, 0); connect(_t, 1, _i, 1); connect(_t, 0, _d, 0); connect(_d, 0, _u, 0); connect(FTYPEM, 0, _e, 1)
+connect(_u, 1, _i, 0); connect(_i, 0, _e, 0); connect(_e, 0, FTYPEM, 0); connect(_u, 0, _z, 0); connect(_z, 0, _h, 0)
 SCALEKEY = hidden_menu("Scale Key", "Scale Key", KEYS, 0)
 SCALESEL = [hidden_menu("F%d Scale" % _k, "F%d Scale" % _k, [n for _, n, _ in SCALES], 0) for _k in (1,)]
 def scale_menu(f, dial, caption):

@@ -49,11 +49,11 @@ cord(R, "lb", 0, "js", 0); cord(R, "in", 0, "js", 0); cord(R, "er", 0, "ep", 0);
 (out / "probe.maxpat").write_text(json.dumps({"patcher": R}))
 # every filter model, and every LFO: depth 100 % to Volume as a gate, so that a note starts at nothing and gets loud in the middle of the cycle
 more = ""
-for k in range(1, len(S.FILTERS)): more += """    [500, function () { messnamed("---poly", "fmodel", %d); messnamed("probe_note", 144, 60, 100); }],
+for k in range(1, len(S.FILTERS)): more += """    [500, function () { messnamed("---poly", "ftype", %d); messnamed("probe_note", 144, 60, 100); }],
     [600, function () { levels("filter %s, one note"); messnamed("probe_note", 128, 60, 0); }],
     [100, function () { peaks = {}; }],
-""" % (k, S.FILTERS[k])
-more += """    [100, function () { messnamed("---poly", "fmodel", 0); var b = new Buffer("---polydata"), t = []; for (var l = 0; l < 8; l++) t.push(b.peek(1, %d + l * 8 + 7)); say("the LFOs go to " + t.join(" ")); }],
+""" % (3 * k, S.FILTERS[k])
+more += """    [100, function () { messnamed("---poly", "ftype", 0); var b = new Buffer("---polydata"), t = []; for (var l = 0; l < 8; l++) t.push(b.peek(1, %d + l * 8 + 7)); say("the LFOs go to " + t.join(" ")); }],
 """ % S.SETTINGS
 for l in range(S.LFOS):
     at = S.SETTINGS + l * 8
