@@ -4,7 +4,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 VOICES = 8
 OVERSAMPLING = 4
 
@@ -27,7 +27,7 @@ DESTS = [   # with what 100 % adds there, in the units of the voice
     ("Env Time", 4), ("LFO Time", 4),
     ("Mod Attack", 1), ("Mod Decay", 1), ("Mod Sustain", 1), ("Mod Release", 1),
 ] + [("LFO %d Depth" % (k + 1), 100) for k in range(8)] + [("Mod %d Amt" % (k + 1), 100) for k in range(6)] + [("Mod Env Amt", 100)] + [      # the 15 depths stay together: see dhold
-    ("HP Freq", 5), ("F2 Cutoff", 5), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Env", 96), ("F2 Key", 100), ("F2 Vel", 100)]
+    ("HP Freq", 5), ("F2 Cutoff", 5), ("F2 Resonance", 1), ("F2 FM", 1), ("F2 Env", 96), ("F2 Key", 100), ("F2 Vel", 100), ("Filter Sat", 1), ("F2 Sat", 1)]
 DEST_NAMES = [d[0].replace("O2 ", "Osc 2 ") for d in DESTS]
 
 LFOS, LFO_POINTS = 8, 32
@@ -53,6 +53,7 @@ PRESSURE = 512                  # polyphonic pressure for each note
 # Then the Minimoog's cutoff: 9 knob positions, log2 of their Hz, and for the knob at 0, 5 .. 100 % its level and its headroom
 FILTERS = ["Para", "Juno", "Jupiter-8", "Prophet-5", "Minimoog"]
 ODD = ["Comb", "Comb Odd", "Phaser 4", "Phaser 8", "Flanger", "Flanger Neg", "Distressor", "Vowel", "None"]      # after them in the menu, one entry each
+SAT_DB = [14, 9.8, 8.8, 11.5, 2.4, 4.3, 14.6, 4.3, 6.2, 14.3, -1.8, 2.7, 7.9, 2, 3.3, 2, 1.6, 3.2, 3.2, 3, 2.5, 2.3, 2.3, 3.5]      # by the voice's number of the filter
 COMB_SIZE = 40000              # samples: a period of 20 Hz at 4 x 192 kHz
 VOWELS = [((300, 870, 2240), (1, .45, .2)), ((500, 900, 2400), (1, .5, .2)), ((730, 1090, 2440), (1, .7, .3)), ((530, 1840, 2480), (1, .55, .4)), ((270, 2290, 3010), (1, .4, .35))]       # U O A E I
 FILTERS_AT = 640
@@ -63,8 +64,8 @@ TRIM = 0.4                      # the level of a voice: room for chords. A singl
 
 # what a filter has for itself; filter 2 is the same code with _2 after these names, and destinations of its own
 FILTER_OWN = """ftype cutoff reso filfm filenv filvel filkey snapmask scut sres sffm snapat snapon cutnow cutby kres kffm z1 z2 z3 z4 z5 z6 model mtype kfeed ksat kcross klevel
-    kpole swapped swapfade dcut dfeed dseed dwait combat combfill kdamp kfb kin kq kpush kslope katt krel kblock comb apz vowg vowl dlaw cutoct noteoct sway""".split()
-FILTER_DESTS = {"CUTOFF": "F2_CUTOFF", "RESONANCE": "F2_RESONANCE", "FILTER_FM": "F2_FM", "FILTER_ENV": "F2_ENV", "FILTER_KEY": "F2_KEY", "FILTER_VEL": "F2_VEL"}
+    kpole swapped swapfade dcut dfeed dseed dwait combat combfill kdamp kfb kin kq kpush kslope katt krel kblock comb apz vowg vowl dlaw cutoct noteoct sway filsat ssat ksatin ksatmix ksatout""".split()
+FILTER_DESTS = {"CUTOFF": "F2_CUTOFF", "RESONANCE": "F2_RESONANCE", "FILTER_FM": "F2_FM", "FILTER_ENV": "F2_ENV", "FILTER_KEY": "F2_KEY", "FILTER_VEL": "F2_VEL", "FILTER_SAT": "F2_SAT"}
 def second(code):
     code = re.sub(r"\b(%s)\b" % "|".join(FILTER_OWN), r"\1_2", code)
     return re.sub(r"@(%s)@" % "|".join(FILTER_DESTS), lambda m: "@%s@" % FILTER_DESTS[m[1]], code)
@@ -90,6 +91,7 @@ def _meters():
          ("Resonance", "RESONANCE", 0, 100, 1, "100 * kres", "", []), ("Filter FM", "FILTER_FM", 0, 100, 1, "50 * kffm", "", []),
          ("Filter Env Amount", "FILTER_ENV", 0, 96, 1, "filenv + peek(dmod, @FILTER_ENV@)", "", []), ("Filter Velocity", "FILTER_VEL", 0, 100, 1, "filvel + peek(dmod, @FILTER_VEL@)", "", []),
          ("Filter Key Track", "FILTER_KEY", 0, 100, 1, "filkey + peek(dmod, @FILTER_KEY@)", "", []),
+         ("Filter Sat", "FILTER_SAT", 0, 100, 1, "100 * clip(ssat + peek(dmod, @FILTER_SAT@), 0, 1)", "", []), ("HP Freq", "HP_FREQ", 20, 2000, 3, "exp2(shp + peek(dmod, @HP_FREQ@))", "", []),
          ("Drive", "DRIVE", 0, 36, 1, "kdrive", "", []), ("Drive Tone", "DRIVE_TONE", -100, 100, 1, "stone + peek(dmod, @DRIVE_TONE@)", "", []),
          ("Output", "VOLUME", -24, 12, 1, "indb(abs(sout)) + indb(volgain * clip(1 + peek(dmod, @VOLUME@), 0, 2))", "", []), ("Bell Gain", "MUD", -24, 0, 1, "smud + peek(dmod, @MUD@)", "", [])]
     for name, d, v, q, longest in (("Amp", "AMP", "a", "ssua", 10000), ("Filter", "FLT", "f", "ssuf", 10000), ("Pitch", "PIT", "q", "ssuq", 5000), ("Mod", "MOD", "n", "ssun", 10000)):
@@ -98,7 +100,7 @@ def _meters():
               (name + " Decay", dec, 1, longest, 3, v + "de", timed + (" && ade < 9999.5" if v == "a" else ""), also_time(1 if v in "af" else 0.25)),
               (name + " Sustain", d + "_SUSTAIN", 0, 100, 1, "100 * (%s + peek(dmod, @%s_SUSTAIN@))" % (q, d), "", []),
               (name + " Release", d + "_RELEASE", 0, 5000 if v == "q" else 10000, 3, v + "re", timed, also_time(0.25))]
-    names = {"Cutoff Hz": "F2 Cutoff Hz", "Resonance": "F2 Resonance", "Filter FM": "F2 FM", "Filter Env Amount": "F2 Env Amount", "Filter Velocity": "F2 Velocity", "Filter Key Track": "F2 Key Track"}
+    names = {"Cutoff Hz": "F2 Cutoff Hz", "Resonance": "F2 Resonance", "Filter FM": "F2 FM", "Filter Env Amount": "F2 Env Amount", "Filter Velocity": "F2 Velocity", "Filter Key Track": "F2 Key Track", "Filter Sat": "F2 Sat"}
     m += [(names[q[0]], FILTER_DESTS[q[1]]) + q[2:5] + (second(q[5]), second(q[6]), [(second(a), h) for a, h in q[7]]) for q in m if q[0] in names]
     return m + [("Pitch Env Depth", "PITCH_DEPTH", -48, 48, 1, "depthnow", "", []), ("O2 FM", "O2_FM", 0, 100, 1, "100 * (sfm + peek(dmod, @O2_FM@))", "", []),
                 ("O2 X-Mod", "O2_XMOD", 0, 100, 1, "100 * (sxm + peek(dmod, @O2_XMOD@))", "", []), ("O2 AM", "O2_AM", 0, 100, 1, "100 * (sam + peek(dmod, @O2_AM@))", "", [])]
@@ -185,6 +187,7 @@ def voice_code():
              "RATES": RATES_AT, "RATIOS": RATIOS_AT, "T1": 1.12, "T2": 1.12, "T3": 1.6, "T4": 0.86,      # as loud as the Para one at a low resonance
               "FILTERS": FILTERS_AT, "KNOB": KNOB_AT, "COMB_SIZE": COMB_SIZE, "TCOMB": 0.54, "TPHASER": 0.62, "TFLANGER": 0.62, "TDISTRESS": 0.95, "TVOWEL": 1.7, "TNONE": 0.75,      # as loud as the others
              "VOWELS": "\n".join("\tpoke(vowels, %.6f, %d);" % (x, v * 6 + i) for v, (f, g) in enumerate(VOWELS) for i, x in enumerate([math.log2(q) for q in f] + list(g))),
+             "SATDB": "\n".join("\tpoke(satdb, %g, %d);" % (x, i) for i, x in enumerate(SAT_DB)),
              "DESTS": len(DESTS), "METERS_AT": METERS_AT, "METER_COUNT": len(METERS),
              "DSCALES": "\n".join("\tpoke(dscale, %g, %d);" % (s, i) for i, (_, s) in enumerate(DESTS) if s)}
     for i, (n, _) in enumerate(DESTS):

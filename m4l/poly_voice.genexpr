@@ -264,6 +264,7 @@ Data ddeep(@DESTS@), dhue(@DESTS@);	// for the bands on the knobs: the largest a
 Data comb(@COMB_SIZE@);			// the delay line of the combs and flangers
 Data apz(8);				// the stages of the phasers
 Data vowels(30), vowg(3), vowl(3);	// U O A E I: log2 of three formants, and how loud they are; and where between them it is now
+Data satdb(24);				// what 24 dB more into each filter make louder: measured, over cutoffs, resonances and notes
 Data dlaw(7);				// what the resonance knob does in an analog filter now
 Data dhold(15), dmatrix(15), dlfo(15), droute(15);	// the depths that are moved themselves (8 LFOs, 6 rows, the mod envelope's), in %:
 				// in all and by the LFOs in the last round, by the matrix now; and the largest amount that goes there
@@ -278,7 +279,7 @@ Param oscwave, lev1(1), lev2, levsub, tune, velsens(50), ophase, subwave(1), one
 Param semi2, cents2, sync2, fm2, xmod, am2;
 Param umode, uvoices(3), uphase(60), udetune(12), urate(3), ublend(100);
 Param glidems, spread;
-Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask, froute;	// froute: the second filter after the first (0) or beside it (1)
+Param ftype, cutoff(9.643856), reso, filfm, filenv, filvel, filkey, snapmask, filsat, froute;	// froute: the second filter after the first (0) or beside it (1)
 Param dtype, drive, dtone, dpost(1), outgain(1), outphase, mud, hpcut(4.32192809488736);
 Param a_at(0.5), a_de(2000), a_su(100), a_re(3), a_ca, a_cd, a_cr;
 Param f_at(0.5), f_de(200), f_su, f_re(200), f_ca, f_cd, f_cr;
@@ -301,7 +302,7 @@ History fmo1(0), fmo2(0), other(0), otherdt(0), restarted(0), lastosc(0), heal(0
 // filter, drive, tone, mud, and the end
 History z1(0), z2(0), z3(0), z4(0), z5(0), z6(0);
 History model(0), mtype(0), kfeed(0), ksat(1), kcross(0), klevel(1), kpole(1), swapped(0), swapfade(1), dcut(0), dfeed(0), dseed(0), dwait(0), lfotime(0), mwait(0);
-History combat(0), combfill(0), kdamp(0.4), kfb(0), kin(1), kq(1), kpush(1), kslope(0), katt(0), krel(0), kblock(0);
+History combat(0), combfill(0), kdamp(0.4), kfb(0), kin(1), kq(1), kpush(1), kslope(0), katt(0), krel(0), kblock(0), ssat(0), ksatin(1), ksatmix(0), ksatout(1);
 History da(0), db(0), ddx(0), ddy(0), dprev(0), dhx(0), dhy(0), kg(1), kwet(0), kda(0.1), kdb(0.1), kdec1(1), kdec2(0), kdec3(1);
 History toa(0), tob(0), tos(0), kboost(1), klow(1), kdark(0), kshelf(0.05);
 History b0(1), b1(0), b2(0), ba1(0), ba2(0), bz1(0), bz2(0), bellon(0);
@@ -323,6 +324,7 @@ if (hfirst) {
 	hfirst = 0;
 @DSCALES@
 @VOWELS@
+@SATDB@
 }
 
 // ---- a new note: from the start, or gliding on from the one that sounds
@@ -915,6 +917,13 @@ if (hcount <= 0) {
 	kres = clip(sres + peek(dmod, @RESONANCE@), 0, 1);
 	kffm = clip(sffm + peek(dmod, @FILTER_FM@), 0, 1);
 	kffm = kffm < 0.0001 ? 0 : 2 * kffm;
+	// saturation: up to 24 dB more into the filter, and as much back after it as keeps it about as loud
+	ssat += (filsat * 0.01 - ssat) * ka;
+	v = clip(ssat + peek(dmod, @FILTER_SAT@), 0, 1);
+	v = v < 0.0001 ? 0 : v;
+	ksatin = exp(2.76310211159285 * v);
+	ksatmix = min(v * 5, 1);
+	v2 = v * (2 - v);
 	// another filter in the middle of a note: this one fades out in 2.5 ms, then the other comes in
 	swapped = 0;
 	at = ftype < 15 ? floor(ftype / 3) : 5;	// the menu: LP, BP and HP of each model, and then the odd ones
@@ -941,6 +950,8 @@ if (hcount <= 0) {
 		combfill = 0;			// what is in the delay line is from another note
 	}
 	swapfade = begin ? 1 : swapfade;
+	at = model * 3 + mtype;
+	ksatout = exp(-0.115129254649702 * peek(satdb, at) * v2);
 	// from the cutoff to the poles. As a low pass the poles are higher: together they are 3 dB down at the cutoff
 	kpole = 1;
 	if (model > 0 && model < 5 && mtype != 1) {
@@ -1380,6 +1391,12 @@ for (part = 0; part < 2; part += 1) {
 		gi = 1 / (1 + gc);
 		g1 = gc * gi;
 		q = 1 + 10 * kres;
+		// it is the loops of the Para's and the analog filters that clip; the odd ones get a clipped sound
+		if (model < 5) {
+			sig = sig * ksatin;
+		} else if (ksatmix > 0) {
+			sig = sig + (tanh(ksatin * sig) - sig) * ksatmix;
+		}
 		if (model == 5) {
 			if (mtype < 2 || (mtype > 3 && mtype < 6)) {
 				// a delay of one period of the cutoff; the comb of the odd harmonics turns the sign over and has half of it
@@ -1492,6 +1509,7 @@ for (part = 0; part < 2; part += 1) {
 		if (model == 0) {
 			sig = sig / (1 + max(q - 7, 0) * 1.2) * 10 * fvca;
 		}
+		sig = sig * ksatout;
 		swapfade = clip(swapfade + (swapped ? -400 : 400) / srate, 0, 1);
 		sig = sig * swapfade;
 //]

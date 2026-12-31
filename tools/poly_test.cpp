@@ -302,9 +302,9 @@ int main()
     // ---- the second filter
     {
         typedef std::function<void(Note&)> F; auto worst = [](F f, F g, double by = 1) { Note a, b; f(a); g(b); a.on(50, 90); b.on(50, 90); double w = 0, sum = 0; for (int i = 0; i < 40000; ++i) { const double x = a.next(); sum += std::fabs(x); w = std::max(w, std::fabs(x * by - b.next())); } return sum > 100 ? w : 99; };
-        const char* one[] = { "ftype", "cutoff", "reso", "filfm", "filenv", "filvel", "filkey", "snapmask" }; const double at[] = { 0, 9, 60, 30, 30, 40, 70, 0xAB5 };
+        const char* one[] = { "ftype", "cutoff", "reso", "filfm", "filenv", "filvel", "filkey", "snapmask", "filsat" }; const double at[] = { 0, 9, 60, 30, 30, 40, 70, 0xAB5, 45 };
         double same = 0; std::string text;      // the same settings in either, beside None in the other
-        for (int type : { 0, 1, 2, 3, 7, 11, 12, 15, 17, 19, 21, 22 }) { const double w = worst([&](Note& a) { a.set("lev2", 0.3).set("semi2", 7); for (int k = 0; k < 8; ++k) a.set(one[k], at[k]); a.set("ftype", type).set("froute", 1); }, [&](Note& b) { b.set("lev2", 0.3).set("semi2", 7).set("ftype", 23); for (int k = 0; k < 8; ++k) b.set((std::string(one[k]) + "_2").c_str(), at[k]); b.set("ftype_2", type).set("froute", 1); }); same = std::max(same, w); text += num(w) + " "; }
+        for (int type : { 0, 1, 2, 3, 7, 11, 12, 15, 17, 19, 21, 22 }) { const double w = worst([&](Note& a) { a.set("lev2", 0.3).set("semi2", 7); for (int k = 0; k < 9; ++k) a.set(one[k], at[k]); a.set("ftype", type).set("froute", 1); }, [&](Note& b) { b.set("lev2", 0.3).set("semi2", 7).set("ftype", 23); for (int k = 0; k < 9; ++k) b.set((std::string(one[k]) + "_2").c_str(), at[k]); b.set("ftype_2", type).set("froute", 1); }); same = std::max(same, w); text += num(w) + " "; }
         report("filter 2 is filter 1", same < 1e-9, text);
         const int mine[] = { CUTOFF_DEST, CUTOFF_DEST + 1, CUTOFF_DEST + 2, CUTOFF_DEST + 3, 18, 19 }; text = ""; bool ok = true;
         for (int k = 0; k < 6; ++k) { const double w = worst([&](Note& a) { a.set("cutoff", 9).set("filenv", 20).set("reso", 30).set("froute", 1); a.lfo(0, 10, 0, 45, mine[k]); }, [&](Note& b) { b.set("ftype", 23).set("ftype_2", 0).set("cutoff_2", 9).set("filenv_2", 20).set("reso_2", 30).set("froute", 1); b.lfo(0, 10, 0, 45, F2_DEST + k); }); ok = ok && w < 1e-9; text += num(w) + " "; }
@@ -325,6 +325,21 @@ int main()
         Note e; e.set("ftype_2", 0).set("cutoff_2", 9).set("filenv_2", 40).set("f_at", 0).set("f_su", 100).set("filenv", 0).on(60); e.run(0.06); int one_ = 0, two_ = 0; for (int i = 0; i < METER_COUNT; ++i) { const int q = int(e.shared.x[size_t(METERS_AT + 2 + i)]); if (std::string("Cutoff Hz") == METER_NAMES[i]) one_ = q; if (std::string("F2 Cutoff Hz") == METER_NAMES[i]) two_ = q; }
         report("filter 2 has bands of its own", one_ == 100 && two_ / 128 == 10, std::to_string(one_) + " " + std::to_string(two_));
     }
+    // ---- saturation: harmonics that a sine has not, more of them the further it goes, about as loud, and no steps
+    {
+        std::string bad, text;
+        for (int type = 0; type < 24; ++type)
+        {
+            const double cut = type % 3 == 2 && type < 15 ? 150 : 600; double was = -200;
+            for (double s : { 0.0, 50.0, 100.0 })
+            {
+                Note a; a.set("oscwave", 11).set("ftype", type).set("cutoff", std::log2(cut)).set("reso", 20).set("filsat", s).on(48); a.run(0.3); const Buf b = a.run(0.4); double h = 0; for (int k = 2; k < 8; ++k) h += std::pow(tone(b, midi(48) * k), 2);
+                const double thd = dB(std::sqrt(h) / tone(b, midi(48))); if (thd < was + 0.5 && !(type == 21 && s > 0)) bad += " " + std::to_string(type) + ":" + num(was) + ">" + num(thd); was = thd; if (s == 100 && (type % 3 == 0 || type > 14)) text += num(std::round(thd)) + " ";
+            }
+            Note c; c.set("oscwave", 11).set("ftype", type).set("cutoff", std::log2(cut)).on(48); c.run(0.2); c.run(0.02); const double calm = jump(c.run(0.03)); c.set("filsat", 60); const double sw = jump(c.run(0.05)); if (sw > calm * 12 && sw > 0.03) bad += " click " + std::to_string(type) + " " + num(calm) + " " + num(sw);
+        }
+        report("saturation in every filter", bad.empty(), text + "dB of harmonics" + bad);
+    }
     // ---- anything goes: random settings at three sample rates stay finite and below a sane level
     {
         std::mt19937 rnd(7); auto u = [&](double a, double b) { return std::uniform_real_distribution<double>(a, b)(rnd); };
@@ -333,7 +348,7 @@ int main()
             { "fm2", 0, 100, false }, { "xmod", 0, 100, false }, { "am2", 0, 100, false }, { "umode", 0, 7, true }, { "uvoices", 2, 8, true }, { "spread", 0, 100, false }, { "ftype", 0, 23, true }, { "cutoff", 4, 14.6, false },
             { "reso", 0, 100, false }, { "filfm", 0, 100, false }, { "filenv", 0, 96, false }, { "filvel", 0, 100, false }, { "filkey", 0, 100, false }, { "dtype", 0, 10, true }, { "drive", 0, 36, false }, { "dtone", -100, 100, false },
             { "dpost", 0, 1, true }, { "mud", -24, 0, false }, { "hpcut", 4.4, 11, false },
-            { "ftype_2", 0, 23, true }, { "cutoff_2", 4, 14.6, false }, { "reso_2", 0, 100, false }, { "filfm_2", 0, 100, false }, { "filenv_2", 0, 96, false }, { "filvel_2", 0, 100, false }, { "filkey_2", 0, 100, false }, { "snapmask_2", 0, 4095, true }, { "froute", 0, 1, true }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
+            { "ftype_2", 0, 23, true }, { "cutoff_2", 4, 14.6, false }, { "reso_2", 0, 100, false }, { "filfm_2", 0, 100, false }, { "filenv_2", 0, 96, false }, { "filvel_2", 0, 100, false }, { "filkey_2", 0, 100, false }, { "snapmask_2", 0, 4095, true }, { "froute", 0, 1, true }, { "filsat", 0, 100, false }, { "filsat_2", 0, 100, false }, { "a_at", 0, 50, false }, { "f_at", 0, 100, false }, { "q_depth", -48, 48, false }, { "subwave", 0, 1, true }, { "snapmask", 0, 4095, true } };
         double most = 0; bool ok = true; int bad = -1;
         for (int k = 0; k < 400; ++k)
         {

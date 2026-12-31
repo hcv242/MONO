@@ -66,7 +66,7 @@ for n, i in d.name.items():
     v = d.box[i]["saved_attribute_attributes"]["valueof"]; hi = len(v["parameter_enum"]) - 1 if "parameter_enum" in v else v["parameter_mmax"]
     lo = 0 if "parameter_enum" in v else v["parameter_mmin"]
     before = dict(d.par), dict(d.buf); d.set(n, hi if d.value(n) != hi else lo); d.take(); moved[n] = [k for a, b in zip(before, (d.par, d.buf)) for k in b if a.get(k) != b[k]]
-deaf = [n for n, k in moved.items() if not k and not re.search(r"Open|Tab$|LFO (Grid|Snap)|Preset Slot|Scale Key|Play Mode|Poly Voices|Glide Mode|Filter Model|Filter Type|Filter$", n)]; assert not deaf, deaf
+deaf = [n for n, k in moved.items() if not k and not re.search(r"Open|Tab$|LFO (Grid|Snap)|Preset Slot|Scale Key|Play Mode|Poly Voices|Glide Mode", n)]; assert not deaf, deaf
 assert all(len(k) == 1 or n == "Scale Key" and set(k) == {"snapmask", "snapmask_2"} for n, k in moved.items() if k), moved      # the key counts for both filters
 moved.pop("Scale Key"); went = sorted(str(q) for k in moved.values() for q in k); assert set(went) >= PAR and len(set(went)) == len(went), (PAR - set(went), [q for q in went if went.count(q) > 1])
 d = new(); d.set("Cutoff Hz", 440.0); d.set("Osc Level dB", -6.0); d.set("O2 Level dB", -60.0); d.set("Unison Voices", 6); d.set("Unison Rate", 0); d.set("Scale Key", 2); d.set("F1 Scale", 1); d.take()
@@ -149,21 +149,11 @@ for i, b in d.box.items():
 e = new(keep); assert all(abs(e.par[k] - v) < 1e-9 for k, v in sound[0].items()) and pts(e, 3) == W and e.coll["---polypresets"][7] == d.coll["---polypresets"][7]
 d = e; recall(d, 1); recall(d, 7); assert same()
 enum = lambda n: d.box[d.name[n]]["saved_attribute_attributes"]["valueof"]["parameter_enum"]
-names, olds, last = enum("Filter 1"), enum("Filter Type"), enum("Filter"); assert names == enum("Filter 2")
-assert len(names) == 24 and names[0] == "None" and [n[-2:] for n in names[1:16]] == ["LP"] * 5 + ["BP"] * 5 + ["HP"] * 5 and sorted(names) == sorted(olds) == sorted(last) and names[1] == olds[0] == last[0] == "Para LP"
-e = new(); assert names[e.value("Filter 1")] == "Para LP" and names[e.value("Filter 2")] == "None" and e.par["ftype"] == 0 and e.par["ftype_2"] == 23 and e.par["froute"] == 0
+names = enum("Filter 1"); assert names == enum("Filter 2") and len(names) == 24 and names[0] == "None" and [n[-5:] for n in names[1:16]] == ["LP 6P"] + ["LP 4P"] * 4 + ["BP 4P"] * 5 + ["HP 4P"] * 5, names
+olds = ["%s %s" % (m, t) for m in S.FILTERS for t in ("LP", "BP", "HP")] + S.ODD; bare = lambda n: re.sub(r" \dP$", "", n)      # the voice's order, no poles
+e = new(); assert names[e.value("Filter 1")] == "Para LP 6P" and names[e.value("Filter 2")] == "None" and e.par["ftype"] == 0 and e.par["ftype_2"] == 23 and e.par["froute"] == 0
 for f, q in (("Filter 1", "ftype"), ("Filter 2", "ftype_2")):
-    for k, n in enumerate(names): d.set(f, k); d.take(); assert olds[int(d.par[q])] == n, "the voice plays what the menu says"
-def was(now, **c):
-    d.set("Filter 1", 1)
-    for n, v in c.items(): d.set(n.replace("_", " "), v)
-    d.flush(); d.take(); assert names[d.value("Filter 1")] == now and d.value("Filter Type") == d.value("Filter Model") == d.value("Filter") == 0 and olds[int(d.par["ftype"])] == now, (now, d.value("Filter 1"))
-was("Minimoog HP", Filter_Type=2, Filter_Model=4); was("Minimoog HP", Filter_Model=4, Filter_Type=2); was("Juno LP", Filter_Model=1); was("Para BP", Filter_Type=1)      # sounds of 1.1.0
-for k, n in enumerate(olds): was(n, Filter_Type=k)          # of 1.1.1 to 1.3.1
-for k, n in enumerate(last): was(n, Filter=k)               # and of 1.4.0 to 1.5.1
-for c, k, n in (("Filter Type", 5, "Juno HP"), ("Filter Type", 0, "Para LP"), ("Filter Type", 21, "Distressor"), ("Filter", 23, "None"), ("Filter", 3, "Prophet-5 LP")):
-    old = {q: v for q, v in keep.items() if q not in ("Filter 1", "Filter 2")}; old[c] = k; e = new(old); e.flush(); e.take(); assert names[e.value("Filter 1")] == n and e.value(c) == 0 and olds[int(e.par["ftype"])] == n and names[e.value("Filter 2")] == "None", "an older set"
-d.set("Filter Type", 7); d.set("Filter Type", 0); d.set("Filter 1", 20); d.flush(); d.take(); assert d.value("Filter 1") == 20, "another preset right after an old one"
+    for k, n in enumerate(names): d.set(f, k); d.take(); assert olds[int(d.par[q])] == (bare(n) if n[0:2] != "Ph" else n[:-1]), "the voice plays what the menu says"
 d.set("F2 Scale", 0); d.set("F1 Scale", 2); d.take(); assert d.par["snapmask_2"] == 0 and d.par["snapmask"] != 0; d.set("F1 Scale", 0); d.set("F2 Scale", 2); d.take(); assert d.par["snapmask"] == 0 and d.par["snapmask_2"] != 0
 # the two tabs: each knob is there on its own tab only, at the same place, with its band
 def at(n): return d.at[n][0]
