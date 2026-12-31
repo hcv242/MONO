@@ -943,9 +943,9 @@ for _bs in _pages:
     for _b in _bs: _b["presentation_rect"] = [_b["presentation_rect"][0] + FOLD_PARK] + list(_b["presentation_rect"][1:])
 end_module()
 
-def action_menu(title, items, rect):
-    """a menu of things to do: item 0 is its title, and it shows the title again after each choice. Returns the box whose
-    outlets 0, 1, ... bang for items[0], items[1], ..."""
+def action_menu(title, items, rect, stays=False):
+    """a menu of things to do: item 0 is its title, and it shows the title again after each choice (stays: it does not). Returns the box
+    whose outlets 0, 1, ... bang for items[0], items[1], ..., and the menu"""
     its = []
     for i in [title] + items: its += ([","] if its else []) + i.split(" ")
     X = 9000
@@ -957,8 +957,8 @@ def action_menu(title, items, rect):
     t = newobj("t b i", X, 130, 40, outs=2, outtype=["bang", "int"])
     s0 = message("set 0", X + 60, 155, 50)
     sel = newobj("sel " + " ".join(str(i + 1) for i in range(len(items))), X, 185, 400, outs=len(items) + 1, outtype=["bang"] * len(items) + [""])
-    connect(m, 0, t, 0); connect(t, 1, sel, 0); connect(t, 0, s0, 0); connect(s0, 0, m, 0)
-    return sel, X
+    connect(m, 0, t, 0); connect(t, 1, sel, 0); stays or connect(t, 0, s0, 0); connect(s0, 0, m, 0)
+    return sel, X, m
 
 # 5 ── LFO 1..8, one tab each: a drawn shape, its settings, and an amount for the one knob it moves. They run in the voices; the device only
 # writes what is edited into the buffer~, never the modulation.
@@ -1049,20 +1049,19 @@ LFN = add({"maxclass": "function", "varname": "LFO Editor", "patching_rect": [12
            "fontname": FONT, "fontsize": 8.0, "bgcolor": DARKBTN, "gridcolor": hexc("5A5A58"), "linecolor": LFO_HUES[0], "textcolor": TITLE})
 for _k, _c in enumerate(LFO_HUES):
     _m = message("linecolor %g %g %g 1." % tuple(_c[:3]), 12300 + _k * 130, 1300, 120); connect(LHUE, _k, _m, 0); connect(_m, 0, LFN, 0)
-LSEL, LSX = action_menu("SHAPES", [q for q, _ in LFO_PRESETS], [x + 6, EY, 70, 16])
+LSEL, LSX, LMENU = action_menu("SHAPES", [q for q, _ in LFO_PRESETS], [x + 6, EY, 78, 16], stays=True)
 # GRID: the lines in the editor, and what SNAP pulls the points to
 NOT_IN_PRESETS += ["LFO Grid", "LFO Snap"]
 LFO_GRIDS = [4, 6, 8, 12, 16, 24, 32]
-label("GRID", [x + 128, EY + 1, 28, 13], size=8.0, just=0)
-LROT = [x + 81, x + 102]                       # the arrows that turn the shape: see below
+LROT = [x + 121, x + 138]                      # the arrows that turn the shape: see below
 LGRID = add({"maxclass": "live.menu", "varname": "LFO Grid", "patching_rect": [12000, 40, 60, 15], "presentation": 1,
-             "presentation_rect": [x + 154, EY, 38, 16], "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
+             "presentation_rect": [x + 157, EY, 46, 16], "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"], "parameter_enable": 1,
              "fontname": FONT, "fontsize": 9.0, "bgcolor": SLATE, "activebgcolor": SLATE, "bgfillcolor_type": "color", "bgfillcolor_color": SLATE,
              "textcolor": INK, "activetextcolor": INK, "tricolor": INK, "arrowcolor": INK, "bordercolor": BORDER, "focusbordercolor": NOFOCUS,
-             "saved_attribute_attributes": saved("LFO Grid", "Grid", 2, 0, len(LFO_GRIDS) - 1, LFO_GRIDS.index(16), 0, enum=[str(_g) for _g in LFO_GRIDS])})
+             "saved_attribute_attributes": saved("LFO Grid", "Grid", 2, 0, len(LFO_GRIDS) - 1, LFO_GRIDS.index(16), 0, enum=["Grid %d" % _g for _g in LFO_GRIDS])})
 boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
 LSNAP = add({"maxclass": "live.text", "varname": "LFO Snap", "mode": 1, "text": "SNAP", "texton": "SNAP",
-             "patching_rect": [12100, 40, 40, 18], "presentation": 1, "presentation_rect": [x + 196, EY, 43, 16],
+             "patching_rect": [12100, 40, 40, 18], "presentation": 1, "presentation_rect": [x + 205, EY, 34, 16],
              "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 1, "fontname": FONT, "fontsize": 8.5,
              "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,
              "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK,
@@ -1141,6 +1140,16 @@ connect(LFQ, 0, LFL, 0); connect(LFL, 0, LF, 0); connect(LF, 0, LFP, 0); connect
 for _i, (_name, _pts) in enumerate(LFO_PRESETS):
     _m = message(" ".join(map(str, lfo_shape(_pts))), LSX + (_i % 3) * 220, 220 + (_i // 3) * 30, 210)
     connect(LSEL, _i, _m, 0); connect(_m, 0, EOUT, 1)
+# The menu shows the shape of the LFO in view, SHAPES if it is a drawn one: told by a sum over its 32 numbers. The arrows go on from the last known one
+_sums = [sum(_q % 9973 * (_q % 1009) for _q in lfo_shape(_p)) for _, _p in LFO_PRESETS]
+if len(set(_sums)) < len(_sums): sys.exit("two LFO shapes with the same sum")
+SHQ = newobj("qlim 30 @defer 1", LX + 1500, LY, 100, ins=2); SHV = newobj("vexpr ($i1 % 9973) * ($i1 % 1009)", LX + 1620, LY, 200); SHS = newobj("zl sum", LX + 1500, LY + 25, 60, ins=2, outs=2); SHI = newobj("i", LX + 1500, LY + 50, 40, ins=2, outtype=["int"])
+SHK = newobj("sel " + " ".join(map(str, _sums)), LX + 1500, LY + 75, 600, outs=len(_sums) + 1, outtype=["bang"] * len(_sums) + [""])
+SHN = newobj("t i i", LX + 1500, LY + 300, 40, outs=2, outtype=["int", "int"]); SHM = message("set $1", LX + 1500, LY + 325, 50); SHO = message("set 0", LX + 1600, LY + 325, 50)
+connect(SHQ, 0, SHV, 0); connect(SHV, 0, SHS, 0); connect(SHS, 0, SHI, 0); connect(SHI, 0, SHK, 0); connect(SHN, 0, SHM, 0); connect(SHM, 0, LMENU, 0); connect(SHK, len(_sums), SHO, 0); connect(SHO, 0, LMENU, 0)
+for _i in range(len(_sums)): _m = message(str(_i + 1), LX + 1500 + (_i % 9) * 60, LY + 110 + _i // 9 * 30, 40); connect(SHK, _i, _m, 0); connect(_m, 0, SHN, 0)
+SHP = newobj("+ 1", LX + 1700, LY + 325, 40, ins=2, outtype=["int"]); connect(SHP, 0, LMENU, 0)
+stepper(SHP, len(_sums), [x + 85, EY, 15, 16], [x + 101, EY, 15, 16], now=SHN)
 LRED = newobj("sel " + " ".join(str(_k + 1) for _k in range(LFOS)), LX + 1100, LY + 50, 120, outs=LFOS + 1, outtype=["bang"] * LFOS + [""])   # another tab: draw its points
 
 # ---- the eight LFOs
@@ -1184,7 +1193,7 @@ for l in range(LFOS):
     PDG = newobj("gate 1 %d" % (l == 0), X + 500, Y + 160, 60, ins=2)
     PREG = newobj("zl reg", X + 700, Y + 130, 60, ins=2, outs=2)
     connect(PT, 1, PDG, 1); connect(PT, 3, PREG, 1); connect(LCUR, 0, POPEN, 0); connect(POPEN, 0, PDG, 0)
-    LFO_OPEN.append(PDG); connect(LRED, l, PREG, 0); connect(PREG, 0, PDG, 1); connect(PDG, 0, DG, 1); connect(PDG, 0, LFQ, 0)
+    LFO_OPEN.append(PDG); connect(LRED, l, PREG, 0); connect(PREG, 0, PDG, 1); connect(PDG, 0, DG, 1); connect(PDG, 0, LFQ, 0); connect(PDG, 0, SHQ, 0)
     # kept with the set: a pattr (blob). Nothing is written until the set has loaded.
     LP = newobj("pattr lfo%ddata" % (l + 1), X + 900, Y + 260, 110, outs=3)
     boxes[-1]["box"].update(parameter_enable=1, saved_object_attributes={"parameter_enable": 1, "parameter_mappable": 0},
@@ -1250,9 +1259,9 @@ RSTEP = newobj("expr 768 / (" + " + ".join("($i1 == %d) * %d" % q for q in enume
 RT1 = newobj("t i i", RX_, RY_ + 75, 40, outs=2, outtype=["int", "int"]); RSEL = newobj("sel 0", RX_, RY_ + 100, 50, ins=2, outs=2, outtype=["bang", ""])
 connect(LGRID, 0, RSTEP, 0); connect(RSTEP, 0, RX, 2)
 connect(RGATE, 0, RKEEP, 0); connect(RKEEP, 2, RBASE, 1); connect(RKEEP, 1, RBASE0, 1); connect(RKEEP, 0, RZERO, 0); connect(RZERO, 0, RX, 1)
-for _k, _t in enumerate(("◀", "▶")):
+for _k, _t in enumerate(("«", "»")):
     _b = add({"maxclass": "live.text", "varname": "LFO Turn " + ("Left", "Right")[_k], "mode": 0, "text": _t, "texton": _t,
-              "patching_rect": [RX_ + _k * 100, RY_ - 90, 30, 18], "presentation": 1, "presentation_rect": [LROT[_k], EY, 19, 16],
+              "patching_rect": [RX_ + _k * 100, RY_ - 90, 30, 18], "presentation": 1, "presentation_rect": [LROT[_k], EY, 16, 16],
               "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""], "parameter_enable": 0,
               "fontname": FONT, "fontsize": 8.0, "bgcolor": SLATE, "activebgcolor": SLATE, "bgoncolor": ORANGE, "activebgoncolor": ORANGE,
               "textcolor": INK, "textoffcolor": INK, "activetextcolor": INK, "activetextoncolor": INK, "bordercolor": BORDER, "rounded": 0})

@@ -116,7 +116,18 @@ d.set("LFO Tab", 2); d.flush(); draw(d, [[0, 1, 0], [4, .25, -.5], [16, 0, 1]]);
 d.out(d.name["LFO Turn Right"], 0, "bang"); d.flush(); d.take(); assert pts(d, 3) != W; d.out(d.name["LFO Turn Left"], 0, "bang"); d.flush(); d.take(); assert pts(d, 3) == W
 menu = [i for i, b in d.box.items() if b["maxclass"] == "umenu" and (b.get("items") or [""])[0] == "SHAPES"][0]; shapes = set()
 for k in range(1, " ".join(d.box[menu]["items"]).count(",") + 1): d.out(menu, 0, [k]); d.flush(); d.take(); shapes.add(tuple(pts(d, 3)))
-assert len(shapes) == 34; draw(d, [[0, 1, 0], [4, .25, -.5], [16, 0, 1]])
+assert len(shapes) == 34
+# the arrows beside the menu: around all of them, from the one that the LFO has; a drawn one goes on from the last. The menu has its name
+arrow = [sorted([b["presentation_rect"][0], i] for i, b in d.box.items() if b["maxclass"] == "live.text" and b.get("text") == t and b.get("presentation") and abs(b["presentation_rect"][2] - 15) < .1 and b["presentation_rect"][3] == 16)[-1][1] for t in "◀▶"]
+def step(k): d.out(arrow[k], 0, "bang"); d.flush(); d.take(); return tuple(pts(d, 3))
+def named(): return d.S[menu]["log"][-1][-1]
+order = []
+for k in range(1, 35): d.out(menu, 0, [k]); d.flush(); d.take(); order.append(tuple(pts(d, 3))); assert named() == k
+assert step(1) == order[0] and named() == 1 and step(1) == order[1] and step(0) == order[0] and step(0) == order[33] and named() == 34 and [step(1) for _ in order] == order
+other = pts(d, 1); draw(d, [[0, 1, 0], [3, .1, 0], [16, 0, 0]]); assert named() == 0 and step(1) == order[0] and pts(d, 1) == other
+d.set("LFO Tab", 0); d.flush(); assert named() == 1 + order.index(tuple(TRI)); d.out(arrow[1], 0, "bang"); d.flush(); d.take(); assert tuple(pts(d, 1)) == order[(order.index(tuple(TRI)) + 1) % 34] and tuple(pts(d, 3)) == order[0]
+d.buf.update({k: v for k, v in enumerate(TRI)}); d.out(arrow[0], 0, "bang"); d.flush(); d.take(); assert pts(d, 1) == TRI; d.set("LFO Tab", 2); d.flush()
+draw(d, [[0, 1, 0], [4, .25, -.5], [16, 0, 1]])
 
 # ---- presets: save, recall, program change on the MIDI thread, and the set that is opened again
 d.set("Wave", 5); d.set("Mod 2 From", 4); d.set("Mod 2 To", 4); d.set("Mod 2 Amount", 33); d.set("L3 Rate", 20); d.set("L3 To", 1); d.set("L3 Depth", 7.0); d.set("L4 To", 30); d.set("Filter Type", 9); d.set("Cutoff Hz", 333.0); d.set("Play Mode", 0); d.flush(); d.take()

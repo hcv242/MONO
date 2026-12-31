@@ -70,6 +70,8 @@ for b in bx:
     elif mc in ('umenu', 'textedit'):
         dr.rectangle([x, y, x + w, y + h], fill=col(b['bgcolor']), outline=(30, 30, 30), width=S)
         t = b.get('text', '') if mc == 'textedit' else (' '.join(b['items'][:(b['items'] + [',']).index(',')]) if b.get('items') else '01 Init')
+        shown = [m[1] for m in D.S.get(b['id'], {}).get('log', []) if m != 'bang' and m[0] == 'set' and isinstance(m[1], int)]
+        if mc == 'umenu' and shown and b.get('items'): t = ' '.join(b['items']).split(' , ')[shown[-1]]
         ptext(t, x + 3 * S, y + 2 * S, w, 8.5, col(b['textcolor']), 0)
         if mc == 'umenu': dr.polygon([x + w - 9 * S, y + 6 * S, x + w - 3 * S, y + 6 * S, x + w - 6 * S, y + 10 * S], fill=(30, 30, 30))
     elif mc == 'function':

@@ -249,6 +249,7 @@ class Device:
                 L += m; assert len(L) <= size, (b["text"], len(L))
                 while len(L) >= a: s["l"] = L[a:]; out(0, L[:a]); L = s["l"]
             elif k == "len": out(0, [len(m)])
+            elif k == "sum": out(0, [sum(m)])
             elif k == "filter": q = [a for a in m if a not in (r or [])]; q and out(0, q)
             elif k == "join": assert len(m) + len(r or []) <= size; out(0, m + (r or []))
             elif k == "reg":
